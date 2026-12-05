@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { verifyReceipt, RECEIPT_VERSION } from '../../standards/receipts/v0/src/verify.mjs';
 import { issueReceipt, publicKeyFromPrivateKey } from '../../standards/receipts/v0/src/issue.mjs';
+import { sha256Hex } from '../../standards/receipts/v0/src/hash.mjs';
 import {
   verifyOnchainUsdcSettlement,
   getSupportedNetworkConfig,
@@ -29,8 +30,18 @@ import {
   runX402Preflight
 } from './x402-preflight.mjs';
 import { handleMcpHttpRequest, buildMcpServerCard } from './mcp-http.mjs';
+import {
+  verifyStripeWebhookSignature,
+  createCommercialKeyStore,
+  buildBillingPlansCatalog,
+  createStripeCheckoutSession,
+  handleMppCreditPackPurchase,
+  renderBillingWelcomeHtml
+} from './stripe-billing.mjs';
+import { createCloudAuditVault } from './cloud-vault.mjs';
+import { createQuantApiService } from './quant-api.mjs';
 
-export const RUNTIME_VERSION = '0.4.0';
+export const RUNTIME_VERSION = '0.5.0';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 const MAX_DRAIN_AFTER_413 = 64 * 1024; // bounded post-413 drain window before destroying socket
 const MAX_RATE_LIMIT_BUCKETS = 4096;
@@ -173,6 +184,17 @@ function createFunnelStats() {
       verdictProceed: 0,
       verdictCaution: 0,
       verdictBlock: 0
+    },
+    commercial: {
+      billingPlansReads: 0,
+      checkoutSessionsCreated: 0,
+      stripeWebhooksProcessed: 0,
+      vaultIngests: 0,
+      vaultQueries: 0,
+      vaultExports: 0,
+      quantDemoReads: 0,
+      quantPreflightCalls: 0,
+      quantDislocationCalls: 0
     }
   };
 }
@@ -191,7 +213,8 @@ function snapshotFunnelStats(stats) {
     },
     offlineVerify: { ...stats.offlineVerify },
     verifyLive: { ...stats.verifyLive },
-    x402Preflight: { ...stats.x402Preflight }
+    x402Preflight: { ...stats.x402Preflight },
+    commercial: { ...stats.commercial }
   };
 }
 
@@ -232,7 +255,20 @@ function buildRootServiceIndex(env = process.env) {
             liveOnchainVerify: 'POST /v1/receipt/verify-live',
             x402SellerPreflight: 'POST /v1/x402/preflight'
           }
-        : {})
+        : {}),
+      billingPlans: 'GET /v1/billing/plans',
+      billingCheckout: 'POST /v1/billing/checkout',
+      billingCheckoutRedirect: 'GET /v1/billing/checkout-redirect?plan=vault_starter',
+      billingWelcome: 'GET /v1/billing/welcome?session_id={CHECKOUT_SESSION_ID}',
+      billingMppCreditPack: 'POST /v1/billing/mpp-credit-pack',
+      vaultIngest: 'POST /v1/vault/ingest',
+      vaultEntries: 'GET /v1/vault/entries',
+      vaultExport: 'GET /v1/vault/export',
+      evmDemo: 'GET /v1/evm/demo',
+      evmPreflight: 'POST /v1/evm/preflight',
+      quantDemo: 'GET /v1/quant/demo',
+      quantBasePreflight: 'POST /v1/quant/base-preflight',
+      quantHyperliquidDislocations: 'GET /v1/quant/hl-dislocations'
     }
   };
 }
@@ -328,7 +364,20 @@ function buildVersionPayload(env = process.env) {
       ...(liveEnabled ? {
         liveOnchainVerify: 'POST /v1/receipt/verify-live',
         x402SellerPreflight: 'POST /v1/x402/preflight'
-      } : {})
+      } : {}),
+      billingPlans: 'GET /v1/billing/plans',
+      billingCheckout: 'POST /v1/billing/checkout',
+      billingCheckoutRedirect: 'GET /v1/billing/checkout-redirect?plan=vault_starter',
+      billingWelcome: 'GET /v1/billing/welcome?session_id={CHECKOUT_SESSION_ID}',
+      billingMppCreditPack: 'POST /v1/billing/mpp-credit-pack',
+      vaultIngest: 'POST /v1/vault/ingest',
+      vaultEntries: 'GET /v1/vault/entries',
+      vaultExport: 'GET /v1/vault/export',
+      evmDemo: 'GET /v1/evm/demo',
+      evmPreflight: 'POST /v1/evm/preflight',
+      quantDemo: 'GET /v1/quant/demo',
+      quantBasePreflight: 'POST /v1/quant/base-preflight',
+      quantHyperliquidDislocations: 'GET /v1/quant/hl-dislocations'
     },
     x402Enabled,
     note: liveEnabled
@@ -344,8 +393,8 @@ function isFlagEnabled(val) {
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'content-type, accept, authorization, x-api-key, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
-  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Retry-After'
+  'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
+  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Retry-After'
 };
 
 function send(res, status, body, extraHeaders = {}) {
@@ -988,12 +1037,22 @@ async function handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats
   return send(res, 200, report, extraHeaders);
 }
 
-export function createHandler({ env: rawEnv = process.env, fetchImpl = globalThis.fetch, lookupImpl } = {}) {
+export function createHandler({
+  env: rawEnv = process.env,
+  fetchImpl = globalThis.fetch,
+  lookupImpl,
+  keyStore: explicitKeyStore,
+  vault: explicitVault,
+  quant: explicitQuant
+} = {}) {
   const env = resolveRuntimeEnv(rawEnv);
   const stats = createFunnelStats();
   const checkRateLimit = createBoundedRateLimiter({
     windowMs: Math.max(1000, Number(env.RATE_LIMIT_WINDOW_MS) || 60_000)
   });
+  const keyStore = explicitKeyStore || createCommercialKeyStore({ env });
+  const vault = explicitVault || createCloudAuditVault({ env });
+  const quant = explicitQuant || createQuantApiService({ env });
   const onMcpEvent = (ev) => {
     if (!ev) return;
     if (ev.kind === 'get_metadata') stats.discovery.mcpGetReads += 1;
@@ -1117,6 +1176,379 @@ export function createHandler({ env: rawEnv = process.env, fetchImpl = globalThi
     if (path === '/mcp') {
       return handleMcpHttpRequest(req, res, { env, readBody, corsHeaders: CORS, onMcpEvent });
     }
+
+    // ─── Commercial Stripe Billing & Key Provisioning Routes ──────────────────
+    if (isRead && path === '/v1/billing/plans') {
+      if (method === 'GET') stats.commercial.billingPlansReads += 1;
+      return send(res, 200, buildBillingPlansCatalog(env));
+    }
+    if (method === 'GET' && path === '/v1/billing/checkout-redirect') {
+      const ip = resolveClientIp(req, env);
+      const rl = checkRateLimit(`billing_checkout:${ip}`, 20);
+      if (!rl.allowed) {
+        return send(res, 429, { ok: false, error: { code: 'rate_limit_exceeded', message: 'Too many checkout attempts; retry shortly.' } }, { 'Retry-After': String(rl.retryAfterSeconds) });
+      }
+      const urlObj = new URL(req.url || '/v1/billing/checkout-redirect', 'https://api.paxiom.org');
+      const plan = urlObj.searchParams.get('plan') || '';
+      const sessionRes = await createStripeCheckoutSession({ plan }, { env, fetchImpl });
+      if (!sessionRes.ok || !sessionRes.body || !sessionRes.body.checkoutUrl) {
+        return send(res, sessionRes.status, sessionRes.body);
+      }
+      stats.commercial.checkoutSessionsCreated += 1;
+      res.writeHead(303, {
+        location: sessionRes.body.checkoutUrl,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff'
+      });
+      return res.end();
+    }
+    if (method === 'GET' && path === '/v1/billing/welcome') {
+      const ip = resolveClientIp(req, env);
+      const rl = checkRateLimit(`billing_claim:${ip}`, 20);
+      if (!rl.allowed) {
+        return send(res, 429, { ok: false, error: { code: 'rate_limit_exceeded', message: 'Too many claim attempts.' } }, { 'Retry-After': String(rl.retryAfterSeconds) });
+      }
+      const urlObj = new URL(req.url || '/v1/billing/welcome', 'https://api.paxiom.org');
+      const sid = urlObj.searchParams.get('session_id') || '';
+      const claimed = await keyStore.claimOrResolveSessionApiKey(sid, { fetchImpl });
+      const rendered = renderBillingWelcomeHtml(claimed);
+      res.writeHead(rendered.status, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'referrer-policy': 'no-referrer',
+        'x-robots-tag': 'noindex, nofollow',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+        'x-content-type-options': 'nosniff'
+      });
+      return res.end(rendered.html);
+    }
+    if (method === 'POST' && path === '/v1/billing/checkout') {
+      const ip = resolveClientIp(req, env);
+      const rl = checkRateLimit(`billing_checkout:${ip}`, 20);
+      if (!rl.allowed) {
+        return send(res, 429, { ok: false, error: { code: 'rate_limit_exceeded', message: 'Too many checkout attempts; retry shortly.' } }, { 'Retry-After': String(rl.retryAfterSeconds) });
+      }
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req);
+      } catch (err) {
+        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        return send(res, 400, errBody('read_error', 'Failed to read request body'));
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBodyText || '{}');
+      } catch {
+        return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
+      }
+      const sessionRes = await createStripeCheckoutSession(parsed, { env, fetchImpl });
+      if (sessionRes.ok) stats.commercial.checkoutSessionsCreated += 1;
+      return send(res, sessionRes.status, sessionRes.body);
+    }
+    if (method === 'POST' && path === '/v1/billing/mpp-credit-pack') {
+      const ip = resolveClientIp(req, env);
+      const rl = checkRateLimit(`billing_mpp:${ip}`, 30);
+      if (!rl.allowed) {
+        return send(res, 429, { ok: false, error: { code: 'rate_limit_exceeded', message: 'Too many MPP attempts.' } }, { 'Retry-After': String(rl.retryAfterSeconds) });
+      }
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req);
+      } catch (err) {
+        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        return send(res, 400, errBody('read_error', 'Failed to read request body'));
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBodyText || '{}');
+      } catch {
+        return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
+      }
+      const mppRes = await handleMppCreditPackPurchase(req, parsed, { env, fetchImpl, keyStore });
+      if (mppRes.status !== 200) {
+        return send(res, mppRes.status, mppRes.body, mppRes.headers || {});
+      }
+      stats.commercial.checkoutSessionsCreated += 1;
+      const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
+      const issued = issueReceipt({
+        privateKey: signingKey.privateKeyPem,
+        issuer: {
+          name: env.PAXIOM_ISSUER_NAME || 'Paxiom Commercial Runtime',
+          uri: env.PAXIOM_ISSUER_URI || 'https://paxiom.org',
+          keyId: signingKey.keyId,
+          keysUri: signingKey.keysUri
+        },
+        service: {
+          name: 'Paxiom MPP Prepaid Credit Pack Mint',
+          resource: 'https://api.paxiom.org/v1/billing/mpp-credit-pack',
+          method: 'POST'
+        },
+        request: {
+          method: 'POST',
+          resource: 'https://api.paxiom.org/v1/billing/mpp-credit-pack',
+          body: rawBodyText
+        },
+        payment: {
+          scheme: 'mpp',
+          network: 'stripe',
+          asset: 'USD',
+          amountAtomic: String(mppRes.body.pack === 'credits_25' ? 2500 : 500),
+          amountDisplay: mppRes.body.pack === 'credits_25' ? '25.00' : '5.00',
+          paymentPayload: mppRes.rawCredential || 'mpp-spt',
+          settlement: {
+            status: 'verify_only',
+            transactionHash: null,
+            checkedByVerifier: false
+          }
+        },
+        output: mppRes.body,
+        statusCode: 200,
+        evidence: [
+          {
+            type: 'attestation',
+            status: 'provided',
+            hash: sha256Hex(Buffer.from(mppRes.mppReceiptHeader, 'utf8')),
+            uri: `urn:mpp:stripe:${mppRes.mppReceiptObj.reference}`
+          }
+        ]
+      });
+      return send(res, 200, mppRes.body, {
+        'Payment-Receipt': mppRes.mppReceiptHeader,
+        'X-Paxiom-Receipt': issued.receiptHeader,
+        'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt',
+        'cache-control': 'no-store'
+      });
+    }
+    if (method === 'POST' && path === '/v1/billing/webhook') {
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req);
+      } catch (err) {
+        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        return send(res, 400, errBody('read_error', 'Failed to read request body'));
+      }
+      const sigHeader = String((req.headers && req.headers['stripe-signature']) || '');
+      const sigCheck = verifyStripeWebhookSignature(rawBodyText, sigHeader, env.STRIPE_WEBHOOK_SECRET);
+      if (!sigCheck.valid) {
+        return send(res, 400, { ok: false, error: { code: sigCheck.code, message: sigCheck.message } });
+      }
+      let eventObj;
+      try {
+        eventObj = JSON.parse(rawBodyText);
+      } catch {
+        return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Invalid Stripe event JSON.' } });
+      }
+      const handled = keyStore.handleStripeEvent(eventObj);
+      stats.commercial.stripeWebhooksProcessed += 1;
+      return send(res, 200, handled);
+    }
+    if (method === 'POST' && path === '/v1/billing/claim-key') {
+      const ip = resolveClientIp(req, env);
+      const rl = checkRateLimit(`billing_claim:${ip}`, 20);
+      if (!rl.allowed) {
+        return send(res, 429, { ok: false, error: { code: 'rate_limit_exceeded', message: 'Too many claim attempts.' } }, { 'Retry-After': String(rl.retryAfterSeconds) });
+      }
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req);
+      } catch (err) {
+        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        return send(res, 400, errBody('read_error', 'Failed to read request body'));
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBodyText || '{}');
+      } catch {
+        return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
+      }
+      const claimed = await keyStore.claimOrResolveSessionApiKey(parsed && parsed.sessionId, { fetchImpl });
+      if (!claimed) {
+        return send(res, 404, {
+          ok: false,
+          error: {
+            code: 'claim_not_available',
+            message: 'Session key already claimed, expired, or pending Stripe webhook confirmation.'
+          }
+        });
+      }
+      return send(res, 200, {
+        ok: true,
+        apiKey: claimed.apiKey,
+        plan: claimed.plan,
+        product: claimed.product,
+        monthlyQuota: claimed.monthlyQuota,
+        note: 'Store this API key securely now; plaintext keys are never stored at rest and cannot be retrieved again.'
+      }, { 'cache-control': 'no-store' });
+    }
+
+    // ─── Track C: Paxiom Cloud Audit Vault Routes ─────────────────────────────
+    if (method === 'POST' && path === '/v1/vault/ingest') {
+      const auth = keyStore.authorizeProductRequest(req, 'cloud_vault', { consume: 1 });
+      if (!auth.authorized) {
+        return send(res, auth.status, { ok: false, error: auth.error });
+      }
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req);
+      } catch (err) {
+        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        return send(res, 400, errBody('read_error', 'Failed to read request body'));
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBodyText || '{}');
+      } catch {
+        return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
+      }
+      const liveEnabled = isFlagEnabled(env.LIVE_VERIFY_ENABLED) || isFlagEnabled(env.X402_ENABLED);
+      const result = await vault.ingest(parsed, {
+        tenantId: auth.keyRecord.tenantId,
+        planConfig: auth.planConfig,
+        fetchImpl,
+        lookupImpl,
+        paxiomKey: getConfiguredPaxiomKey(env),
+        liveVerifyEnabled: liveEnabled
+      });
+      if (result.ok) stats.commercial.vaultIngests += 1;
+      return send(res, result.status, result.body, {
+        'X-Quota-Remaining': String(auth.remainingQuota)
+      });
+    }
+    if (isRead && path === '/v1/vault/entries') {
+      const auth = keyStore.authorizeProductRequest(req, 'cloud_vault', { consume: 0 });
+      if (!auth.authorized) {
+        return send(res, auth.status, { ok: false, error: auth.error });
+      }
+      const urlObj = new URL(req.url || '/v1/vault/entries', 'https://api.paxiom.org');
+      const queried = vault.queryEntries(auth.keyRecord.tenantId, {
+        kind: urlObj.searchParams.get('kind') || undefined,
+        trustState: urlObj.searchParams.get('trustState') || undefined,
+        project: urlObj.searchParams.get('project') || undefined,
+        environment: urlObj.searchParams.get('environment') || undefined,
+        limit: urlObj.searchParams.get('limit') || undefined
+      });
+      if (method === 'GET') stats.commercial.vaultQueries += 1;
+      return send(res, 200, queried);
+    }
+    if (isRead && path === '/v1/vault/export') {
+      const auth = keyStore.authorizeProductRequest(req, 'cloud_vault', { consume: 0 });
+      if (!auth.authorized) {
+        return send(res, auth.status, { ok: false, error: auth.error });
+      }
+      const urlObj = new URL(req.url || '/v1/vault/export', 'https://api.paxiom.org');
+      const format = urlObj.searchParams.get('format') === 'csv' ? 'csv' : 'json';
+      const exported = vault.exportAudit(auth.keyRecord.tenantId, {
+        format,
+        kind: urlObj.searchParams.get('kind') || undefined,
+        project: urlObj.searchParams.get('project') || undefined,
+        environment: urlObj.searchParams.get('environment') || undefined,
+        paxiomKey: getConfiguredPaxiomKey(env)
+      });
+      if (method === 'GET') stats.commercial.vaultExports += 1;
+      if (exported.format === 'csv') {
+        res.writeHead(200, {
+          'content-type': exported.contentType,
+          'content-disposition': `attachment; filename="${exported.filename}"`,
+          'x-content-type-options': 'nosniff',
+          ...CORS
+        });
+        return res.end(method === 'HEAD' ? undefined : exported.body);
+      }
+      return send(res, 200, exported.body);
+    }
+
+    // ─── Track D: Customer #1 Paxiom-Signed EVM Pre-Flight & Reference API ───
+    if (isRead && (path === '/v1/quant/demo' || path === '/v1/evm/demo')) {
+      const ip = resolveClientIp(req, env);
+      const rl = checkRateLimit(`quant_demo:${ip}`, 30);
+      if (!rl.allowed) {
+        return send(res, 429, errBody('rate_limit_exceeded', 'Rate limit exceeded on showcase endpoint.'), { 'Retry-After': String(rl.retryAfterSeconds) });
+      }
+      const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
+      const payload = quant.buildDemoPayload(signingKey);
+      const signed = quant.signQuantResponse({
+        signingKey,
+        serviceName: 'Paxiom Signed EVM Pre-Flight Showcase',
+        method: 'GET',
+        resourceUrl: `https://api.paxiom.org${path}`,
+        planId: 'showcase-demo',
+        output: payload
+      });
+      if (method === 'GET') stats.commercial.quantDemoReads += 1;
+      return send(res, 200, payload, signed.headers);
+    }
+    if (method === 'POST' && (path === '/v1/quant/base-preflight' || path === '/v1/evm/preflight')) {
+      const auth = keyStore.authorizeProductRequest(req, 'quant_api', { consume: 1 });
+      if (!auth.authorized) {
+        return send(res, auth.status, { ok: false, error: auth.error });
+      }
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req);
+      } catch (err) {
+        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        return send(res, 400, errBody('read_error', 'Failed to read request body'));
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBodyText || '{}');
+      } catch {
+        return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
+      }
+      const simRes = await quant.runBasePreflight(parsed, {
+        planConfig: auth.planConfig,
+        fetchImpl
+      });
+      if (!simRes.ok) {
+        return send(res, simRes.status, simRes.body);
+      }
+      stats.commercial.quantPreflightCalls += 1;
+      const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
+      const signed = quant.signQuantResponse({
+        signingKey,
+        serviceName: 'Paxiom Base Mainnet Pre-Flight Simulator',
+        method: 'POST',
+        resourceUrl: `https://api.paxiom.org${path}`,
+        requestBodyText: rawBodyText,
+        planId: auth.planConfig.id,
+        output: simRes.body
+      });
+      return send(res, 200, simRes.body, {
+        ...signed.headers,
+        'X-Quota-Remaining': String(auth.remainingQuota)
+      });
+    }
+    if (isRead && path === '/v1/quant/hl-dislocations') {
+      const auth = keyStore.authorizeProductRequest(req, 'quant_api', { consume: 1 });
+      if (!auth.authorized) {
+        return send(res, auth.status, { ok: false, error: auth.error });
+      }
+      const urlObj = new URL(req.url || '/v1/quant/hl-dislocations', 'https://api.paxiom.org');
+      const hlRes = await quant.fetchHyperliquidDislocations({
+        planConfig: auth.planConfig,
+        limitParam: urlObj.searchParams.get('limit'),
+        fetchImpl
+      });
+      if (!hlRes.ok) {
+        return send(res, hlRes.status, hlRes.body);
+      }
+      if (method === 'GET') stats.commercial.quantDislocationCalls += 1;
+      const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
+      const fullResource = `https://api.paxiom.org/v1/quant/hl-dislocations${urlObj.search || ''}`;
+      const signed = quant.signQuantResponse({
+        signingKey,
+        serviceName: 'Paxiom Hyperliquid Cross-Sectional Dislocation Feed',
+        method: 'GET',
+        resourceUrl: fullResource,
+        planId: auth.planConfig.id,
+        output: hlRes.body
+      });
+      return send(res, 200, hlRes.body, {
+        ...signed.headers,
+        'X-Quota-Remaining': String(auth.remainingQuota)
+      });
+    }
+
     return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
   };
 }

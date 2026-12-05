@@ -1,6 +1,6 @@
 {
   "name": "@paxiom/receipts",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "mcpName": "io.github.k-luecke/paxiom-receipts",
   "description": "Zero-dependency open-standard issuer, verifier, pure WebCrypto/Workers runtime (@paxiom/receipts/web), buyer policy firewall & AuthCaptureEscrow arbiter (@paxiom/receipts/guard), offline MPT/EIP-1186/receipt-trie proofs (@paxiom/receipts/proofs), x402 v2 middleware, and MCP server for proof-bound delivery receipts (paxiom.receipt.v0).",
   "type": "module",
@@ -71,6 +71,18 @@
       },
       "types": "./src/proofs.d.ts",
       "default": "./src/proofs.mjs"
+    },
+    "./cloud": {
+      "import": {
+        "types": "./src/cloud.d.mts",
+        "default": "./src/cloud.mjs"
+      },
+      "require": {
+        "types": "./cjs/cloud.d.cts",
+        "default": "./cjs/cloud.cjs"
+      },
+      "types": "./src/cloud.d.ts",
+      "default": "./src/cloud.mjs"
     },
     "./bytes": {
       "import": {

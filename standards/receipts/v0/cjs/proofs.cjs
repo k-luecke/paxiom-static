@@ -421,6 +421,8 @@ function normalizeEvmNetworkId(rawNet) {
   if (lower === 'polygon' || lower === 'polygon-pos') return 'eip155:137';
   if (lower === 'arc' || lower === 'arc-mainnet') return 'eip155:5042';
   if (lower === 'arc-testnet') return 'eip155:5042002';
+  if (lower === 'tempo' || lower === 'tempo-mainnet') return 'eip155:4217';
+  if (lower === 'tempo-moderato' || lower === 'moderato' || lower === 'tempo-testnet') return 'eip155:42431';
   return lower.startsWith('eip155:') ? lower : trimmed;
 }
 

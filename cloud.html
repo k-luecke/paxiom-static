@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Paxiom Cloud — Audit Vault &amp; Signed EVM Pre-Flight</title>
+<meta name="description" content="Managed SHA-256 hash-chained receipt &amp; spend-firewall compliance vault for x402 and MPP agents ($49–$199/mo), plus Ed25519-signed Base/EVM pre-flight simulation ($29–$79/mo) via Stripe.">
+<meta property="og:title" content="Paxiom Cloud — Audit Vault &amp; Signed EVM Pre-Flight">
+<meta property="og:description" content="Tamper-evident receipt &amp; spend-firewall compliance vault (onReceipt: paxiomCloud) and Paxiom-signed Base/EVM pre-flight APIs via Stripe.">
+<meta property="og:url" content="https://paxiom.org/cloud.html">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #FAFAF8;
+  --ink: #18181B;
+  --muted: #52525B;
+  --faint: #71717A;
+  --line: #E4E4E7;
+  --code-bg: #F4F4F1;
+  --pre-bg: #18181B;
+  --pre-ink: #E4E4E7;
+  --link: #1E3A8A;
+  --card-bg: #FFFFFF;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a:hover { color: var(--ink); }
+
+code, pre {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+code {
+  font-size: 0.88em;
+  background: var(--code-bg);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: var(--ink);
+}
+
+.wrap {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.topbar { border-bottom: 1px solid var(--line); }
+.topbar-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+.brand svg { width: 22px; height: 22px; display: block; }
+.topnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  font-size: 14.5px;
+}
+.topnav a { color: var(--muted); text-decoration: none; }
+.topnav a.active { color: var(--ink); font-weight: 600; text-decoration: underline; }
+.topnav a:hover { color: var(--ink); text-decoration: underline; }
+
+.intro {
+  padding: 48px 0 36px;
+  border-bottom: 1px solid var(--line);
+}
+.eyebrow {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+  margin-bottom: 10px;
+}
+.intro h1 {
+  font-size: clamp(26px, 3.6vw, 36px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  margin-bottom: 16px;
+  max-width: 38ch;
+}
+.intro p {
+  font-size: 17px;
+  line-height: 1.64;
+  color: var(--muted);
+  max-width: 68ch;
+  margin-bottom: 14px;
+}
+.guarantee-bar {
+  margin-top: 20px;
+  padding: 13px 16px;
+  background: var(--code-bg);
+  border-left: 3px solid var(--ink);
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.sec {
+  padding: 40px 0;
+  border-bottom: 1px solid var(--line);
+}
+.sec h2 {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-bottom: 10px;
+}
+.sec > p {
+  color: var(--muted);
+  max-width: 68ch;
+  margin-bottom: 22px;
+}
+
+.tier-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+.tier-card {
+  background: var(--card-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+}
+.tier-tag {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--faint);
+  margin-bottom: 6px;
+}
+.tier-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.tier-price {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 14px;
+}
+.tier-price span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--faint);
+}
+.tier-card ul {
+  margin-left: 18px;
+  margin-bottom: 18px;
+  font-size: 14.5px;
+  color: var(--muted);
+  flex-grow: 1;
+}
+.tier-card li { margin-bottom: 6px; }
+
+.subscribe-btn {
+  display: inline-block;
+  text-align: center;
+  background: var(--ink);
+  color: #FFFFFF;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 14.5px;
+  padding: 11px 16px;
+  border-radius: 4px;
+  transition: opacity 0.15s ease;
+}
+.subscribe-btn:hover {
+  color: #FFFFFF;
+  opacity: 0.88;
+  text-decoration: none;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.col-block { min-width: 0; }
+.col-block h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: var(--ink);
+}
+pre {
+  background: var(--pre-bg);
+  color: var(--pre-ink);
+  padding: 16px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  line-height: 1.56;
+  overflow-x: auto;
+}
+pre .c { color: #A1A1AA; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  margin-top: 8px;
+}
+th, td {
+  text-align: left;
+  padding: 11px 12px 11px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+th {
+  font-size: 12px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--faint);
+  font-weight: 500;
+}
+td:first-child { white-space: nowrap; padding-right: 20px; }
+
+footer {
+  padding: 28px 0 48px;
+  font-size: 14px;
+  color: var(--faint);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+}
+footer a { color: var(--muted); }
+
+@media (max-width: 780px) {
+  .tier-grid, .two-col { grid-template-columns: 1fr; }
+  td:first-child { white-space: normal; padding-right: 12px; }
+  .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="paxiom-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square"><circle cx="50" cy="50" r="40"/><path d="M50 14 L76 64 L24 64 Z"/><line x1="50" y1="30" x2="50" y2="80"/><line x1="38" y1="80" x2="62" y2="80"/><circle cx="50" cy="30" r="3.5" fill="currentColor" stroke="none"/></symbol></svg>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg>
+      <span>Paxiom</span>
+    </a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="/receipts.html">Specification</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="/api.html">API &amp; SDK</a>
+      <a href="/cloud.html" class="active">Cloud</a>
+      <a href="/trust-states.html">Trust States</a>
+      <a href="/journal.html">Build Journal</a>
+      <a href="/contact.html">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="intro">
+    <div class="eyebrow">Sheet PXM-CL-100 &middot; Managed Compliance &amp; Reference APIs</div>
+    <h1>Hosted receipt compliance vaults and signed EVM pre-flight.</h1>
+    <p>When autonomous agents pay external APIs over <code>x402</code> (Base, Circle Arc, Solana) or <code>MPP</code> (Stripe Shared Payment Tokens &amp; Tempo), engineering and finance teams need tamper-evident records of every spend decision, settlement reference, and delivered response digest.</p>
+    <div class="guarantee-bar">
+      <strong>Open-Standard Guarantee:</strong> The <code>paxiom.receipt.v0</code> specification, <a href="https://www.npmjs.com/package/@paxiom/receipts"><code>@paxiom/receipts</code></a>, <a href="https://pypi.org/project/paxiom-receipts/"><code>paxiom-receipts</code></a>, <a href="/verify.html">local inspector</a>, and public reference verifier on <code>api.paxiom.org</code> remain 100% free under the MIT license. Commercial plans below fund hosted retention, automated RPC counter-attestation, and live EVM simulation infrastructure operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>.
+    </div>
+  </section>
+
+  <section class="sec" id="vault">
+    <h2>1. Paxiom Cloud Audit Vault</h2>
+    <p>Drop-in <code>onReceipt</code> and buyer-firewall compliance sink for Node, Cloudflare Workers, and Python FastAPI across both <code>x402</code> and <code>MPP</code> endpoints. Every ingested receipt and <code>@paxiom/receipts/guard</code> spend decision is cryptographically verified and appended to a tenant-isolated SHA-256 hash chain, with instant on-screen API key reveal after Stripe Checkout.</p>
+
+    <div class="tier-grid">
+      <div class="tier-card">
+        <div class="tier-tag">Plan ID: vault_starter</div>
+        <div class="tier-title">Cloud Audit Vault &mdash; Starter</div>
+        <div class="tier-price">$49 <span>/ month (Stripe Card / ACH)</span></div>
+        <ul>
+          <li><strong>25,000</strong> receipts &amp; buyer-firewall events / month</li>
+          <li>Unified <code>x402</code> (USDC) + <code>MPP</code> (Stripe SPT &amp; Tempo) audit log</li>
+          <li>Tenant-isolated SHA-256 hash-chained trail (90-day retention)</li>
+          <li>1-click CSV (formula-safe) &amp; JSON export for accounting</li>
+          <li>SSRF-hardened webhook alerts on tamper or <code>VOID</code></li>
+        </ul>
+        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=vault_starter">Subscribe via Stripe &mdash; $49/mo &rarr;</a>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Plan ID: vault_pro</div>
+        <div class="tier-title">Cloud Audit Vault &mdash; Pro</div>
+        <div class="tier-price">$199 <span>/ month (Stripe Card / ACH)</span></div>
+        <ul>
+          <li><strong>250,000</strong> receipts &amp; buyer-firewall events / month</li>
+          <li><strong>Automatic Base Mainnet RPC counter-attestation</strong> (<code>claimed_not_checked &rarr; verified_settled</code>)</li>
+          <li>365-day searchable compliance retention</li>
+          <li>Paxiom Ed25519-signed JSON compliance bundles</li>
+          <li>Real-time Slack/HTTPS alerts on <code>output_hash_mismatch</code> &amp; spoofed tokens</li>
+        </ul>
+        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=vault_pro">Subscribe via Stripe &mdash; $199/mo &rarr;</a>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="col-block">
+        <h3>One-line Node / Workers setup (<code>@paxiom/receipts</code>)</h3>
+<pre>import { withPaxiomReceipt, paxiomCloud } from '@paxiom/receipts';
+
+export default withPaxiomReceipt(paidHandler, {
+  privateKey: process.env.PAXIOM_PRIVATE_KEY_PEM,
+  issuer: { name: 'acme-api', keyId: 'k1' },
+  onReceipt: paxiomCloud({
+    apiKey: process.env.PAXIOM_VAULT_KEY,
+    project: 'agent-gateway',
+    autoSettleCheck: true
+  })
+});</pre>
+      </div>
+
+      <div class="col-block">
+        <h3>One-line Python FastAPI setup (<code>paxiom-receipts</code>)</h3>
+<pre>import os
+from paxiom_receipts import PaxiomReceiptMiddleware, paxiom_cloud
+
+app.add_middleware(
+    PaxiomReceiptMiddleware,
+    private_key=os.environ["PAXIOM_PRIVATE_KEY_PEM"],
+    issuer={"name": "acme-api", "keyId": "k1"},
+    on_receipt=paxiom_cloud(
+        api_key=os.environ["PAXIOM_VAULT_KEY"],
+        project="agent-gateway",
+    ),
+)</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="preflight">
+    <h2>2. Paxiom Signed EVM Pre-Flight &amp; Reference Feed</h2>
+    <p>Production reference API dogfooding <code>paxiom.receipt.v0</code> 24/7: deterministic Base Mainnet (<code>eip155:8453</code>) <code>Multicall3</code> liquidity routing &amp; calldata revert pre-flight simulation (<code>POST /v1/evm/preflight</code>). Every <code>HTTP 200</code> response carries an Ed25519 <code>Payment-Receipt</code> and <code>X-Paxiom-Receipt</code> header. Inspect a free signed sample at <a href="https://api.paxiom.org/v1/evm/demo"><code>GET /v1/evm/demo</code></a>.</p>
+
+    <div class="tier-grid">
+      <div class="tier-card">
+        <div class="tier-tag">Plan ID: quant_starter</div>
+        <div class="tier-title">Signed EVM Pre-Flight &mdash; Builder</div>
+        <div class="tier-price">$29 <span>/ month (Stripe Card / ACH)</span></div>
+        <ul>
+          <li><strong>30,000</strong> Paxiom-signed EVM simulation calls / month</li>
+          <li>Base Mainnet <code>Multicall3</code> UniV3 + PCS V3 + calldata revert pre-flight</li>
+          <li>Cryptographic <code>jcs-sha256</code> output digest bound on every call</li>
+          <li>Verifiable offline via <code>verifyResponseReceipt</code></li>
+        </ul>
+        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=quant_starter">Subscribe via Stripe &mdash; $29/mo &rarr;</a>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Plan ID: quant_pro</div>
+        <div class="tier-title">Signed EVM Pre-Flight &mdash; Pro</div>
+        <div class="tier-price">$79 <span>/ month (Stripe Card / ACH)</span></div>
+        <ul>
+          <li><strong>150,000</strong> Paxiom-signed EVM simulation calls / month</li>
+          <li>Multi-venue Base routing (UniV3/V4, PCS V3, Float256, SwaapV2, AaveV3/ERC-4626, Convex Splits)</li>
+          <li>Optional target + calldata static execution audit</li>
+          <li>Every response signed with <code>Payment-Receipt</code> &amp; <code>X-Paxiom-Receipt</code></li>
+        </ul>
+        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=quant_pro">Subscribe via Stripe &mdash; $79/mo &rarr;</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="mpp">
+    <h2>3. Programmatic Agent Provisioning (MPP Prepaid Packs &amp; CLI)</h2>
+    <p>Autonomous agents using Machine Payments Protocol (<code>WWW-Authenticate: Payment method="stripe"</code>) can mint prepaid universal <code>pxm_live_...</code> credit packs (<code>$5.00</code> for 5,000 credits or <code>$25.00</code> for 30,000 credits) directly via Stripe Shared Payment Tokens (<code>spt_...</code>), receiving both an MPP <code>Payment-Receipt</code> and an Ed25519 <code>X-Paxiom-Receipt</code>. For scoped 5-day integration sprints or enterprise invoicing, contact <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
+
+    <div class="two-col">
+      <div class="col-block">
+        <h3>1. Agent MPP Credit Pack Mint (<code>HTTP 402</code> &rarr; <code>spt_...</code>)</h3>
+<pre><span class="c"># Unauthenticated call returns 402 + WWW-Authenticate: Payment</span>
+curl -i -sX POST https://api.paxiom.org/v1/billing/mpp-credit-pack \
+  -H 'content-type: application/json' \
+  -d '{"pack": "credits_5"}'
+
+<span class="c"># Retry with Authorization: Payment &lt;spt_credential&gt; -&gt; 200 + pxm_live_...</span></pre>
+      </div>
+
+      <div class="col-block">
+        <h3>2. Call Signed EVM Pre-Flight &amp; Export Vault CSV</h3>
+<pre><span class="c"># Call signed Base pre-flight simulator:</span>
+curl -i -sX POST https://api.paxiom.org/v1/evm/preflight \
+  -H "Authorization: Bearer $PAXIOM_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"tokenIn":"WETH","tokenOut":"USDC","amountInAtomic":"1000000000000000000"}'
+
+<span class="c"># Export CFO / auditor compliance log as CSV:</span>
+curl -sH "Authorization: Bearer $PAXIOM_KEY" \
+  "https://api.paxiom.org/v1/vault/export?format=csv" &gt; audit.csv</pre>
+      </div>
+    </div>
+
+    <table style="margin-top:26px;">
+      <thead>
+        <tr>
+          <th>Endpoint</th>
+          <th>Auth Scope</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>GET /v1/billing/checkout-redirect</code></td>
+          <td>Public</td>
+          <td><code>303</code> browser redirect to Stripe Checkout for <code>?plan=vault_starter|vault_pro|quant_starter|quant_pro</code>.</td>
+        </tr>
+        <tr>
+          <td><code>GET /v1/billing/welcome</code></td>
+          <td>Single-read</td>
+          <td>Displays your newly provisioned <code>pxm_live_...</code> key immediately after Stripe Checkout completes.</td>
+        </tr>
+        <tr>
+          <td><code>POST /v1/billing/mpp-credit-pack</code></td>
+          <td><code>MPP</code> (<code>spt_...</code>)</td>
+          <td>Mints a <code>$5</code> (5k) or <code>$25</code> (30k) universal credit key via Stripe Shared Payment Token.</td>
+        </tr>
+        <tr>
+          <td><code>POST /v1/vault/ingest</code></td>
+          <td><code>vault_*</code> / pack</td>
+          <td>Verifies and appends a <code>paxiom.receipt.v0</code> receipt or <code>guard_event</code> to your hash-chained vault.</td>
+        </tr>
+        <tr>
+          <td><code>GET /v1/vault/export</code></td>
+          <td><code>vault_*</code> / pack</td>
+          <td>Exports filtered compliance entries as formula-safe <code>csv</code> or Ed25519-signed <code>json</code>.</td>
+        </tr>
+        <tr>
+          <td><code>GET /v1/evm/demo</code></td>
+          <td>Free (30/min)</td>
+          <td>Returns a live Ed25519 <code>Payment-Receipt</code> showcase over Base EVM pre-flight simulation.</td>
+        </tr>
+        <tr>
+          <td><code>POST /v1/evm/preflight</code></td>
+          <td><code>quant_*</code> / pack</td>
+          <td>Simulates Base Mainnet swap routes &amp; optional calldata revert checks, signed with <code>Payment-Receipt</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div>
+      <a href="/">Home</a> &middot;
+      <a href="/receipts.html">Spec</a> &middot;
+      <a href="/verify.html">Inspector</a> &middot;
+      <a href="/api.html">API</a> &middot;
+      <a href="/journal.html">Journal</a> &middot;
+      <a href="/contact.html">Contact</a>
+    </div>
+  </footer>
+
+</main>
+</body>
+</html>
