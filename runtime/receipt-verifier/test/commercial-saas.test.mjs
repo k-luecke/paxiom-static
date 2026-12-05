@@ -429,3 +429,165 @@ test('Stripe MPP ($5 Prepaid Credit Pack via spt_...) & Signed EVM Pre-Flight (/
     await close();
   }
 });
+
+test('Ephemeral container restart rehydrates keys from Stripe metadata, upgrades plans via Price lookup_key, opens Billing Portal, and rotates keys atomically', async () => {
+  const verifierKp = generateReceiptKeyPair({ keyId: 'paxiom-rehydrate-k1' });
+  const webhookSecret = 'whsec_test_rehydrate_secret';
+  const stripeSecret = 'sk_test_rehydrate_secret';
+  const rawSubKey = 'pxm_live_' + 'ab'.repeat(24);
+  const subKeyDigest = crypto.createHash('sha256').update(rawSubKey, 'utf8').digest('hex');
+
+  const subscriptionStore = {
+    id: 'sub_ephemeral_01',
+    status: 'active',
+    customer: 'cus_ephemeral_01',
+    items: {
+      data: [
+        {
+          price: {
+            id: 'price_vault_starter_live',
+            lookup_key: 'paxiom_vault_starter_monthly'
+          }
+        }
+      ]
+    },
+    metadata: {
+      paxiom_key_digest: subKeyDigest,
+      paxiom_key_prefix: 'pxm_live_abab...',
+      paxiom_plan: 'vault_starter',
+      paxiom_tenant_id: 'tnt_ephemeral_acme'
+    }
+  };
+
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://api.stripe.com/v1/subscriptions?status=all') && init.method === 'GET') {
+      return new Response(
+        JSON.stringify({ object: 'list', data: [subscriptionStore] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.startsWith('https://api.stripe.com/v1/payment_intents?limit=100') && init.method === 'GET') {
+      return new Response(
+        JSON.stringify({ object: 'list', data: [] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u === 'https://api.stripe.com/v1/billing_portal/sessions' && init.method === 'POST') {
+      assert.match(init.body, /customer=cus_ephemeral_01/);
+      return new Response(
+        JSON.stringify({ id: 'bps_test_01', url: 'https://billing.stripe.com/p/session/test_bps_01' }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u === 'https://api.stripe.com/v1/subscriptions/sub_ephemeral_01' && init.method === 'POST') {
+      const params = new URLSearchParams(init.body);
+      subscriptionStore.metadata.paxiom_key_digest = params.get('metadata[paxiom_key_digest]');
+      return new Response(
+        JSON.stringify(subscriptionStore),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    throw new Error(`Unexpected fetch URL in rehydrate test: ${u}`);
+  };
+
+  // Boot server with NO PAXIOM_STATE_DIR (simulates a fresh ephemeral container deploy!)
+  const { baseUrl, close } = await startTestServer({
+    env: {
+      STRIPE_SECRET_KEY: stripeSecret,
+      STRIPE_WEBHOOK_SECRET: webhookSecret,
+      STRIPE_PORTAL_LOGIN_URL: 'https://billing.stripe.com/p/login/live_portal_demo',
+      PAXIOM_SIGNING_PRIVATE_KEY_PEM: verifierKp.privateKeyPem,
+      PAXIOM_SIGNING_KEY_ID: verifierKp.keyId
+    },
+    fetchImpl: mockFetch
+  });
+
+  try {
+    // 1. Public portal-redirect returns 303 to billing.stripe.com
+    const portalRedir = await fetch(`${baseUrl}/v1/billing/portal-redirect`, { redirect: 'manual' });
+    assert.equal(portalRedir.status, 303);
+    assert.equal(portalRedir.headers.get('location'), 'https://billing.stripe.com/p/login/live_portal_demo');
+
+    // 2. Key-status with cold RAM transparently rehydrates from Stripe subscription metadata!
+    const statusRes = await fetch(`${baseUrl}/v1/billing/key-status`, {
+      headers: { authorization: `Bearer ${rawSubKey}` }
+    });
+    assert.equal(statusRes.status, 200);
+    const statusBody = await statusRes.json();
+    assert.equal(statusBody.plan, 'vault_starter');
+    assert.equal(statusBody.monthlyQuota, 25000);
+    assert.equal(statusBody.tenantId, 'tnt_ephemeral_acme');
+
+    // 3. Authenticated POST /v1/billing/portal creates Customer Billing Portal session
+    const portalRes = await fetch(`${baseUrl}/v1/billing/portal`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${rawSubKey}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ returnUrl: 'https://paxiom.org/cloud.html' })
+    });
+    assert.equal(portalRes.status, 200);
+    const portalBody = await portalRes.json();
+    assert.equal(portalBody.portalUrl, 'https://billing.stripe.com/p/session/test_bps_01');
+
+    // 4. Customer upgrades Starter -> Pro in Billing Portal (`lookup_key` changes even if old metadata had vault_starter!)
+    const upgradeWebhook = JSON.stringify({
+      id: 'evt_portal_upgrade_01',
+      type: 'customer.subscription.updated',
+      data: {
+        object: {
+          id: 'sub_ephemeral_01',
+          status: 'active',
+          customer: 'cus_ephemeral_01',
+          items: {
+            data: [{ price: { id: 'price_vault_pro_live', lookup_key: 'paxiom_vault_pro_monthly' } }]
+          },
+          metadata: subscriptionStore.metadata
+        }
+      }
+    });
+    const upgRes = await fetch(`${baseUrl}/v1/billing/webhook`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'stripe-signature': signStripeWebhook(upgradeWebhook, webhookSecret)
+      },
+      body: upgradeWebhook
+    });
+    assert.equal(upgRes.status, 200);
+    const upgStatus = await (await fetch(`${baseUrl}/v1/billing/key-status`, {
+      headers: { authorization: `Bearer ${rawSubKey}` }
+    })).json();
+    assert.equal(upgStatus.plan, 'vault_pro');
+    assert.equal(upgStatus.monthlyQuota, 250000);
+
+    // 5. Self-serve atomic key rotation revokes old key, preserves tenantId & plan, and syncs new digest to Stripe!
+    const rotRes = await fetch(`${baseUrl}/v1/billing/rotate-key`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${rawSubKey}` }
+    });
+    assert.equal(rotRes.status, 200);
+    const rotBody = await rotRes.json();
+    assert.ok(rotBody.apiKey.startsWith('pxm_live_'));
+    assert.notEqual(rotBody.apiKey, rawSubKey);
+    assert.equal(rotBody.tenantId, 'tnt_ephemeral_acme');
+
+    // Old key MUST immediately fail with 401
+    const oldCheck = await fetch(`${baseUrl}/v1/billing/key-status`, {
+      headers: { authorization: `Bearer ${rawSubKey}` }
+    });
+    assert.equal(oldCheck.status, 401);
+
+    // New key works and synced new SHA-256 digest to Stripe Subscription metadata
+    const newCheck = await fetch(`${baseUrl}/v1/billing/key-status`, {
+      headers: { authorization: `Bearer ${rotBody.apiKey}` }
+    });
+    assert.equal(newCheck.status, 200);
+    const expectedNewDigest = crypto.createHash('sha256').update(rotBody.apiKey, 'utf8').digest('hex');
+    assert.equal(subscriptionStore.metadata.paxiom_key_digest, expectedNewDigest);
+  } finally {
+    await close();
+  }
+});

@@ -309,7 +309,7 @@ footer a { color: var(--muted); }
     <h1>Hosted receipt compliance vaults and signed EVM pre-flight.</h1>
     <p>When autonomous agents pay external APIs over <code>x402</code> (Base, Circle Arc, Solana) or <code>MPP</code> (Stripe Shared Payment Tokens &amp; Tempo), engineering and finance teams need tamper-evident records of every spend decision, settlement reference, and delivered response digest.</p>
     <div class="guarantee-bar">
-      <strong>Open-Standard Guarantee:</strong> The <code>paxiom.receipt.v0</code> specification, <a href="https://www.npmjs.com/package/@paxiom/receipts"><code>@paxiom/receipts</code></a>, <a href="https://pypi.org/project/paxiom-receipts/"><code>paxiom-receipts</code></a>, <a href="/verify.html">local inspector</a>, and public reference verifier on <code>api.paxiom.org</code> remain 100% free under the MIT license. Commercial plans below fund hosted retention, automated RPC counter-attestation, and live EVM simulation infrastructure operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>.
+      <strong>Open-Standard Guarantee:</strong> The <code>paxiom.receipt.v0</code> specification, <a href="https://www.npmjs.com/package/@paxiom/receipts"><code>@paxiom/receipts</code></a>, <a href="https://pypi.org/project/paxiom-receipts/"><code>paxiom-receipts</code></a>, <a href="/verify.html">local inspector</a>, and public reference verifier on <code>api.paxiom.org</code> remain 100% free under the MIT license. Commercial plans below fund hosted retention, automated RPC counter-attestation, and live EVM simulation infrastructure operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>. Already subscribed? <a href="https://api.paxiom.org/v1/billing/portal-redirect"><strong>Manage Subscription, Plans &amp; Tax Invoices &rarr;</strong></a>
     </div>
   </section>
 
@@ -461,6 +461,21 @@ curl -sH "Authorization: Bearer $PAXIOM_KEY" \
           <td><code>GET /v1/billing/welcome</code></td>
           <td>Single-read</td>
           <td>Displays your newly provisioned <code>pxm_live_...</code> key immediately after Stripe Checkout completes.</td>
+        </tr>
+        <tr>
+          <td><code>GET /v1/billing/portal-redirect</code></td>
+          <td>Public</td>
+          <td><code>303</code> redirect to Stripe Customer Billing Portal (tax invoices, plan upgrades, payment methods, cancellation).</td>
+        </tr>
+        <tr>
+          <td><code>GET /v1/billing/key-status</code></td>
+          <td><code>pxm_live_...</code></td>
+          <td>Returns active plan, remaining monthly quota or credits, reset period, and tenant ID without consuming quota.</td>
+        </tr>
+        <tr>
+          <td><code>POST /v1/billing/rotate-key</code></td>
+          <td><code>pxm_live_...</code></td>
+          <td>Atomically issues a replacement <code>pxm_live_...</code> key for the same tenant vault and revokes the old key.</td>
         </tr>
         <tr>
           <td><code>POST /v1/billing/mpp-credit-pack</code></td>

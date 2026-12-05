@@ -35,6 +35,8 @@ import {
   createCommercialKeyStore,
   buildBillingPlansCatalog,
   createStripeCheckoutSession,
+  createStripePortalSession,
+  isTrustedStripePortalLoginUrl,
   handleMppCreditPackPurchase,
   renderBillingWelcomeHtml
 } from './stripe-billing.mjs';
@@ -260,6 +262,10 @@ function buildRootServiceIndex(env = process.env) {
       billingCheckout: 'POST /v1/billing/checkout',
       billingCheckoutRedirect: 'GET /v1/billing/checkout-redirect?plan=vault_starter',
       billingWelcome: 'GET /v1/billing/welcome?session_id={CHECKOUT_SESSION_ID}',
+      billingPortalRedirect: 'GET /v1/billing/portal-redirect',
+      billingPortal: 'POST /v1/billing/portal',
+      billingKeyStatus: 'GET /v1/billing/key-status',
+      billingRotateKey: 'POST /v1/billing/rotate-key',
       billingMppCreditPack: 'POST /v1/billing/mpp-credit-pack',
       vaultIngest: 'POST /v1/vault/ingest',
       vaultEntries: 'GET /v1/vault/entries',
@@ -369,6 +375,10 @@ function buildVersionPayload(env = process.env) {
       billingCheckout: 'POST /v1/billing/checkout',
       billingCheckoutRedirect: 'GET /v1/billing/checkout-redirect?plan=vault_starter',
       billingWelcome: 'GET /v1/billing/welcome?session_id={CHECKOUT_SESSION_ID}',
+      billingPortalRedirect: 'GET /v1/billing/portal-redirect',
+      billingPortal: 'POST /v1/billing/portal',
+      billingKeyStatus: 'GET /v1/billing/key-status',
+      billingRotateKey: 'POST /v1/billing/rotate-key',
       billingMppCreditPack: 'POST /v1/billing/mpp-credit-pack',
       vaultIngest: 'POST /v1/vault/ingest',
       vaultEntries: 'GET /v1/vault/entries',
@@ -1338,9 +1348,102 @@ export function createHandler({
       } catch {
         return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Invalid Stripe event JSON.' } });
       }
-      const handled = keyStore.handleStripeEvent(eventObj);
+      const handled = keyStore.handleStripeEvent(eventObj, { fetchImpl });
       stats.commercial.stripeWebhooksProcessed += 1;
       return send(res, 200, handled);
+    }
+    if (method === 'GET' && path === '/v1/billing/portal-redirect') {
+      const portalUrl = String(env.STRIPE_PORTAL_LOGIN_URL || '').trim();
+      if (!isTrustedStripePortalLoginUrl(portalUrl)) {
+        return send(res, 503, {
+          ok: false,
+          error: {
+            code: 'portal_not_configured',
+            message: 'Stripe Customer Portal login URL is pending configuration; manage via POST /v1/billing/portal with your API key or email kyle@paxiom.org.'
+          }
+        });
+      }
+      res.writeHead(303, {
+        location: portalUrl,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff'
+      });
+      return res.end();
+    }
+    if (method === 'POST' && path === '/v1/billing/portal') {
+      const ip = resolveClientIp(req, env);
+      const rl = checkRateLimit(`billing_portal:${ip}`, 20);
+      if (!rl.allowed) {
+        return send(res, 429, { ok: false, error: { code: 'rate_limit_exceeded', message: 'Too many portal attempts.' } }, { 'Retry-After': String(rl.retryAfterSeconds) });
+      }
+      const auth = await keyStore.authorizeProductRequestAsync(req, null, { consume: 0, fetchImpl });
+      if (!auth.authorized) {
+        return send(res, auth.status, { ok: false, error: auth.error });
+      }
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req);
+      } catch (err) {
+        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        return send(res, 400, errBody('read_error', 'Failed to read request body'));
+      }
+      let parsed = {};
+      if (rawBodyText.trim()) {
+        try {
+          parsed = JSON.parse(rawBodyText);
+        } catch {
+          return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
+        }
+      }
+      const portalRes = await createStripePortalSession(parsed, {
+        customerId: auth.keyRecord.customerId,
+        env,
+        fetchImpl
+      });
+      return send(res, portalRes.status, portalRes.body, { 'cache-control': 'no-store' });
+    }
+    if (isRead && path === '/v1/billing/key-status') {
+      const auth = await keyStore.authorizeProductRequestAsync(req, null, { consume: 0, fetchImpl });
+      if (!auth.authorized) {
+        return send(res, auth.status, { ok: false, error: auth.error });
+      }
+      const rec = auth.keyRecord;
+      return send(res, 200, {
+        ok: true,
+        plan: rec.plan,
+        product: rec.product,
+        active: rec.active,
+        isPrepaid: rec.isPrepaid,
+        monthlyQuota: rec.monthlyQuota,
+        remainingQuota: auth.remainingQuota,
+        periodKey: rec.periodKey,
+        tenantId: rec.tenantId,
+        keyPrefix: rec.keyPrefix
+      }, { 'cache-control': 'no-store' });
+    }
+    if (method === 'POST' && path === '/v1/billing/rotate-key') {
+      const ip = resolveClientIp(req, env);
+      const rl = checkRateLimit(`billing_rotate:${ip}`, 10);
+      if (!rl.allowed) {
+        return send(res, 429, { ok: false, error: { code: 'rate_limit_exceeded', message: 'Too many key rotation attempts.' } }, { 'Retry-After': String(rl.retryAfterSeconds) });
+      }
+      const auth = await keyStore.authorizeProductRequestAsync(req, null, { consume: 0, fetchImpl });
+      if (!auth.authorized) {
+        return send(res, auth.status, { ok: false, error: auth.error });
+      }
+      const rotated = await keyStore.rotateApiKey(auth.keyRecord.keyDigest, { fetchImpl });
+      if (!rotated) {
+        return send(res, 409, { ok: false, error: { code: 'rotation_failed', message: 'API key could not be rotated.' } });
+      }
+      return send(res, 200, {
+        ok: true,
+        apiKey: rotated.apiKey,
+        keyPrefix: rotated.record.keyPrefix,
+        plan: rotated.record.plan,
+        product: rotated.record.product,
+        tenantId: rotated.record.tenantId,
+        note: 'Previous API key has been immediately revoked. Store this replacement key securely now.'
+      }, { 'cache-control': 'no-store' });
     }
     if (method === 'POST' && path === '/v1/billing/claim-key') {
       const ip = resolveClientIp(req, env);
@@ -1383,7 +1486,7 @@ export function createHandler({
 
     // ─── Track C: Paxiom Cloud Audit Vault Routes ─────────────────────────────
     if (method === 'POST' && path === '/v1/vault/ingest') {
-      const auth = keyStore.authorizeProductRequest(req, 'cloud_vault', { consume: 1 });
+      const auth = await keyStore.authorizeProductRequestAsync(req, 'cloud_vault', { consume: 1, fetchImpl });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
@@ -1415,7 +1518,7 @@ export function createHandler({
       });
     }
     if (isRead && path === '/v1/vault/entries') {
-      const auth = keyStore.authorizeProductRequest(req, 'cloud_vault', { consume: 0 });
+      const auth = await keyStore.authorizeProductRequestAsync(req, 'cloud_vault', { consume: 0, fetchImpl });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
@@ -1431,7 +1534,7 @@ export function createHandler({
       return send(res, 200, queried);
     }
     if (isRead && path === '/v1/vault/export') {
-      const auth = keyStore.authorizeProductRequest(req, 'cloud_vault', { consume: 0 });
+      const auth = await keyStore.authorizeProductRequestAsync(req, 'cloud_vault', { consume: 0, fetchImpl });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
@@ -1478,7 +1581,7 @@ export function createHandler({
       return send(res, 200, payload, signed.headers);
     }
     if (method === 'POST' && (path === '/v1/quant/base-preflight' || path === '/v1/evm/preflight')) {
-      const auth = keyStore.authorizeProductRequest(req, 'quant_api', { consume: 1 });
+      const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', { consume: 1, fetchImpl });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
@@ -1519,7 +1622,7 @@ export function createHandler({
       });
     }
     if (isRead && path === '/v1/quant/hl-dislocations') {
-      const auth = keyStore.authorizeProductRequest(req, 'quant_api', { consume: 1 });
+      const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', { consume: 1, fetchImpl });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
