@@ -5,6 +5,7 @@
 //   - 1-click CSV (formula-injection safe) & Ed25519-signed JSON CFO/auditor export
 
 import crypto from 'node:crypto';
+import https from 'node:https';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { verifyReceipt } from '../../standards/receipts/v0/src/verify.mjs';
@@ -18,11 +19,14 @@ import {
 } from './onchain-settlement.mjs';
 import {
   validateTargetUrlLexical,
-  validatePublicHttpsTarget
+  validatePublicHttpsTarget,
+  buildPinnedHttpsRequestOptions
 } from './x402-preflight.mjs';
 
 export const GENESIS_CHAIN_HASH = '0'.repeat(64);
-const DEFAULT_MAX_ENTRIES_PER_TENANT = 5000;
+const DEFAULT_MAX_ENTRIES_PER_TENANT = 10_000;
+const MAX_DISK_EXPORT_ENTRIES = 250_000;
+const MAX_IN_MEMORY_TENANTS = 1024;
 const ALERT_WEBHOOK_TIMEOUT_MS = 5000;
 
 const ANOMALY_TRUST_STATES = new Set([
@@ -121,7 +125,40 @@ function signDetachedBundle(payloadObj, paxiomKey) {
   }
 }
 
-async function dispatchSafeAlertWebhook(
+function postPinnedHttpsWebhook(targetCheck, bodyStr, timeoutMs) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const reqOpts = buildPinnedHttpsRequestOptions(targetCheck, targetCheck.normalizedUrl, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'Paxiom-Cloud-Vault-Webhook/0.5.0'
+      },
+      body: bodyStr
+    });
+    const req = https.request(reqOpts, (res) => {
+      const status = Number(res.statusCode) || 0;
+      res.destroy();
+      done({ delivered: status >= 200 && status < 300, status, pinnedIp: targetCheck.pinnedIp });
+    });
+    const timer = setTimeout(() => {
+      req.destroy();
+      done({ delivered: false, reason: 'webhook_timeout' });
+    }, timeoutMs);
+    req.on('error', () => {
+      done({ delivered: false, reason: 'webhook_network_error' });
+    });
+    req.end(bodyStr, 'utf8');
+  });
+}
+
+export async function dispatchSafeAlertWebhook(
   webhookUrl,
   alertPayload,
   { fetchImpl = globalThis.fetch, lookupImpl } = {}
@@ -137,20 +174,32 @@ async function dispatchSafeAlertWebhook(
   if (!targetCheck.ok) {
     return { delivered: false, reason: targetCheck.code };
   }
+
+  const bodyStr = JSON.stringify(alertPayload);
+
+  // In production (`fetchImpl === globalThis.fetch`), pin the TLS socket directly to `targetCheck.pinnedIp`
+  // so DNS-rebinding (`TTL=0`) cannot pivot a second lookup onto loopback/IMDS.
+  if (!fetchImpl || fetchImpl === globalThis.fetch) {
+    return postPinnedHttpsWebhook(targetCheck, bodyStr, ALERT_WEBHOOK_TIMEOUT_MS);
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ALERT_WEBHOOK_TIMEOUT_MS);
   try {
-    const res = await fetchImpl(webhookUrl, {
+    const res = await fetchImpl(targetCheck.normalizedUrl, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'user-agent': 'Paxiom-Cloud-Vault-Webhook/0.4.0'
+        'user-agent': 'Paxiom-Cloud-Vault-Webhook/0.5.0'
       },
-      body: JSON.stringify(alertPayload),
+      body: bodyStr,
       redirect: 'error',
       signal: controller.signal
     });
-    return { delivered: res.status >= 200 && res.status < 300, status: res.status };
+    if (res && res.body && typeof res.body.cancel === 'function') {
+      res.body.cancel().catch(() => {});
+    }
+    return { delivered: res.status >= 200 && res.status < 300, status: res.status, pinnedIp: targetCheck.pinnedIp };
   } catch {
     return { delivered: false, reason: 'webhook_network_error' };
   } finally {
@@ -169,6 +218,10 @@ export function createCloudAuditVault({
 
   function getOrLoadTenant(tenantId) {
     if (tenants.has(tenantId)) return tenants.get(tenantId);
+    if (tenants.size >= MAX_IN_MEMORY_TENANTS) {
+      const oldestTenant = tenants.keys().next().value;
+      if (oldestTenant !== undefined) tenants.delete(oldestTenant);
+    }
     const safeTenantFile = tenantId.replace(/[^a-zA-Z0-9_-]/g, '_');
     const filePath = stateDir ? join(stateDir, `vault-${safeTenantFile}.jsonl`) : null;
     const entries = [];
@@ -472,8 +525,55 @@ export function createCloudAuditVault({
     };
   }
 
+  function loadFullEntriesForExport(tenantState) {
+    if (
+      tenantState.filePath &&
+      existsSync(tenantState.filePath) &&
+      tenantState.lastSeq > tenantState.entries.length
+    ) {
+      try {
+        const lines = readFileSync(tenantState.filePath, 'utf8').split('\n').filter(Boolean);
+        const diskEntries = [];
+        for (const line of lines) {
+          try {
+            const parsed = JSON.parse(line);
+            if (parsed && typeof parsed.seq === 'number' && typeof parsed.entryHash === 'string') {
+              diskEntries.push(parsed);
+            }
+          } catch {
+            // ignore partial line
+          }
+        }
+        return diskEntries.slice(-MAX_DISK_EXPORT_ENTRIES);
+      } catch {
+        return tenantState.entries;
+      }
+    }
+    return tenantState.entries;
+  }
+
   function exportAudit(tenantId, { format = 'json', kind, project, environment, paxiomKey = null } = {}) {
-    const queried = queryEntries(tenantId, { kind, project, environment, limit: maxEntriesPerTenant });
+    const tenantState = getOrLoadTenant(tenantId);
+    const fullEntries = loadFullEntriesForExport(tenantState);
+    let filtered = fullEntries;
+    if (kind === 'receipt' || kind === 'guard_event') {
+      filtered = filtered.filter((e) => e.kind === kind);
+    }
+    if (typeof project === 'string' && project.trim()) {
+      const proj = project.trim();
+      filtered = filtered.filter((e) => e.project === proj);
+    }
+    if (typeof environment === 'string' && environment.trim()) {
+      const envName = environment.trim();
+      filtered = filtered.filter((e) => e.environment === envName);
+    }
+    const integrity = verifyVaultChainIntegrity(fullEntries);
+    const queried = {
+      totalStored: fullEntries.length,
+      chainHeadHash: tenantState.chainHeadHash,
+      integrityValid: integrity.valid,
+      entries: filtered
+    };
     const exportedAt = new Date().toISOString();
 
     if (format === 'csv') {

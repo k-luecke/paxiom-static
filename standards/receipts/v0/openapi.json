@@ -424,6 +424,175 @@
           }
         }
       }
+    },
+    "/v1/evm/demo": {
+      "get": {
+        "summary": "Free Paxiom-signed Base EVM pre-flight showcase",
+        "operationId": "getSignedEvmDemo",
+        "responses": {
+          "200": {
+            "description": "Sample Base Mainnet simulation payload signed with Payment-Receipt and X-Paxiom-Receipt."
+          }
+        }
+      }
+    },
+    "/v1/evm/preflight": {
+      "post": {
+        "summary": "Signed Base Mainnet Multicall3 swap & calldata revert pre-flight simulation",
+        "operationId": "postSignedEvmPreflight",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["tokenIn", "tokenOut", "amountInAtomic"],
+                "properties": {
+                  "tokenIn": { "type": "string" },
+                  "tokenOut": { "type": "string" },
+                  "amountInAtomic": { "type": "string" },
+                  "target": { "type": "string" },
+                  "calldata": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deterministic route simulation signed with Payment-Receipt and X-Paxiom-Receipt."
+          },
+          "401": {
+            "description": "Missing or unrecognized pxm_live_... API key."
+          },
+          "429": {
+            "description": "Monthly quota or prepaid credit balance exhausted."
+          }
+        }
+      }
+    },
+    "/v1/billing/plans": {
+      "get": {
+        "summary": "Public Paxiom Cloud & Signed EVM Pre-Flight plan catalog",
+        "operationId": "getBillingPlans",
+        "responses": {
+          "200": {
+            "description": "Stripe subscription plans, MPP credit packs, and active configuration flags."
+          }
+        }
+      }
+    },
+    "/v1/billing/mpp-credit-pack": {
+      "post": {
+        "summary": "Machine Payments Protocol (MPP) Stripe Shared Payment Token credit pack mint",
+        "operationId": "postMppCreditPack",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pack": { "type": "string", "enum": ["credits_5", "credits_25"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Prepaid universal pxm_live_... key issued with dual MPP Payment-Receipt and X-Paxiom-Receipt."
+          },
+          "402": {
+            "description": "WWW-Authenticate: Payment method=\"stripe\" challenge."
+          },
+          "409": {
+            "description": "PaymentIntent already redeemed."
+          }
+        }
+      }
+    },
+    "/v1/billing/key-status": {
+      "get": {
+        "summary": "Inspect active plan, remaining quota, and tenant ID for a pxm_live_... API key",
+        "operationId": "getBillingKeyStatus",
+        "responses": {
+          "200": {
+            "description": "Quota and subscription status without consuming units."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/billing/rotate-key": {
+      "post": {
+        "summary": "Atomically rotate a pxm_live_... API key while preserving tenant vault and quota",
+        "operationId": "postRotateApiKey",
+        "responses": {
+          "200": {
+            "description": "Replacement pxm_live_... key returned once; previous key immediately revoked."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/billing/portal": {
+      "post": {
+        "summary": "Create a Stripe Customer Billing Portal session for an authenticated subscriber",
+        "operationId": "postBillingPortalSession",
+        "responses": {
+          "200": {
+            "description": "Returns Stripe Billing Portal URL for invoices, tax IDs, upgrades, and cancellation."
+          }
+        }
+      }
+    },
+    "/v1/vault/ingest": {
+      "post": {
+        "summary": "Verify and append a receipt or buyer-guard event to tenant SHA-256 compliance vault",
+        "operationId": "postVaultIngest",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Hash-chained vault entry recorded and signed."
+          }
+        }
+      }
+    },
+    "/v1/vault/entries": {
+      "get": {
+        "summary": "Query filtered compliance entries and verify vault hash-chain integrity",
+        "operationId": "getVaultEntries",
+        "responses": {
+          "200": {
+            "description": "Filtered entries and integrityValid verdict."
+          }
+        }
+      }
+    },
+    "/v1/vault/export": {
+      "get": {
+        "summary": "Export compliance vault as formula-safe CSV or Ed25519-signed JSON bundle",
+        "operationId": "getVaultExport",
+        "responses": {
+          "200": {
+            "description": "CSV attachment or signed JSON compliance bundle."
+          }
+        }
+      }
     }
   },
   "components": {

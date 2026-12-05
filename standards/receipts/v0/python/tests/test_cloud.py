@@ -206,6 +206,32 @@ class TestCloudAndMppPython(unittest.TestCase):
         )
         self.assertTrue(pol["allow"])
 
+    def test_non_json_proxy_502_graceful_handling(self) -> None:
+        class Html502Resp:
+            status = 502
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _n: int = -1) -> bytes:
+                return b"<html><body>502 Bad Gateway</body></html>"
+
+        sink = paxiom_cloud(
+            api_key="pxm_live_test_502",
+            base_url="https://api.paxiom.org",
+            opener=lambda req, timeout=8.0: Html502Resp(),  # noqa: ARG005
+        )
+        res_list = sink.list_entries()
+        self.assertFalse(res_list["ok"])
+        self.assertEqual(res_list["status"], 502)
+
+        res_exp = sink.export_audit(format="json")
+        self.assertFalse(res_exp["ok"])
+        self.assertEqual(res_exp["status"], 502)
+
 
 if __name__ == "__main__":
     unittest.main()

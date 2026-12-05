@@ -506,8 +506,23 @@ curl -sH "Authorization: Bearer $PAXIOM_KEY" \
     </table>
   </section>
 
+  <section class="sec" id="terms">
+    <h2>4. Billing Terms, Cancellation, Refunds &amp; Data Privacy</h2>
+    <p>All commercial plans on this page are operated and billed by <strong>Driftbound Labs LLC</strong> (statement descriptors: <code>PAXIOM CLOUD</code> and <code>PAXIOM API</code>) through Stripe.</p>
+    <div class="two-col">
+      <div class="col-block">
+        <h3>Subscriptions, Cancellation &amp; Refunds</h3>
+        <p style="font-size:14.5px;color:var(--muted);line-height:1.6;">Monthly plans (<code>$29</code>, <code>$49</code>, <code>$79</code>, <code>$199</code> USD/month) renew automatically each month until canceled. Prepaid MPP packs (<code>$5</code> / <code>$25</code>) are one-time non-recurring credit grants. Cancel, upgrade, downgrade, or download corporate tax invoices anytime in one click via the <a href="https://api.paxiom.org/v1/billing/portal-redirect">Stripe Customer Billing Portal</a> (or <code>POST /v1/billing/portal</code>); canceled subscriptions remain active through the end of the paid period. If a plan was provisioned in error or fails to meet expectations within 7 days of initial purchase, email <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a> for a prompt refund.</p>
+      </div>
+      <div class="col-block">
+        <h3>Data Isolation, Retention &amp; Privacy</h3>
+        <p style="font-size:14.5px;color:var(--muted);line-height:1.6;">Plaintext <code>pxm_live_...</code> API keys are displayed once at creation and stored solely as SHA-256 digests. Payment card and bank details are processed directly by Stripe and never touch Paxiom servers. Ingested Cloud Audit Vault receipts are isolated per tenant hash chain for audit export (90-day Starter / 365-day Pro target window when persistent vault storage is active) and are never sold, shared, or used to train external models.</p>
+      </div>
+    </div>
+  </section>
+
   <footer>
-    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a> &middot; <a href="#terms">Terms &amp; Privacy</a></div>
     <div>
       <a href="/">Home</a> &middot;
       <a href="/receipts.html">Spec</a> &middot;
