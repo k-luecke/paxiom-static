@@ -1487,45 +1487,68 @@ export function createHandler({
     // ─── Track C: Paxiom Cloud Audit Vault Routes ─────────────────────────────
     if (method === 'POST' && path === '/v1/vault/ingest') {
       const auth = await keyStore.authorizeProductRequestAsync(req, 'cloud_vault', {
-        consume: 0,
-        requireAvailable: 1,
+        consume: 1,
         fetchImpl
       });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
-      let rawBodyText = '';
+      let refundedVault = false;
+      const refundVaultOnce = () => {
+        if (refundedVault) return auth.remainingQuota;
+        refundedVault = true;
+        return keyStore.refundKeyQuota(auth.keyRecord.keyDigest, 1);
+      };
+      let committed = false;
       try {
-        rawBodyText = await readBody(req);
-      } catch (err) {
-        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
-        return send(res, 400, errBody('read_error', 'Failed to read request body'));
-      }
-      let parsed;
-      try {
-        parsed = JSON.parse(rawBodyText || '{}');
-      } catch {
-        return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
-      }
-      const liveEnabled = isFlagEnabled(env.LIVE_VERIFY_ENABLED) || isFlagEnabled(env.X402_ENABLED);
-      const result = await vault.ingest(parsed, {
-        tenantId: auth.keyRecord.tenantId,
-        planConfig: auth.planConfig,
-        fetchImpl,
-        lookupImpl,
-        paxiomKey: getConfiguredPaxiomKey(env),
-        liveVerifyEnabled: liveEnabled
-      });
-      if (!result.ok) {
+        let rawBodyText = '';
+        try {
+          rawBodyText = await readBody(req);
+        } catch (err) {
+          const refunded = refundVaultOnce();
+          if (err.code === 'body_too_large') {
+            return send(res, 413, errBody('body_too_large', 'Body too large'), {
+              connection: 'close',
+              'X-Quota-Remaining': String(refunded)
+            });
+          }
+          return send(res, 400, errBody('read_error', 'Failed to read request body'), {
+            'X-Quota-Remaining': String(refunded)
+          });
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(rawBodyText || '{}');
+        } catch {
+          const refunded = refundVaultOnce();
+          return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } }, {
+            'X-Quota-Remaining': String(refunded)
+          });
+        }
+        const liveEnabled = isFlagEnabled(env.LIVE_VERIFY_ENABLED) || isFlagEnabled(env.X402_ENABLED);
+        const result = await vault.ingest(parsed, {
+          tenantId: auth.keyRecord.tenantId,
+          planConfig: auth.planConfig,
+          fetchImpl,
+          lookupImpl,
+          paxiomKey: getConfiguredPaxiomKey(env),
+          liveVerifyEnabled: liveEnabled
+        });
+        if (!result.ok) {
+          const refunded = refundVaultOnce();
+          committed = true;
+          return send(res, result.status, result.body, {
+            'X-Quota-Remaining': String(refunded)
+          });
+        }
+        committed = true;
+        stats.commercial.vaultIngests += 1;
         return send(res, result.status, result.body, {
           'X-Quota-Remaining': String(auth.remainingQuota)
         });
+      } finally {
+        if (!committed) refundVaultOnce();
       }
-      const remainingAfter = keyStore.consumeKeyQuota(auth.keyRecord.keyDigest, 1);
-      stats.commercial.vaultIngests += 1;
-      return send(res, result.status, result.body, {
-        'X-Quota-Remaining': String(remainingAfter)
-      });
     }
     if (isRead && path === '/v1/vault/entries') {
       const auth = await keyStore.authorizeProductRequestAsync(req, 'cloud_vault', { consume: 0, fetchImpl });
@@ -1592,88 +1615,116 @@ export function createHandler({
     }
     if (method === 'POST' && (path === '/v1/quant/base-preflight' || path === '/v1/evm/preflight')) {
       const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', {
-        consume: 0,
-        requireAvailable: 1,
+        consume: 1,
         fetchImpl
       });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
-      let rawBodyText = '';
+      let refundedAlready = false;
+      const refundOnce = () => {
+        if (refundedAlready) return auth.remainingQuota;
+        refundedAlready = true;
+        return keyStore.refundKeyQuota(auth.keyRecord.keyDigest, 1);
+      };
+      let succeeded = false;
       try {
-        rawBodyText = await readBody(req);
-      } catch (err) {
-        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
-        return send(res, 400, errBody('read_error', 'Failed to read request body'));
-      }
-      let parsed;
-      try {
-        parsed = JSON.parse(rawBodyText || '{}');
-      } catch {
-        return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
-      }
-      const simRes = await quant.runBasePreflight(parsed, {
-        planConfig: auth.planConfig,
-        fetchImpl
-      });
-      if (!simRes.ok) {
-        return send(res, simRes.status, simRes.body, {
+        let rawBodyText = '';
+        try {
+          rawBodyText = await readBody(req);
+        } catch (err) {
+          const rem = refundOnce();
+          if (err.code === 'body_too_large') {
+            return send(res, 413, errBody('body_too_large', 'Body too large'), {
+              connection: 'close',
+              'X-Quota-Remaining': String(rem)
+            });
+          }
+          return send(res, 400, errBody('read_error', 'Failed to read request body'), {
+            'X-Quota-Remaining': String(rem)
+          });
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(rawBodyText || '{}');
+        } catch {
+          const rem = refundOnce();
+          return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } }, {
+            'X-Quota-Remaining': String(rem)
+          });
+        }
+        const simRes = await quant.runBasePreflight(parsed, {
+          planConfig: auth.planConfig,
+          fetchImpl
+        });
+        if (!simRes.ok) {
+          const rem = refundOnce();
+          return send(res, simRes.status, simRes.body, {
+            'X-Quota-Remaining': String(rem)
+          });
+        }
+        succeeded = true;
+        stats.commercial.quantPreflightCalls += 1;
+        const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
+        const signed = quant.signQuantResponse({
+          signingKey,
+          serviceName: 'Paxiom Base Mainnet Pre-Flight Simulator',
+          method: 'POST',
+          resourceUrl: `https://api.paxiom.org${path}`,
+          requestBodyText: rawBodyText,
+          planId: auth.planConfig.id,
+          output: simRes.body
+        });
+        return send(res, 200, simRes.body, {
+          ...signed.headers,
           'X-Quota-Remaining': String(auth.remainingQuota)
         });
+      } finally {
+        if (!succeeded) refundOnce();
       }
-      const remainingAfter = keyStore.consumeKeyQuota(auth.keyRecord.keyDigest, 1);
-      stats.commercial.quantPreflightCalls += 1;
-      const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
-      const signed = quant.signQuantResponse({
-        signingKey,
-        serviceName: 'Paxiom Base Mainnet Pre-Flight Simulator',
-        method: 'POST',
-        resourceUrl: `https://api.paxiom.org${path}`,
-        requestBodyText: rawBodyText,
-        planId: auth.planConfig.id,
-        output: simRes.body
-      });
-      return send(res, 200, simRes.body, {
-        ...signed.headers,
-        'X-Quota-Remaining': String(remainingAfter)
-      });
     }
     if (isRead && path === '/v1/quant/hl-dislocations') {
       const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', {
-        consume: 0,
-        requireAvailable: 1,
+        consume: 1,
         fetchImpl
       });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
-      const urlObj = new URL(req.url || '/v1/quant/hl-dislocations', 'https://api.paxiom.org');
-      const hlRes = await quant.fetchHyperliquidDislocations({
-        planConfig: auth.planConfig,
-        limitParam: urlObj.searchParams.get('limit'),
-        fetchImpl
-      });
-      if (!hlRes.ok) {
-        return send(res, hlRes.status, hlRes.body, {
+      let succeeded = false;
+      try {
+        const urlObj = new URL(req.url || '/v1/quant/hl-dislocations', 'https://api.paxiom.org');
+        const hlRes = await quant.fetchHyperliquidDislocations({
+          planConfig: auth.planConfig,
+          limitParam: urlObj.searchParams.get('limit'),
+          fetchImpl
+        });
+        if (!hlRes.ok) {
+          const rem = keyStore.refundKeyQuota(auth.keyRecord.keyDigest, 1);
+          succeeded = true; // handled refund explicitly
+          return send(res, hlRes.status, hlRes.body, {
+            'X-Quota-Remaining': String(rem)
+          });
+        }
+        succeeded = true;
+        if (method === 'GET') stats.commercial.quantDislocationCalls += 1;
+        const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
+        const fullResource = `https://api.paxiom.org/v1/quant/hl-dislocations${urlObj.search || ''}`;
+        const signed = quant.signQuantResponse({
+          signingKey,
+          serviceName: 'Paxiom Hyperliquid Cross-Sectional Dislocation Feed',
+          method: 'GET',
+          resourceUrl: fullResource,
+          planId: auth.planConfig.id,
+          output: hlRes.body
+        });
+        return send(res, 200, hlRes.body, {
+          ...signed.headers,
           'X-Quota-Remaining': String(auth.remainingQuota)
         });
+      } finally {
+        if (!succeeded) keyStore.refundKeyQuota(auth.keyRecord.keyDigest, 1);
       }
-      const remainingAfter = keyStore.consumeKeyQuota(auth.keyRecord.keyDigest, 1);
-      if (method === 'GET') stats.commercial.quantDislocationCalls += 1;
-      const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
-      const fullResource = `https://api.paxiom.org/v1/quant/hl-dislocations${urlObj.search || ''}`;
-      const signed = quant.signQuantResponse({
-        signingKey,
-        serviceName: 'Paxiom Hyperliquid Cross-Sectional Dislocation Feed',
-        method: 'GET',
-        resourceUrl: fullResource,
-        planId: auth.planConfig.id,
-        output: hlRes.body
-      });
-      return send(res, 200, hlRes.body, {
-        ...signed.headers,
-        'X-Quota-Remaining': String(remainingAfter)
-      });
     }
 
     return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));

@@ -627,9 +627,14 @@ export function createQuantApiService({ env = process.env } = {}) {
     }
 
     const effectiveBench = uniV3Best > 0n ? uniV3Best : bestOut;
-    const edgeBps = effectiveBench > 0n
-      ? Number(((Number(bestOut - effectiveBench) / Number(effectiveBench)) * 10000).toFixed(2))
-      : 0;
+    let edgeBps = 0;
+    if (effectiveBench > 0n) {
+      const scaledHundBps = ((bestOut - effectiveBench) * 1_000_000n) / effectiveBench;
+      const clamped = scaledHundBps > 1_000_000_000n
+        ? 1_000_000_000n
+        : (scaledHundBps < -1_000_000_000n ? -1_000_000_000n : scaledHundBps);
+      edgeBps = Number(clamped) / 100;
+    }
 
     return {
       ok: true,
