@@ -247,6 +247,7 @@ footer a { color: var(--muted); }
       <a href="/receipts.html">Specification</a>
       <a href="/verify.html">Inspector</a>
       <a href="/api.html">API &amp; SDK</a>
+      <a href="/cloud.html">Cloud</a>
       <a href="/trust-states.html">Trust States</a>
       <a href="/journal.html">Build Journal</a>
       <a href="/contact.html">Contact</a>
@@ -279,9 +280,9 @@ footer a { color: var(--muted); }
       <span>&middot;</span>
       <a href="https://api.paxiom.org/v1/receipt/demo">Live Demo Fixtures (JSON)</a>
       <span>&middot;</span>
-      <a href="https://www.npmjs.com/package/@paxiom/receipts">npm (v0.4.0)</a>
+      <a href="https://www.npmjs.com/package/@paxiom/receipts">npm (v0.5.0)</a>
       <span>&middot;</span>
-      <a href="https://pypi.org/project/paxiom-receipts/">PyPI (v0.4.0)</a>
+      <a href="https://pypi.org/project/paxiom-receipts/">PyPI (v0.5.0)</a>
     </div>
   </section>
 
@@ -402,8 +403,8 @@ curl -sX POST https://api.paxiom.org/v1/receipt/verify-live \
   </section>
 
   <section class="sec" style="border-bottom:0;padding-bottom:16px;">
-    <h2>Open Standard &amp; Ecosystem Governance</h2>
-    <p style="margin-bottom:0;"><code>paxiom.receipt.v0</code>, both reference SDKs, and the <code>api.paxiom.org</code> runtime are 100% open-source under the MIT license with zero paywalls or vendor lock-in &mdash; any facilitator, wallet, or gateway can self-host the verifier using its own keys. Paxiom is maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>; for <code>x402</code> extension collaboration, multi-chain adapter feedback, or scoped verification engineering engagements, reach out via <a href="/contact.html">Contact</a> (<a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>).</p>
+    <h2>Open Standard, Managed Vault &amp; Ecosystem Governance</h2>
+    <p style="margin-bottom:0;"><code>paxiom.receipt.v0</code>, both reference SDKs, and the <code>api.paxiom.org</code> reference verifier are 100% open-source under the MIT license with zero paywalls or vendor lock-in &mdash; any facilitator, wallet, or gateway across <code>x402</code> or <code>MPP</code> can self-host the verifier using its own keys. For teams wanting hosted compliance retention (<code>onReceipt: paxiomCloud({ apiKey })</code>) or Paxiom-signed Base/EVM pre-flight simulation via Stripe, see <a href="/cloud.html">Cloud</a>. Paxiom is maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>; for protocol extension collaboration or scoped verification engineering sprints, reach out via <a href="/contact.html">Contact</a> (<a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>).</p>
   </section>
 
   <footer>

@@ -6,6 +6,7 @@ import json
 import re
 from typing import Any, Callable
 
+from .canonicalize import sha256_hex
 from .client import RECEIPT_HEADER_NAME, STANDARD_RECEIPT_HEADER_NAME
 from .ed25519_pure import extract_ed25519_seed
 from .issue import issue_receipt, normalize_transaction_id
@@ -39,6 +40,14 @@ def _normalize_caip2_network(raw_net: Any) -> str | None:
         return "eip155:8453"
     if lower == "base-sepolia":
         return "eip155:84532"
+    if lower in ("arc", "arc-mainnet"):
+        return "eip155:5042"
+    if lower == "arc-testnet":
+        return "eip155:5042002"
+    if lower in ("tempo", "tempo-mainnet"):
+        return "eip155:4217"
+    if lower in ("tempo-moderato", "moderato", "tempo-testnet"):
+        return "eip155:42431"
     if lower in ("solana", "solana-mainnet"):
         return "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
     if lower == "solana-devnet":
@@ -137,6 +146,79 @@ def parse_x402_headers(
         "amountDisplay": _format_usdc_display(amount_atomic) if amount_atomic else None,
         "payer": str(payer) if isinstance(payer, str) and payer else None,
         "payTo": str(pay_to) if isinstance(pay_to, str) and pay_to else None,
+    }
+
+
+def decode_mpp_receipt_header(raw_header: str | None) -> dict[str, Any] | None:
+    parsed = _decode_b64_json(raw_header)
+    if not parsed or parsed.get("receiptVersion"):
+        return None
+    if isinstance(parsed.get("status"), str) and (
+        isinstance(parsed.get("method"), str) or isinstance(parsed.get("reference"), str)
+    ):
+        return parsed
+    return None
+
+
+def parse_mpp_headers(request_headers: Any = None, response_headers: Any = None) -> dict[str, Any]:
+    auth_hdr = _extract_hdr(request_headers, "authorization") or _extract_hdr(request_headers, "payment-authorization")
+    mpp_cred_raw = ""
+    if isinstance(auth_hdr, str) and auth_hdr.strip().lower().startswith("payment "):
+        mpp_cred_raw = auth_hdr.strip()[8:].strip()
+    elif _extract_hdr(request_headers, "payment-authorization"):
+        mpp_cred_raw = _extract_hdr(request_headers, "payment-authorization").strip()
+
+    upstream_raw = _extract_hdr(response_headers, STANDARD_RECEIPT_HEADER_NAME).strip()
+    mpp_receipt = decode_mpp_receipt_header(upstream_raw) if upstream_raw else None
+    if not mpp_receipt and not mpp_cred_raw:
+        return {"isMpp": False, "hasUpstreamMppReceipt": False}
+
+    method = str((mpp_receipt.get("method") if mpp_receipt else None) or "mpp").strip().lower()
+    reference = str(mpp_receipt["reference"]).strip() if mpp_receipt and isinstance(mpp_receipt.get("reference"), str) else ""
+    tx_hash: str | None = None
+    if reference:
+        try:
+            tx_hash = normalize_transaction_id(reference)
+        except Exception:
+            tx_hash = None
+
+    network = (
+        "eip155:4217"
+        if method == "tempo"
+        else ("stripe" if method == "stripe" else (_normalize_caip2_network(method) or "eip155:4217"))
+    )
+    asset = (
+        mpp_receipt["fundingCurrency"].strip()
+        if mpp_receipt and isinstance(mpp_receipt.get("fundingCurrency"), str) and mpp_receipt["fundingCurrency"].strip()
+        else ("USD" if method == "stripe" else "USDC")
+    )
+    settlement_failed = bool(mpp_receipt and str(mpp_receipt.get("status", "")).lower() == "failed")
+    evidence = (
+        [
+            {
+                "type": "attestation",
+                "status": "provided",
+                "hash": sha256_hex(upstream_raw.encode("utf-8")),
+                "uri": f"urn:mpp:{method}:{reference}" if reference else f"urn:mpp:{method}",
+            }
+        ]
+        if mpp_receipt
+        else None
+    )
+    return {
+        "isMpp": True,
+        "hasUpstreamMppReceipt": bool(mpp_receipt),
+        "mppReceipt": mpp_receipt,
+        "upstreamReceiptRaw": upstream_raw,
+        "mppCredentialRaw": mpp_cred_raw,
+        "method": method,
+        "reference": reference or None,
+        "txHash": tx_hash,
+        "network": network,
+        "scheme": "mpp",
+        "asset": asset,
+        "settlementFailed": settlement_failed,
+        "evidence": evidence,
     }
 
 
@@ -275,16 +357,19 @@ class PaxiomReceiptMiddleware:
                             payment_response=pay_res,
                             payment_required=pay_req,
                         )
-                        tx_hash = parsed_x402["txHash"]
+                        parsed_mpp = parse_mpp_headers(req_headers, res_headers_map)
+                        use_mpp = bool(parsed_mpp["isMpp"] and not pay_sig and not pay_res)
+                        tx_hash = parsed_mpp["txHash"] if use_mpp else parsed_x402["txHash"]
 
                         default_settlement = dict(self.payment_defaults.get("settlement") or {})
+                        eff_payload_tok = pay_sig or (parsed_mpp["mppCredentialRaw"] if use_mpp and parsed_mpp.get("mppCredentialRaw") else "none")
                         payment_cfg: dict[str, Any] = {
-                            "scheme": parsed_x402["scheme"] or "x402",
-                            "network": parsed_x402["network"] or "eip155:8453",
-                            "asset": parsed_x402["asset"] or "USDC",
+                            "scheme": (parsed_mpp["scheme"] if use_mpp else parsed_x402["scheme"]) or "x402",
+                            "network": (parsed_mpp["network"] if use_mpp else parsed_x402["network"]) or "eip155:8453",
+                            "asset": (parsed_mpp["asset"] if use_mpp else parsed_x402["asset"]) or "USDC",
                             "amountAtomic": parsed_x402["amountAtomic"] or "0",
                             "amountDisplay": parsed_x402["amountDisplay"] or "0",
-                            "paymentPayload": pay_sig or "none",
+                            "paymentPayload": eff_payload_tok,
                         }
                         if parsed_x402["payer"]:
                             payment_cfg["payer"] = parsed_x402["payer"]
@@ -293,8 +378,21 @@ class PaxiomReceiptMiddleware:
                         if pay_req:
                             payment_cfg["paymentRequirements"] = pay_req
                         payment_cfg.update(self.payment_defaults)
+                        settle_status = (
+                            "failed"
+                            if (use_mpp and parsed_mpp["settlementFailed"])
+                            else (
+                                "claimed_not_checked"
+                                if tx_hash
+                                else (
+                                    "verify_only"
+                                    if (pay_sig or (use_mpp and (parsed_mpp["hasUpstreamMppReceipt"] or parsed_mpp.get("mppCredentialRaw"))))
+                                    else "not_required"
+                                )
+                            )
+                        )
                         payment_cfg["settlement"] = {
-                            "status": "claimed_not_checked" if tx_hash else ("verify_only" if pay_sig else "not_required"),
+                            "status": settle_status,
                             "transactionHash": tx_hash,
                             "checkedByVerifier": False,
                             **default_settlement,
@@ -318,9 +416,11 @@ class PaxiomReceiptMiddleware:
                             mime_type=mime,
                             canonicalization=canon_mode,
                             status_code=start_msg["status"],
+                            evidence=parsed_mpp["evidence"] if use_mpp and parsed_mpp.get("evidence") else None,
                         )
                         hdr_val_bytes = issued["receiptHeader"].encode("ascii")
-                        hdrs.append((STANDARD_RECEIPT_HEADER_NAME.encode("ascii"), hdr_val_bytes))
+                        if not parsed_mpp.get("hasUpstreamMppReceipt"):
+                            hdrs.append((STANDARD_RECEIPT_HEADER_NAME.encode("ascii"), hdr_val_bytes))
                         hdrs.append((RECEIPT_HEADER_NAME.encode("ascii"), hdr_val_bytes))
                         expose_idx = next(
                             (i for i, (k, _) in enumerate(hdrs) if k.lower() == b"access-control-expose-headers"),

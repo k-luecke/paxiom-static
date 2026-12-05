@@ -360,6 +360,11 @@ export function parseX402Headers(
   headers?: unknown,
   responseHeaders?: unknown
 ): ParsedX402Headers;
+export function decodeMppReceiptHeader(rawHeader: string | null | undefined): Record<string, unknown> | null;
+export function parseMppHeaders(
+  requestHeaders?: unknown,
+  responseHeaders?: unknown
+): Record<string, unknown>;
 
 export function withPaxiomReceipt<TArgs extends unknown[]>(
   handler: (request: Request, ...rest: TArgs) => Response | Promise<Response>,
@@ -400,3 +405,4 @@ export function verifyReceiptLive(
 ): Promise<VerifyReceiptLiveResult>;
 export * from './guard.mjs';
 export * from './proofs.mjs';
+export * from './cloud.mjs';

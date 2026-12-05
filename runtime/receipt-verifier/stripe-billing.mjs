@@ -1,0 +1,1169 @@
+// Zero-dependency Stripe B2B SaaS Billing, 1-Click Checkout Redirects,
+// Race-Proof Welcome Key Reveal, Healthy-Margin ($5/$25) Stripe MPP Credit Packs,
+// Constant-Time Webhook Verification, and Durable Scoped API Key Provisioning.
+// Operated by Driftbound Labs LLC.
+
+import crypto from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const STRIPE_PLANS = Object.freeze({
+  vault_starter: Object.freeze({
+    id: 'vault_starter',
+    product: 'cloud_vault',
+    name: 'Paxiom Cloud Audit Vault — Starter',
+    priceUsdMonthly: 49,
+    unitAmountCents: 4900,
+    monthlyQuota: 25_000,
+    retentionDays: 90,
+    autoSettleCheck: false,
+    features: [
+      '25,000 receipts & guard firewall events / month (x402 & MPP)',
+      'Tamper-evident SHA-256 hash-chained compliance vault',
+      '90-day searchable retention',
+      '1-click CSV & signed JSON CFO/auditor export',
+      'Tamper & rug webhook alerts'
+    ]
+  }),
+  vault_pro: Object.freeze({
+    id: 'vault_pro',
+    product: 'cloud_vault',
+    name: 'Paxiom Cloud Audit Vault — Pro',
+    priceUsdMonthly: 199,
+    unitAmountCents: 19900,
+    monthlyQuota: 250_000,
+    retentionDays: 365,
+    autoSettleCheck: true,
+    features: [
+      '250,000 receipts & guard firewall events / month (x402 & MPP)',
+      'Automatic Base Mainnet USDC verified_settled RPC counter-attestation',
+      '365-day searchable compliance retention',
+      '1-click CSV & Paxiom Ed25519-signed JSON audit bundles',
+      'Real-time Slack/HTTPS rug, mismatch & VOID alerts'
+    ]
+  }),
+  quant_starter: Object.freeze({
+    id: 'quant_starter',
+    product: 'quant_api',
+    name: 'Paxiom Signed EVM Pre-Flight — Builder',
+    priceUsdMonthly: 29,
+    unitAmountCents: 2900,
+    monthlyQuota: 30_000,
+    multiVenueSplit: false,
+    features: [
+      '30,000 Paxiom-signed EVM pre-flight & reference calls / month',
+      'Base Mainnet Multicall3 swap & calldata revert simulation',
+      'Every HTTP 200 response Ed25519-signed with Payment-Receipt / X-Paxiom-Receipt'
+    ]
+  }),
+  quant_pro: Object.freeze({
+    id: 'quant_pro',
+    product: 'quant_api',
+    name: 'Paxiom Signed EVM Pre-Flight — Pro',
+    priceUsdMonthly: 79,
+    unitAmountCents: 7900,
+    monthlyQuota: 150_000,
+    multiVenueSplit: true,
+    features: [
+      '150,000 Paxiom-signed EVM pre-flight & reference calls / month',
+      'Multi-venue Base routing (UniV3/V4, PCS V3, Float256, SwaapV2, AaveV3/ERC-4626, Convex Splits)',
+      'Every HTTP 200 response Ed25519-signed with Payment-Receipt / X-Paxiom-Receipt'
+    ]
+  })
+});
+
+export const STRIPE_MPP_CREDIT_PACKS = Object.freeze({
+  credits_5: Object.freeze({
+    id: 'credits_5',
+    product: 'universal',
+    name: 'Paxiom Prepaid Agent Credit Pack — 5,000 Credits',
+    amountUsd: '5.00',
+    unitAmountCents: 500,
+    credits: 5_000
+  }),
+  credits_25: Object.freeze({
+    id: 'credits_25',
+    product: 'universal',
+    name: 'Paxiom Prepaid Agent Credit Pack — 30,000 Credits',
+    amountUsd: '25.00',
+    unitAmountCents: 2500,
+    credits: 30_000
+  })
+});
+
+const DEFAULT_STRIPE_API_BASE = 'https://api.stripe.com';
+const DEFAULT_WEBHOOK_TOLERANCE_SEC = 300;
+const MAX_PROCESSED_EVENTS = 4096;
+const MAX_PENDING_SESSION_CLAIMS = 1024;
+const CLAIM_TTL_MS = 30 * 60 * 1000; // 30 minutes window
+const STRIPE_CS_ID_RE = /^cs_[A-Za-z0-9_]{6,128}$/;
+
+function sha256Hex(input) {
+  return crypto.createHash('sha256').update(String(input), 'utf8').digest('hex');
+}
+
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function currentMonthKey(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function isTrustedRedirectUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  let u;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return false;
+  }
+  if (u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
+  if (
+    u.protocol === 'https:' &&
+    (host === 'paxiom.org' || host === 'www.paxiom.org' || host === 'api.paxiom.org' || host === 'driftboundlabs.com')
+  ) {
+    return true;
+  }
+  if (u.protocol === 'http:' && (host === '127.0.0.1' || host === 'localhost')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Verifies Stripe's `Stripe-Signature: t=...,v1=...` header using constant-time HMAC-SHA256.
+ */
+export function verifyStripeWebhookSignature(
+  rawBody,
+  signatureHeader,
+  webhookSecret,
+  {
+    toleranceSec = DEFAULT_WEBHOOK_TOLERANCE_SEC,
+    nowSec = Math.floor(Date.now() / 1000)
+  } = {}
+) {
+  if (typeof webhookSecret !== 'string' || !webhookSecret.trim()) {
+    return { valid: false, code: 'missing_webhook_secret', message: 'Stripe webhook secret is not configured.' };
+  }
+  if (typeof signatureHeader !== 'string' || !signatureHeader.trim()) {
+    return { valid: false, code: 'missing_signature_header', message: 'Missing Stripe-Signature header.' };
+  }
+
+  let timestampStr = null;
+  const v1Candidates = [];
+  for (const part of signatureHeader.split(',')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k === 't' && !timestampStr) timestampStr = v;
+    else if (k === 'v1' && /^[0-9a-fA-F]{64}$/.test(v)) v1Candidates.push(v.toLowerCase());
+  }
+
+  if (!timestampStr || !/^[0-9]+$/.test(timestampStr) || v1Candidates.length === 0) {
+    return { valid: false, code: 'malformed_signature_header', message: 'Malformed Stripe-Signature header.' };
+  }
+
+  const ts = Number(timestampStr);
+  if (!Number.isSafeInteger(ts)) {
+    return { valid: false, code: 'invalid_timestamp', message: 'Invalid Stripe-Signature timestamp.' };
+  }
+  if (toleranceSec > 0 && Math.abs(nowSec - ts) > toleranceSec) {
+    return {
+      valid: false,
+      code: 'timestamp_out_of_tolerance',
+      message: `Webhook timestamp outside ${toleranceSec}s replay window.`
+    };
+  }
+
+  const bodyStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody ?? '');
+  const signedPayload = `${timestampStr}.${bodyStr}`;
+  const expectedBuf = crypto
+    .createHmac('sha256', webhookSecret.trim())
+    .update(signedPayload, 'utf8')
+    .digest();
+
+  let matched = false;
+  for (const hexCand of v1Candidates) {
+    const candBuf = Buffer.from(hexCand, 'hex');
+    if (candBuf.length === expectedBuf.length && crypto.timingSafeEqual(candBuf, expectedBuf)) {
+      matched = true;
+    }
+  }
+
+  if (!matched) {
+    return { valid: false, code: 'invalid_webhook_signature', message: 'Stripe-Signature HMAC verification failed.' };
+  }
+  return { valid: true, timestamp: ts };
+}
+
+function encodeFormBody(pairs) {
+  const params = new URLSearchParams();
+  for (const [k, v] of pairs) {
+    if (v !== undefined && v !== null && v !== '') {
+      params.append(k, String(v));
+    }
+  }
+  return params.toString();
+}
+
+export function extractBearerOrApiKey(req) {
+  if (!req || !req.headers) return '';
+  const apiKeyHeader = String(req.headers['x-api-key'] || '').trim();
+  if (apiKeyHeader) return apiKeyHeader;
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  return '';
+}
+
+function decodeMppPaymentAuthCredential(req) {
+  if (!req || !req.headers) return null;
+  const auth = String(req.headers.authorization || req.headers['payment-authorization'] || '').trim();
+  if (!auth) return null;
+  const rawToken = /^payment\s+/i.test(auth) ? auth.replace(/^payment\s+/i, '').trim() : '';
+  if (!rawToken) return null;
+  for (const enc of ['base64url', 'base64']) {
+    try {
+      const parsed = JSON.parse(Buffer.from(rawToken, enc).toString('utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return { rawToken, parsed };
+      }
+    } catch {
+      // try next encoding
+    }
+  }
+  if (/^spt_[A-Za-z0-9_]+$/.test(rawToken)) {
+    return { rawToken, parsed: { sharedPaymentToken: rawToken } };
+  }
+  return null;
+}
+
+/**
+ * Manages scoped commercial API keys (`vault_starter`, `vault_pro`, `quant_starter`, `quant_pro`,
+ * and prepaid `credits_5` / `credits_25`), durable JSONL usage & webhook state, and race-proof
+ * Stripe session key claiming (even when the browser lands on `/welcome` before the webhook).
+ */
+export function createCommercialKeyStore({ env = process.env } = {}) {
+  const recordsByDigest = new Map();
+  const digestBySubscriptionId = new Map();
+  const pendingSessionClaims = new Map();
+  const provisionedBySessionId = new Map(); // checkoutSessionId -> keyDigest
+  const claimedSessionIds = new Set();      // destructive 1-time reveal tracker
+  const processedEventIds = new Set();
+
+  const stateDir = typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim()
+    ? env.PAXIOM_STATE_DIR.trim()
+    : null;
+  const keysLedgerPath = stateDir ? join(stateDir, 'commercial-keys.jsonl') : null;
+
+  function persistMutation(eventRecord) {
+    if (!keysLedgerPath) return;
+    try {
+      mkdirSync(stateDir, { recursive: true });
+      appendFileSync(keysLedgerPath, JSON.stringify(eventRecord) + '\n', 'utf8');
+    } catch {
+      // keep in-memory store authoritative even if disk is read-only
+    }
+  }
+
+  function rememberEventId(eventId) {
+    if (!eventId) return;
+    if (processedEventIds.size >= MAX_PROCESSED_EVENTS) {
+      const oldest = processedEventIds.values().next().value;
+      if (oldest) processedEventIds.delete(oldest);
+    }
+    processedEventIds.add(eventId);
+  }
+
+  function applyLedgerEvent(ev) {
+    if (!ev || typeof ev !== 'object') return;
+    if (ev.op === 'upsert' && ev.keyDigest) {
+      const planCfg = STRIPE_PLANS[ev.plan] || STRIPE_MPP_CREDIT_PACKS[ev.plan];
+      if (!planCfg) return;
+      const isPrepaid = Boolean(STRIPE_MPP_CREDIT_PACKS[ev.plan]);
+      const rec = {
+        keyDigest: ev.keyDigest,
+        keyPrefix: ev.keyPrefix || 'pxm_live_***',
+        tenantId: ev.tenantId || `tnt_${ev.keyDigest.slice(0, 24)}`,
+        plan: planCfg.id,
+        product: planCfg.product,
+        isPrepaid,
+        monthlyQuota: isPrepaid ? planCfg.credits : planCfg.monthlyQuota,
+        creditsRemaining: isPrepaid ? (typeof ev.creditsRemaining === 'number' ? ev.creditsRemaining : planCfg.credits) : null,
+        active: ev.active !== false,
+        customerId: ev.customerId || null,
+        subscriptionId: ev.subscriptionId || null,
+        checkoutSessionId: ev.checkoutSessionId || null,
+        customerEmail: ev.customerEmail || null,
+        createdAt: ev.createdAt || new Date().toISOString(),
+        periodKey: ev.periodKey || currentMonthKey(),
+        usedThisMonth: typeof ev.usedThisMonth === 'number' ? ev.usedThisMonth : 0
+      };
+      recordsByDigest.set(rec.keyDigest, rec);
+      if (rec.subscriptionId) {
+        digestBySubscriptionId.set(rec.subscriptionId, rec.keyDigest);
+      }
+      if (rec.checkoutSessionId) {
+        provisionedBySessionId.set(rec.checkoutSessionId, rec.keyDigest);
+      }
+    } else if (ev.op === 'status' && ev.subscriptionId) {
+      const digest = digestBySubscriptionId.get(ev.subscriptionId);
+      const rec = digest ? recordsByDigest.get(digest) : null;
+      if (rec) {
+        if (typeof ev.active === 'boolean') rec.active = ev.active;
+        if (ev.plan && STRIPE_PLANS[ev.plan]) {
+          rec.plan = STRIPE_PLANS[ev.plan].id;
+          rec.product = STRIPE_PLANS[ev.plan].product;
+          rec.monthlyQuota = STRIPE_PLANS[ev.plan].monthlyQuota;
+        }
+      }
+    } else if (ev.op === 'usage' && ev.keyDigest) {
+      const rec = recordsByDigest.get(ev.keyDigest);
+      if (rec) {
+        if (typeof ev.periodKey === 'string') rec.periodKey = ev.periodKey;
+        if (typeof ev.usedThisMonth === 'number') rec.usedThisMonth = ev.usedThisMonth;
+        if (typeof ev.creditsRemaining === 'number') rec.creditsRemaining = ev.creditsRemaining;
+      }
+    } else if (ev.op === 'webhook_event' && typeof ev.eventId === 'string') {
+      rememberEventId(ev.eventId);
+    } else if (ev.op === 'session_claim' && typeof ev.checkoutSessionId === 'string') {
+      claimedSessionIds.add(ev.checkoutSessionId);
+    }
+  }
+
+  // 1. Replay persisted JSONL state if configured
+  if (keysLedgerPath && existsSync(keysLedgerPath)) {
+    try {
+      const lines = readFileSync(keysLedgerPath, 'utf8').split('\n').filter(Boolean);
+      for (const line of lines) {
+        try {
+          applyLedgerEvent(JSON.parse(line));
+        } catch {
+          // skip malformed trailing line
+        }
+      }
+    } catch {
+      // ignore read failure
+    }
+  }
+
+  // 2. Seed static tiered keys from `PAXIOM_TIERED_API_KEYS="pxm_live_abc:vault_pro,pxm_live_xyz:quant_pro"`
+  const rawTiered = String(env.PAXIOM_TIERED_API_KEYS || '').trim();
+  if (rawTiered) {
+    for (const token of rawTiered.split(',').map((s) => s.trim()).filter(Boolean)) {
+      const colonIdx = token.lastIndexOf(':');
+      if (colonIdx <= 0) continue;
+      const rawKey = token.slice(0, colonIdx).trim();
+      const rawPlan = token.slice(colonIdx + 1).trim();
+      const planCfg = STRIPE_PLANS[rawPlan] || STRIPE_MPP_CREDIT_PACKS[rawPlan];
+      if (!rawKey || !planCfg) continue;
+      const isPrepaid = Boolean(STRIPE_MPP_CREDIT_PACKS[rawPlan]);
+      const digest = sha256Hex(rawKey);
+      recordsByDigest.set(digest, {
+        keyDigest: digest,
+        keyPrefix: `${rawKey.slice(0, 12)}...`,
+        tenantId: `tnt_${digest.slice(0, 24)}`,
+        plan: planCfg.id,
+        product: planCfg.product,
+        isPrepaid,
+        monthlyQuota: isPrepaid ? planCfg.credits : planCfg.monthlyQuota,
+        creditsRemaining: isPrepaid ? planCfg.credits : null,
+        active: true,
+        customerId: 'env_configured',
+        subscriptionId: null,
+        checkoutSessionId: null,
+        customerEmail: null,
+        createdAt: new Date().toISOString(),
+        periodKey: currentMonthKey(),
+        usedThisMonth: 0
+      });
+    }
+  }
+
+  function sweepExpiredClaims(nowMs = Date.now()) {
+    for (const [sid, entry] of pendingSessionClaims.entries()) {
+      if (entry.expiresAt <= nowMs) pendingSessionClaims.delete(sid);
+    }
+  }
+
+  function provisionApiKey({
+    plan,
+    customerId = null,
+    subscriptionId = null,
+    customerEmail = null,
+    checkoutSessionId = null,
+    markImmediatelyClaimed = false,
+    nowMs = Date.now()
+  }) {
+    if (checkoutSessionId && provisionedBySessionId.has(checkoutSessionId)) {
+      const existingDigest = provisionedBySessionId.get(checkoutSessionId);
+      const existingRec = recordsByDigest.get(existingDigest);
+      if (existingRec) {
+        return { apiKey: null, alreadyProvisioned: true, record: existingRec };
+      }
+    }
+
+    const planCfg = STRIPE_PLANS[plan] || STRIPE_MPP_CREDIT_PACKS[plan];
+    if (!planCfg) {
+      throw new Error(`Unknown plan or credit pack: ${plan}`);
+    }
+    const isPrepaid = Boolean(STRIPE_MPP_CREDIT_PACKS[plan]);
+    const rawApiKey = `pxm_live_${crypto.randomBytes(24).toString('hex')}`;
+    const digest = sha256Hex(rawApiKey);
+    const createdAt = new Date(nowMs).toISOString();
+    const record = {
+      keyDigest: digest,
+      keyPrefix: `${rawApiKey.slice(0, 13)}...`,
+      tenantId: customerId ? `tnt_${sha256Hex(customerId).slice(0, 24)}` : `tnt_${digest.slice(0, 24)}`,
+      plan: planCfg.id,
+      product: planCfg.product,
+      isPrepaid,
+      monthlyQuota: isPrepaid ? planCfg.credits : planCfg.monthlyQuota,
+      creditsRemaining: isPrepaid ? planCfg.credits : null,
+      active: true,
+      customerId,
+      subscriptionId,
+      checkoutSessionId,
+      customerEmail,
+      createdAt,
+      periodKey: currentMonthKey(nowMs),
+      usedThisMonth: 0
+    };
+    recordsByDigest.set(digest, record);
+    if (subscriptionId) {
+      digestBySubscriptionId.set(subscriptionId, digest);
+    }
+    if (checkoutSessionId) {
+      provisionedBySessionId.set(checkoutSessionId, digest);
+    }
+    persistMutation({
+      op: 'upsert',
+      keyDigest: digest,
+      keyPrefix: record.keyPrefix,
+      tenantId: record.tenantId,
+      plan: record.plan,
+      active: true,
+      customerId,
+      subscriptionId,
+      checkoutSessionId,
+      customerEmail,
+      createdAt,
+      periodKey: record.periodKey,
+      usedThisMonth: 0,
+      ...(isPrepaid ? { creditsRemaining: record.creditsRemaining } : {})
+    });
+
+    if (checkoutSessionId) {
+      if (markImmediatelyClaimed) {
+        claimedSessionIds.add(checkoutSessionId);
+        persistMutation({ op: 'session_claim', checkoutSessionId });
+      } else {
+        sweepExpiredClaims(nowMs);
+        if (pendingSessionClaims.size >= MAX_PENDING_SESSION_CLAIMS) {
+          const oldest = pendingSessionClaims.keys().next().value;
+          if (oldest) pendingSessionClaims.delete(oldest);
+        }
+        pendingSessionClaims.set(checkoutSessionId, {
+          apiKey: rawApiKey,
+          plan: planCfg.id,
+          product: planCfg.product,
+          monthlyQuota: record.monthlyQuota,
+          expiresAt: nowMs + CLAIM_TTL_MS
+        });
+      }
+    }
+
+    return { apiKey: rawApiKey, alreadyProvisioned: false, record };
+  }
+
+  /**
+   * Race-proof single-read key claim:
+   *  1. If the Stripe webhook already arrived, consumes `pendingSessionClaims.get(sessionId)`.
+   *  2. If the browser landed on `/v1/billing/welcome` BEFORE the async webhook (or after a container
+   *     restart prior to claiming), queries `GET /v1/checkout/sessions/:id` on Stripe directly,
+   *     verifies `status === 'complete'`, provisions idempotently, and marks `claimedSessionIds`!
+   */
+  async function claimOrResolveSessionApiKey(
+    checkoutSessionId,
+    { fetchImpl = globalThis.fetch, nowMs = Date.now() } = {}
+  ) {
+    if (typeof checkoutSessionId !== 'string' || !STRIPE_CS_ID_RE.test(checkoutSessionId.trim())) {
+      return null;
+    }
+    const sid = checkoutSessionId.trim();
+    if (claimedSessionIds.has(sid)) {
+      return null;
+    }
+    sweepExpiredClaims(nowMs);
+    const hit = pendingSessionClaims.get(sid);
+    if (hit) {
+      pendingSessionClaims.delete(sid);
+      claimedSessionIds.add(sid);
+      persistMutation({ op: 'session_claim', checkoutSessionId: sid });
+      return hit;
+    }
+
+    // If already provisioned by webhook earlier (e.g. before a container restart) without plaintext in RAM,
+    // refuse minting a duplicate key.
+    if (provisionedBySessionId.has(sid)) {
+      return null;
+    }
+
+    // Direct Stripe Checkout Session fallback when browser arrives ahead of async webhook
+    const stripeSecret = typeof env.STRIPE_SECRET_KEY === 'string' ? env.STRIPE_SECRET_KEY.trim() : '';
+    if (!stripeSecret || typeof fetchImpl !== 'function') {
+      return null;
+    }
+    const stripeApiBase = String(env.STRIPE_API_BASE_URL || DEFAULT_STRIPE_API_BASE).replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await fetchImpl(`${stripeApiBase}/v1/checkout/sessions/${encodeURIComponent(sid)}`, {
+        method: 'GET',
+        headers: { authorization: `Bearer ${stripeSecret}` },
+        redirect: 'error',
+        signal: controller.signal
+      });
+      if (res.status < 200 || res.status >= 300) return null;
+      const sessionObj = await res.json();
+      if (!sessionObj || typeof sessionObj !== 'object') return null;
+      const isComplete = sessionObj.status === 'complete';
+      const isPaid = sessionObj.payment_status === 'paid' || sessionObj.payment_status === 'no_payment_required';
+      if (!isComplete || !isPaid) return null;
+
+      const meta = sessionObj.metadata || {};
+      const plan = meta.paxiom_plan || sessionObj.client_reference_id;
+      if (!plan || !STRIPE_PLANS[plan]) return null;
+
+      const provisioned = provisionApiKey({
+        plan,
+        customerId: typeof sessionObj.customer === 'string' ? sessionObj.customer : null,
+        subscriptionId: typeof sessionObj.subscription === 'string' ? sessionObj.subscription : null,
+        customerEmail: (sessionObj.customer_details && sessionObj.customer_details.email) || sessionObj.customer_email || null,
+        checkoutSessionId: sid,
+        markImmediatelyClaimed: true,
+        nowMs
+      });
+      if (!provisioned.apiKey) return null;
+      return {
+        apiKey: provisioned.apiKey,
+        plan: provisioned.record.plan,
+        product: provisioned.record.product,
+        monthlyQuota: provisioned.record.monthlyQuota
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function authorizeProductRequest(req, requiredProduct, { consume = 1, nowMs = Date.now() } = {}) {
+    const candidate = extractBearerOrApiKey(req);
+    if (!candidate) {
+      return {
+        authorized: false,
+        status: 401,
+        error: {
+          code: 'missing_api_key',
+          message: 'Supply a valid API key via Authorization: Bearer pxm_live_... or X-API-Key. Subscribe or mint an MPP credit pack at https://paxiom.org/cloud.html.'
+        }
+      };
+    }
+
+    const candDigestBuf = crypto.createHash('sha256').update(candidate, 'utf8').digest();
+    let matchedRecord = null;
+    for (const rec of recordsByDigest.values()) {
+      const recBuf = Buffer.from(rec.keyDigest, 'hex');
+      if (recBuf.length === candDigestBuf.length && crypto.timingSafeEqual(recBuf, candDigestBuf)) {
+        matchedRecord = rec;
+      }
+    }
+
+    if (!matchedRecord) {
+      return {
+        authorized: false,
+        status: 401,
+        error: { code: 'invalid_api_key', message: 'Unrecognized API key.' }
+      };
+    }
+
+    if (!matchedRecord.active) {
+      return {
+        authorized: false,
+        status: 403,
+        error: {
+          code: 'subscription_inactive',
+          message: 'Subscription associated with this API key is canceled or past due.'
+        }
+      };
+    }
+
+    if (
+      requiredProduct &&
+      matchedRecord.product !== 'universal' &&
+      matchedRecord.product !== requiredProduct
+    ) {
+      return {
+        authorized: false,
+        status: 403,
+        error: {
+          code: 'wrong_product_scope',
+          message: `API key is scoped for "${matchedRecord.product}" (${matchedRecord.plan}), not "${requiredProduct}".`
+        }
+      };
+    }
+
+    if (matchedRecord.isPrepaid) {
+      const curRem = typeof matchedRecord.creditsRemaining === 'number' ? matchedRecord.creditsRemaining : 0;
+      if (consume > 0 && curRem < consume) {
+        return {
+          authorized: false,
+          status: 429,
+          error: {
+            code: 'prepaid_credits_exhausted',
+            message: `Prepaid credit pack (${matchedRecord.plan}) has 0 credits remaining. Mint a new pack via POST /v1/billing/mpp-credit-pack or subscribe at https://paxiom.org/cloud.html.`
+          }
+        };
+      }
+      if (consume > 0) {
+        matchedRecord.creditsRemaining = curRem - consume;
+        persistMutation({
+          op: 'usage',
+          keyDigest: matchedRecord.keyDigest,
+          creditsRemaining: matchedRecord.creditsRemaining
+        });
+      }
+      const fallbackPlanCfg = STRIPE_PLANS[requiredProduct === 'cloud_vault' ? 'vault_starter' : 'quant_pro'];
+      return {
+        authorized: true,
+        status: 200,
+        keyRecord: matchedRecord,
+        planConfig: fallbackPlanCfg,
+        remainingQuota: matchedRecord.creditsRemaining
+      };
+    }
+
+    const pKey = currentMonthKey(nowMs);
+    if (matchedRecord.periodKey !== pKey) {
+      matchedRecord.periodKey = pKey;
+      matchedRecord.usedThisMonth = 0;
+    }
+
+    if (consume > 0 && matchedRecord.usedThisMonth + consume > matchedRecord.monthlyQuota) {
+      return {
+        authorized: false,
+        status: 429,
+        error: {
+          code: 'monthly_quota_exceeded',
+          message: `Monthly plan quota (${matchedRecord.monthlyQuota} units on ${matchedRecord.plan}) exceeded for ${pKey}. Upgrade via https://paxiom.org/cloud.html.`
+        }
+      };
+    }
+
+    if (consume > 0) {
+      matchedRecord.usedThisMonth += consume;
+      persistMutation({
+        op: 'usage',
+        keyDigest: matchedRecord.keyDigest,
+        periodKey: matchedRecord.periodKey,
+        usedThisMonth: matchedRecord.usedThisMonth
+      });
+    }
+
+    return {
+      authorized: true,
+      status: 200,
+      keyRecord: matchedRecord,
+      planConfig: STRIPE_PLANS[matchedRecord.plan],
+      remainingQuota: Math.max(0, matchedRecord.monthlyQuota - matchedRecord.usedThisMonth)
+    };
+  }
+
+  function handleStripeEvent(event, { nowMs = Date.now() } = {}) {
+    if (!event || typeof event !== 'object' || typeof event.id !== 'string') {
+      return { ok: false, reason: 'invalid_event' };
+    }
+    if (processedEventIds.has(event.id)) {
+      return { ok: true, duplicate: true, eventId: event.id };
+    }
+    rememberEventId(event.id);
+    persistMutation({ op: 'webhook_event', eventId: event.id });
+
+    const type = String(event.type || '');
+    const obj = (event.data && event.data.object) || {};
+
+    if (type === 'checkout.session.completed') {
+      const meta = obj.metadata || {};
+      const plan = meta.paxiom_plan || obj.client_reference_id;
+      if (!plan || !STRIPE_PLANS[plan]) {
+        return { ok: true, handled: false, reason: 'unrecognized_plan_metadata' };
+      }
+      const sid = typeof obj.id === 'string' ? obj.id : null;
+      if (sid && provisionedBySessionId.has(sid)) {
+        return { ok: true, handled: true, action: 'already_provisioned_via_welcome_fallback', plan };
+      }
+      const customerId = typeof obj.customer === 'string' ? obj.customer : null;
+      const subscriptionId = typeof obj.subscription === 'string' ? obj.subscription : null;
+      const customerEmail = (obj.customer_details && obj.customer_details.email) || obj.customer_email || null;
+      const provisioned = provisionApiKey({
+        plan,
+        customerId,
+        subscriptionId,
+        customerEmail,
+        checkoutSessionId: sid,
+        nowMs
+      });
+      return {
+        ok: true,
+        handled: true,
+        action: 'provisioned_api_key',
+        plan,
+        tenantId: provisioned.record.tenantId,
+        keyPrefix: provisioned.record.keyPrefix
+      };
+    }
+
+    if (type === 'customer.subscription.deleted' || type === 'invoice.payment_failed') {
+      const subId = typeof obj.subscription === 'string'
+        ? obj.subscription
+        : (typeof obj.id === 'string' ? obj.id : null);
+      if (subId && digestBySubscriptionId.has(subId)) {
+        const digest = digestBySubscriptionId.get(subId);
+        const rec = recordsByDigest.get(digest);
+        if (rec) {
+          rec.active = false;
+          persistMutation({ op: 'status', subscriptionId: subId, active: false });
+          return { ok: true, handled: true, action: 'deactivated_subscription', subscriptionId: subId };
+        }
+      }
+      return { ok: true, handled: false, reason: 'subscription_not_found' };
+    }
+
+    if (type === 'customer.subscription.updated') {
+      const subId = typeof obj.id === 'string' ? obj.id : null;
+      const status = String(obj.status || '');
+      const metaPlan = obj.metadata && obj.metadata.paxiom_plan;
+      if (subId && digestBySubscriptionId.has(subId)) {
+        const digest = digestBySubscriptionId.get(subId);
+        const rec = recordsByDigest.get(digest);
+        if (rec) {
+          const active = status === 'active' || status === 'trialing';
+          rec.active = active;
+          if (metaPlan && STRIPE_PLANS[metaPlan]) {
+            rec.plan = STRIPE_PLANS[metaPlan].id;
+            rec.product = STRIPE_PLANS[metaPlan].product;
+            rec.monthlyQuota = STRIPE_PLANS[metaPlan].monthlyQuota;
+          }
+          persistMutation({ op: 'status', subscriptionId: subId, active, plan: rec.plan });
+          return { ok: true, handled: true, action: 'updated_subscription', subscriptionId: subId, active };
+        }
+      }
+      return { ok: true, handled: false, reason: 'subscription_not_found' };
+    }
+
+    return { ok: true, handled: false, type };
+  }
+
+  return {
+    provisionApiKey,
+    claimSessionApiKey: (sid, nowMs) => claimOrResolveSessionApiKey(sid, { fetchImpl: null, nowMs }),
+    claimOrResolveSessionApiKey,
+    authorizeProductRequest,
+    handleStripeEvent,
+    countActiveKeys: () => Array.from(recordsByDigest.values()).filter((r) => r.active).length
+  };
+}
+
+export function buildBillingPlansCatalog(env = process.env) {
+  const stripeCheckoutLive = Boolean(
+    (typeof env.STRIPE_SECRET_KEY === 'string' && env.STRIPE_SECRET_KEY.trim()) ||
+    env.STRIPE_LINK_VAULT_STARTER ||
+    env.STRIPE_LINK_VAULT_PRO ||
+    env.STRIPE_LINK_QUANT_STARTER ||
+    env.STRIPE_LINK_QUANT_PRO
+  );
+  return {
+    ok: true,
+    merchant: 'Driftbound Labs LLC',
+    billingRail: 'stripe',
+    paymentMethods: ['card', 'us_bank_account', 'stripe_mpp_spt'],
+    checkoutConfigured: stripeCheckoutLive,
+    openStandardNote: 'paxiom.receipt.v0, @paxiom/receipts, paxiom-receipts, and public reference verification on api.paxiom.org remain 100% free under MIT.',
+    plans: Object.values(STRIPE_PLANS),
+    mppCreditPacks: Object.values(STRIPE_MPP_CREDIT_PACKS)
+  };
+}
+
+export async function createStripeCheckoutSession(
+  body,
+  {
+    env = process.env,
+    fetchImpl = globalThis.fetch
+  } = {}
+) {
+  const planId = body && typeof body.plan === 'string' ? body.plan.trim() : '';
+  const plan = STRIPE_PLANS[planId];
+  if (!plan) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        ok: false,
+        error: {
+          code: 'invalid_plan',
+          message: `Field "plan" must be one of: ${Object.keys(STRIPE_PLANS).join(', ')}.`
+        }
+      }
+    };
+  }
+
+  const publicApiBase = String(env.PAXIOM_PUBLIC_API_URL || 'https://api.paxiom.org').replace(/\/+$/, '');
+  const defaultSuccessUrl = `${publicApiBase}/v1/billing/welcome?session_id={CHECKOUT_SESSION_ID}`;
+  const defaultCancelUrl = `https://paxiom.org/cloud.html?checkout=canceled&plan=${plan.id}`;
+  const successUrl = body && body.successUrl ? String(body.successUrl).trim() : defaultSuccessUrl;
+  const cancelUrl = body && body.cancelUrl ? String(body.cancelUrl).trim() : defaultCancelUrl;
+
+  if (!isTrustedRedirectUrl(successUrl) || !isTrustedRedirectUrl(cancelUrl)) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        ok: false,
+        error: {
+          code: 'untrusted_redirect_url',
+          message: 'successUrl and cancelUrl must use https://paxiom.org, https://api.paxiom.org, or loopback http:// in local tests.'
+        }
+      }
+    };
+  }
+
+  const linkEnvKey = `STRIPE_LINK_${plan.id.toUpperCase()}`;
+  const configuredLink = typeof env[linkEnvKey] === 'string' ? env[linkEnvKey].trim() : '';
+  const stripeSecret = typeof env.STRIPE_SECRET_KEY === 'string' ? env.STRIPE_SECRET_KEY.trim() : '';
+
+  if (!stripeSecret && configuredLink) {
+    return {
+      ok: true,
+      status: 200,
+      body: {
+        ok: true,
+        mode: 'payment_link',
+        plan: plan.id,
+        checkoutUrl: configuredLink
+      }
+    };
+  }
+
+  if (!stripeSecret) {
+    return {
+      ok: false,
+      status: 503,
+      body: {
+        ok: false,
+        error: {
+          code: 'stripe_not_configured',
+          message: 'Stripe live checkout is pending STRIPE_SECRET_KEY configuration on this instance; contact kyle@paxiom.org for immediate B2B invoice provisioning.'
+        }
+      }
+    };
+  }
+
+  const priceEnvKey = `STRIPE_PRICE_${plan.id.toUpperCase()}`;
+  const explicitPriceId = typeof env[priceEnvKey] === 'string' ? env[priceEnvKey].trim() : '';
+  const customerEmail = body && typeof body.customerEmail === 'string' && body.customerEmail.includes('@')
+    ? body.customerEmail.trim().slice(0, 254)
+    : '';
+
+  const formPairs = [
+    ['mode', 'subscription'],
+    ['success_url', successUrl],
+    ['cancel_url', cancelUrl],
+    ['billing_address_collection', 'required'],
+    ['allow_promotion_codes', 'true'],
+    ['client_reference_id', plan.id],
+    ['metadata[paxiom_plan]', plan.id],
+    ['metadata[paxiom_product]', plan.product],
+    ['subscription_data[metadata][paxiom_plan]', plan.id],
+    ['subscription_data[metadata][paxiom_product]', plan.product],
+    ['line_items[0][quantity]', '1']
+  ];
+
+  if (customerEmail) {
+    formPairs.push(['customer_email', customerEmail]);
+  }
+
+  if (explicitPriceId) {
+    formPairs.push(['line_items[0][price]', explicitPriceId]);
+  } else {
+    formPairs.push(['line_items[0][price_data][currency]', 'usd']);
+    formPairs.push(['line_items[0][price_data][unit_amount]', String(plan.unitAmountCents)]);
+    formPairs.push(['line_items[0][price_data][recurring][interval]', 'month']);
+    formPairs.push(['line_items[0][price_data][product_data][name]', plan.name]);
+    formPairs.push([
+      'line_items[0][price_data][product_data][description]',
+      `${plan.features[0]} — Billed monthly by Driftbound Labs LLC.`
+    ]);
+  }
+
+  const stripeApiBase = String(env.STRIPE_API_BASE_URL || DEFAULT_STRIPE_API_BASE).replace(/\/+$/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const stripeRes = await fetchImpl(`${stripeApiBase}/v1/checkout/sessions`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${stripeSecret}`,
+        'content-type': 'application/x-www-form-urlencoded'
+      },
+      body: encodeFormBody(formPairs),
+      redirect: 'error',
+      signal: controller.signal
+    });
+    const text = await stripeRes.text();
+    let parsed = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = null;
+    }
+    if (stripeRes.status < 200 || stripeRes.status >= 300 || !parsed || !parsed.url) {
+      return {
+        ok: false,
+        status: 502,
+        body: {
+          ok: false,
+          error: {
+            code: 'stripe_upstream_error',
+            message: (parsed && parsed.error && parsed.error.message) || `Stripe API returned HTTP ${stripeRes.status}`
+          }
+        }
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      body: {
+        ok: true,
+        mode: 'checkout_session',
+        plan: plan.id,
+        sessionId: parsed.id,
+        checkoutUrl: parsed.url
+      }
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Handles Machine Payments Protocol (`MPP` — `WWW-Authenticate: Payment method="stripe"`)
+ * purchases of healthy-margin ($5 / $25) prepaid agent credit packs using Stripe Shared Payment Tokens (`spt_...`).
+ */
+export async function handleMppCreditPackPurchase(
+  req,
+  parsedBody,
+  {
+    env = process.env,
+    fetchImpl = globalThis.fetch,
+    keyStore
+  } = {}
+) {
+  const packId = parsedBody && typeof parsedBody.pack === 'string' && parsedBody.pack.trim()
+    ? parsedBody.pack.trim()
+    : 'credits_5';
+  const pack = STRIPE_MPP_CREDIT_PACKS[packId];
+  if (!pack) {
+    return {
+      status: 400,
+      headers: {},
+      body: {
+        ok: false,
+        error: {
+          code: 'invalid_credit_pack',
+          message: `Field "pack" must be one of: ${Object.keys(STRIPE_MPP_CREDIT_PACKS).join(', ')}.`
+        }
+      }
+    };
+  }
+
+  const cred = decodeMppPaymentAuthCredential(req);
+  if (!cred) {
+    const challengeId = `mpp_${crypto.randomBytes(12).toString('hex')}`;
+    const reqPayload = {
+      id: challengeId,
+      method: 'stripe',
+      intent: 'charge',
+      currency: 'USD',
+      amount: pack.amountUsd,
+      unitAmount: pack.unitAmountCents,
+      recipient: 'api.paxiom.org',
+      description: pack.name
+    };
+    const encodedReq = Buffer.from(JSON.stringify(reqPayload), 'utf8').toString('base64url');
+    const wwwAuth = `Payment id="${challengeId}", realm="api.paxiom.org", method="stripe", intent="charge", currency="USD", amount="${pack.amountUsd}", request="${encodedReq}"`;
+    return {
+      status: 402,
+      headers: {
+        'WWW-Authenticate': wwwAuth,
+        'Access-Control-Expose-Headers': 'WWW-Authenticate, Payment-Receipt, X-Paxiom-Receipt'
+      },
+      body: {
+        ok: false,
+        protocol: 'mpp',
+        pack: pack.id,
+        amountUsd: pack.amountUsd,
+        credits: pack.credits,
+        challenge: reqPayload,
+        message: 'Payment Required: retry with Authorization: Payment <base64url-credential> carrying a Stripe Shared Payment Token (spt_...).'
+      }
+    };
+  }
+
+  const stripeSecret = typeof env.STRIPE_SECRET_KEY === 'string' ? env.STRIPE_SECRET_KEY.trim() : '';
+  if (!stripeSecret) {
+    return {
+      status: 503,
+      headers: {},
+      body: {
+        ok: false,
+        error: { code: 'stripe_not_configured', message: 'STRIPE_SECRET_KEY is not configured on this instance.' }
+      }
+    };
+  }
+
+  const p = cred.parsed || {};
+  const spt = String(
+    p.sharedPaymentToken ||
+    p.shared_payment_granted_token ||
+    p.spt ||
+    (p.payload && (p.payload.sharedPaymentToken || p.payload.spt)) ||
+    p.token ||
+    ''
+  ).trim();
+
+  if (!spt || !/^spt_[A-Za-z0-9_]+$/.test(spt)) {
+    return {
+      status: 400,
+      headers: {},
+      body: {
+        ok: false,
+        error: {
+          code: 'invalid_mpp_stripe_credential',
+          message: 'MPP Stripe credential must contain a valid Shared Payment Token (spt_...).'
+        }
+      }
+    };
+  }
+
+  const stripeApiBase = String(env.STRIPE_API_BASE_URL || DEFAULT_STRIPE_API_BASE).replace(/\/+$/, '');
+  const idempotencyKey = `mpp_spt_${sha256Hex(`${pack.id}:${spt}`).slice(0, 40)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  let piJson = null;
+  try {
+    const piRes = await fetchImpl(`${stripeApiBase}/v1/payment_intents`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${stripeSecret}`,
+        'content-type': 'application/x-www-form-urlencoded',
+        'idempotency-key': idempotencyKey
+      },
+      body: encodeFormBody([
+        ['amount', String(pack.unitAmountCents)],
+        ['currency', 'usd'],
+        ['confirm', 'true'],
+        ['shared_payment_granted_token', spt],
+        ['description', `${pack.name} (MPP)`],
+        ['metadata[paxiom_pack]', pack.id],
+        ['metadata[paxiom_protocol]', 'mpp']
+      ]),
+      redirect: 'error',
+      signal: controller.signal
+    });
+    const text = await piRes.text();
+    try {
+      piJson = text ? JSON.parse(text) : null;
+    } catch {
+      piJson = null;
+    }
+    if (piRes.status < 200 || piRes.status >= 300 || !piJson || piJson.status !== 'succeeded') {
+      return {
+        status: 402,
+        headers: {},
+        body: {
+          ok: false,
+          error: {
+            code: 'mpp_payment_failed',
+            message: (piJson && piJson.error && piJson.error.message) || 'Stripe Shared Payment Token charge did not succeed.'
+          }
+        }
+      };
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const provisioned = keyStore.provisionApiKey({
+    plan: pack.id,
+    customerId: typeof piJson.customer === 'string' ? piJson.customer : `mpp_${piJson.id}`
+  });
+  const mppReceiptObj = {
+    method: 'stripe',
+    reference: String(piJson.id),
+    status: 'success',
+    timestamp: new Date().toISOString(),
+    fundingCurrency: 'USD'
+  };
+  const mppReceiptB64Url = Buffer.from(JSON.stringify(mppReceiptObj), 'utf8').toString('base64url');
+
+  return {
+    status: 200,
+    mppReceiptHeader: mppReceiptB64Url,
+    mppReceiptObj,
+    rawCredential: cred.rawToken,
+    body: {
+      ok: true,
+      protocol: 'mpp',
+      pack: pack.id,
+      creditsIssued: pack.credits,
+      paymentIntentId: piJson.id,
+      apiKey: provisioned.apiKey,
+      note: 'Store this API key securely now; it is valid across both /v1/vault/* and /v1/evm/preflight.'
+    }
+  };
+}
+
+export function renderBillingWelcomeHtml(claimed) {
+  if (!claimed || !claimed.apiKey) {
+    return {
+      status: 404,
+      html: `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Paxiom Cloud — Key Already Claimed or Pending</title><style>body{background:#FAFAF8;color:#18181B;font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:48px auto;padding:0 24px;line-height:1.6}code{background:#F4F4F1;padding:2px 6px;border-radius:3px;font-family:ui-monospace,monospace}a{color:#1E3A8A}</style></head><body><h1>API key already revealed or session not found</h1><p>For security, plaintext <code>pxm_live_...</code> keys are never stored at rest and can only be displayed once immediately after Stripe Checkout completes.</p><p>If you closed the tab before copying your key, email <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a> from your billing address to rotate your key, or return to <a href="https://paxiom.org/cloud.html">paxiom.org/cloud.html</a>.</p></body></html>`
+    };
+  }
+  const keyEsc = escapeHtml(claimed.apiKey);
+  const planEsc = escapeHtml(claimed.plan);
+  const quotaEsc = escapeHtml(String(claimed.monthlyQuota));
+  return {
+    status: 200,
+    html: `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Paxiom Cloud — Your API Key</title><style>body{background:#FAFAF8;color:#18181B;font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:48px auto;padding:0 24px;line-height:1.6}h1{font-size:26px;margin-bottom:8px}.warn{background:#F4F4F1;border-left:3px solid #18181B;padding:12px 16px;margin:18px 0;font-size:14.5px}pre{background:#18181B;color:#E4E4E7;padding:16px;border-radius:4px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px}code{font-family:ui-monospace,monospace}a{color:#1E3A8A}</style></head><body><h1>Subscription active (${planEsc})</h1><p>Monthly quota: <strong>${quotaEsc}</strong> units/month &middot; Billed via Stripe (Driftbound Labs LLC).</p><div class="warn"><strong>Copy this API key now:</strong> For security, Paxiom stores only the SHA-256 digest of your key and will never display this plaintext value again.</div><pre>${keyEsc}</pre><h2>Quickstart (<code>@paxiom/receipts</code>)</h2><pre>import { withPaxiomReceipt, paxiomCloud } from '@paxiom/receipts';
+
+export default withPaxiomReceipt(handler, {
+  privateKey: process.env.PAXIOM_PRIVATE_KEY_PEM,
+  issuer: { name: 'my-service', keyId: 'k1' },
+  onReceipt: paxiomCloud({ apiKey: '${keyEsc}' })
+});</pre><p><a href="https://paxiom.org/cloud.html">&larr; Return to Paxiom Cloud documentation</a></p></body></html>`
+  };
+}
