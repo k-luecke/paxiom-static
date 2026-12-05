@@ -404,7 +404,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
-  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Retry-After'
+  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining'
 };
 
 function send(res, status, body, extraHeaders = {}) {
@@ -1486,7 +1486,11 @@ export function createHandler({
 
     // ─── Track C: Paxiom Cloud Audit Vault Routes ─────────────────────────────
     if (method === 'POST' && path === '/v1/vault/ingest') {
-      const auth = await keyStore.authorizeProductRequestAsync(req, 'cloud_vault', { consume: 1, fetchImpl });
+      const auth = await keyStore.authorizeProductRequestAsync(req, 'cloud_vault', {
+        consume: 0,
+        requireAvailable: 1,
+        fetchImpl
+      });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
@@ -1512,9 +1516,15 @@ export function createHandler({
         paxiomKey: getConfiguredPaxiomKey(env),
         liveVerifyEnabled: liveEnabled
       });
-      if (result.ok) stats.commercial.vaultIngests += 1;
+      if (!result.ok) {
+        return send(res, result.status, result.body, {
+          'X-Quota-Remaining': String(auth.remainingQuota)
+        });
+      }
+      const remainingAfter = keyStore.consumeKeyQuota(auth.keyRecord.keyDigest, 1);
+      stats.commercial.vaultIngests += 1;
       return send(res, result.status, result.body, {
-        'X-Quota-Remaining': String(auth.remainingQuota)
+        'X-Quota-Remaining': String(remainingAfter)
       });
     }
     if (isRead && path === '/v1/vault/entries') {
@@ -1581,7 +1591,11 @@ export function createHandler({
       return send(res, 200, payload, signed.headers);
     }
     if (method === 'POST' && (path === '/v1/quant/base-preflight' || path === '/v1/evm/preflight')) {
-      const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', { consume: 1, fetchImpl });
+      const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', {
+        consume: 0,
+        requireAvailable: 1,
+        fetchImpl
+      });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
@@ -1603,8 +1617,11 @@ export function createHandler({
         fetchImpl
       });
       if (!simRes.ok) {
-        return send(res, simRes.status, simRes.body);
+        return send(res, simRes.status, simRes.body, {
+          'X-Quota-Remaining': String(auth.remainingQuota)
+        });
       }
+      const remainingAfter = keyStore.consumeKeyQuota(auth.keyRecord.keyDigest, 1);
       stats.commercial.quantPreflightCalls += 1;
       const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
       const signed = quant.signQuantResponse({
@@ -1618,11 +1635,15 @@ export function createHandler({
       });
       return send(res, 200, simRes.body, {
         ...signed.headers,
-        'X-Quota-Remaining': String(auth.remainingQuota)
+        'X-Quota-Remaining': String(remainingAfter)
       });
     }
     if (isRead && path === '/v1/quant/hl-dislocations') {
-      const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', { consume: 1, fetchImpl });
+      const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', {
+        consume: 0,
+        requireAvailable: 1,
+        fetchImpl
+      });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
       }
@@ -1633,8 +1654,11 @@ export function createHandler({
         fetchImpl
       });
       if (!hlRes.ok) {
-        return send(res, hlRes.status, hlRes.body);
+        return send(res, hlRes.status, hlRes.body, {
+          'X-Quota-Remaining': String(auth.remainingQuota)
+        });
       }
+      const remainingAfter = keyStore.consumeKeyQuota(auth.keyRecord.keyDigest, 1);
       if (method === 'GET') stats.commercial.quantDislocationCalls += 1;
       const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
       const fullResource = `https://api.paxiom.org/v1/quant/hl-dislocations${urlObj.search || ''}`;
@@ -1648,7 +1672,7 @@ export function createHandler({
       });
       return send(res, 200, hlRes.body, {
         ...signed.headers,
-        'X-Quota-Remaining': String(auth.remainingQuota)
+        'X-Quota-Remaining': String(remainingAfter)
       });
     }
 

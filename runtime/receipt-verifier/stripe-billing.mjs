@@ -315,6 +315,8 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
   const digestBySubscriptionId = new Map();
   const pendingSessionClaims = new Map();
   const provisionedBySessionId = new Map(); // checkoutSessionId -> keyDigest
+  const provisionedByPaymentIntentId = new Map(); // paymentIntentId -> keyDigest
+  const claimLocks = new Map();             // sid -> Promise mutex
   const claimedSessionIds = new Set();      // destructive 1-time reveal tracker
   const processedEventIds = new Set();
   let lastStripeRehydrateAtMs = 0;
@@ -366,6 +368,36 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     }
   }
 
+  async function syncPaymentIntentKeyMetadata(paymentIntentId, record, { fetchImpl = globalThis.fetch } = {}) {
+    if (!paymentIntentId || typeof paymentIntentId !== 'string' || !record || !record.keyDigest) return false;
+    const stripeSecret = typeof env.STRIPE_SECRET_KEY === 'string' ? env.STRIPE_SECRET_KEY.trim() : '';
+    if (!stripeSecret || typeof fetchImpl !== 'function') return false;
+    const stripeApiBase = String(env.STRIPE_API_BASE_URL || DEFAULT_STRIPE_API_BASE).replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetchImpl(`${stripeApiBase}/v1/payment_intents/${encodeURIComponent(paymentIntentId)}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${stripeSecret}`,
+          'content-type': 'application/x-www-form-urlencoded'
+        },
+        body: encodeFormBody([
+          ['metadata[paxiom_key_digest]', record.keyDigest],
+          ['metadata[paxiom_key_prefix]', record.keyPrefix],
+          ['metadata[paxiom_tenant_id]', record.tenantId]
+        ]),
+        redirect: 'error',
+        signal: controller.signal
+      });
+      return res.status >= 200 && res.status < 300;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function rememberEventId(eventId) {
     if (!eventId) return;
     if (processedEventIds.size >= MAX_PROCESSED_EVENTS) {
@@ -398,6 +430,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
         customerId: ev.customerId || null,
         subscriptionId: ev.subscriptionId || null,
         checkoutSessionId: ev.checkoutSessionId || null,
+        paymentIntentId: ev.paymentIntentId || null,
         customerEmail: ev.customerEmail || null,
         createdAt: ev.createdAt || new Date().toISOString(),
         periodKey: ev.periodKey || currentMonthKey(),
@@ -409,6 +442,9 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       }
       if (rec.checkoutSessionId) {
         provisionedBySessionId.set(rec.checkoutSessionId, rec.keyDigest);
+      }
+      if (rec.paymentIntentId) {
+        provisionedByPaymentIntentId.set(rec.paymentIntentId, rec.keyDigest);
       }
     } else if (ev.op === 'status' && ev.subscriptionId) {
       const digest = digestBySubscriptionId.get(ev.subscriptionId);
@@ -496,6 +532,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     subscriptionId = null,
     customerEmail = null,
     checkoutSessionId = null,
+    paymentIntentId = null,
     markImmediatelyClaimed = false,
     pregeneratedApiKey = null,
     tenantIdOverride = null,
@@ -503,6 +540,13 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
   }) {
     if (checkoutSessionId && provisionedBySessionId.has(checkoutSessionId)) {
       const existingDigest = provisionedBySessionId.get(checkoutSessionId);
+      const existingRec = recordsByDigest.get(existingDigest);
+      if (existingRec) {
+        return { apiKey: null, alreadyProvisioned: true, record: existingRec };
+      }
+    }
+    if (paymentIntentId && provisionedByPaymentIntentId.has(paymentIntentId)) {
+      const existingDigest = provisionedByPaymentIntentId.get(paymentIntentId);
       const existingRec = recordsByDigest.get(existingDigest);
       if (existingRec) {
         return { apiKey: null, alreadyProvisioned: true, record: existingRec };
@@ -532,6 +576,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       customerId,
       subscriptionId,
       checkoutSessionId,
+      paymentIntentId,
       customerEmail,
       createdAt,
       periodKey: currentMonthKey(nowMs),
@@ -544,6 +589,9 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     if (checkoutSessionId) {
       provisionedBySessionId.set(checkoutSessionId, digest);
     }
+    if (paymentIntentId) {
+      provisionedByPaymentIntentId.set(paymentIntentId, digest);
+    }
     persistMutation({
       op: 'upsert',
       keyDigest: digest,
@@ -554,6 +602,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       customerId,
       subscriptionId,
       checkoutSessionId,
+      paymentIntentId,
       customerEmail,
       createdAt,
       periodKey: record.periodKey,
@@ -585,21 +634,17 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
   }
 
   /**
-   * Race-proof single-read key claim:
+   * Race-proof single-read key claim serialized per `sessionId`:
    *  1. If the Stripe webhook already arrived, consumes `pendingSessionClaims.get(sessionId)`.
-   *  2. If the browser landed on `/v1/billing/welcome` BEFORE the async webhook (or after a container
-   *     restart prior to claiming), queries `GET /v1/checkout/sessions/:id` on Stripe directly,
-   *     verifies `status === 'complete'`, provisions idempotently, marks `claimedSessionIds`,
-   *     and syncs `paxiom_key_digest` onto the Stripe Subscription metadata!
+   *  2. If the browser landed on `/v1/billing/welcome` BEFORE the async webhook, queries
+   *     `GET /v1/checkout/sessions/:id` on Stripe directly, re-checks `pendingSessionClaims`
+   *     in case the webhook arrived mid-flight during `await fetchImpl(...)`, and otherwise
+   *     provisions idempotently and marks `claimedSessionIds`.
    */
-  async function claimOrResolveSessionApiKey(
-    checkoutSessionId,
+  async function claimOrResolveSessionApiKeyUnlocked(
+    sid,
     { fetchImpl = globalThis.fetch, nowMs = Date.now() } = {}
   ) {
-    if (typeof checkoutSessionId !== 'string' || !STRIPE_CS_ID_RE.test(checkoutSessionId.trim())) {
-      return null;
-    }
-    const sid = checkoutSessionId.trim();
     if (claimedSessionIds.has(sid)) {
       return null;
     }
@@ -633,6 +678,20 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
         redirect: 'error',
         signal: controller.signal
       });
+
+      // CRITICAL RACE CHECK: if `checkout.session.completed` webhook landed while `fetchImpl` was in flight,
+      // consume the pending plaintext key immediately rather than returning 404!
+      const racedHit = pendingSessionClaims.get(sid);
+      if (racedHit) {
+        pendingSessionClaims.delete(sid);
+        claimedSessionIds.add(sid);
+        persistMutation({ op: 'session_claim', checkoutSessionId: sid });
+        return racedHit;
+      }
+      if (claimedSessionIds.has(sid) || provisionedBySessionId.has(sid)) {
+        return null;
+      }
+
       if (res.status < 200 || res.status >= 300) return null;
       const sessionObj = await res.json();
       if (!sessionObj || typeof sessionObj !== 'object') return null;
@@ -672,6 +731,32 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       return null;
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  async function claimOrResolveSessionApiKey(
+    checkoutSessionId,
+    opts = {}
+  ) {
+    if (typeof checkoutSessionId !== 'string' || !STRIPE_CS_ID_RE.test(checkoutSessionId.trim())) {
+      return null;
+    }
+    const sid = checkoutSessionId.trim();
+    const prev = claimLocks.get(sid) || Promise.resolve();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const chained = prev.then(() => gate);
+    claimLocks.set(sid, chained);
+    await prev;
+    try {
+      return await claimOrResolveSessionApiKeyUnlocked(sid, opts);
+    } finally {
+      release();
+      if (claimLocks.get(sid) === chained) {
+        claimLocks.delete(sid);
+      }
     }
   }
 
@@ -783,7 +868,10 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
           const digest = typeof meta.paxiom_key_digest === 'string' ? meta.paxiom_key_digest.trim().toLowerCase() : '';
           const packId = typeof meta.paxiom_pack === 'string' ? meta.paxiom_pack.trim() : '';
           const packCfg = STRIPE_MPP_CREDIT_PACKS[packId];
-          if (!/^[0-9a-f]{64}$/.test(digest) || !packCfg || recordsByDigest.has(digest)) continue;
+          if (!/^[0-9a-f]{64}$/.test(digest) || !packCfg) continue;
+          const piId = typeof pi.id === 'string' ? pi.id : null;
+          if (piId) provisionedByPaymentIntentId.set(piId, digest);
+          if (recordsByDigest.has(digest)) continue;
           const customerId = typeof pi.customer === 'string' ? pi.customer : `mpp_${pi.id}`;
           recordsByDigest.set(digest, {
             keyDigest: digest,
@@ -800,6 +888,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
             customerId,
             subscriptionId: null,
             checkoutSessionId: null,
+            paymentIntentId: piId,
             customerEmail: null,
             createdAt: pi.created ? new Date(Number(pi.created) * 1000).toISOString() : new Date(nowMs).toISOString(),
             periodKey: currentMonthKey(nowMs),
@@ -817,7 +906,11 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     return { synced };
   }
 
-  function authorizeProductRequest(req, requiredProduct, { consume = 1, nowMs = Date.now() } = {}) {
+  function authorizeProductRequest(
+    req,
+    requiredProduct,
+    { consume = 1, requireAvailable = 0, nowMs = Date.now() } = {}
+  ) {
     const candidate = extractBearerOrApiKey(req);
     if (!candidate) {
       return {
@@ -873,9 +966,11 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       };
     }
 
+    const minNeeded = Math.max(consume, requireAvailable);
+
     if (matchedRecord.isPrepaid) {
       const curRem = typeof matchedRecord.creditsRemaining === 'number' ? matchedRecord.creditsRemaining : 0;
-      if (consume > 0 && curRem < consume) {
+      if (minNeeded > 0 && curRem < minNeeded) {
         return {
           authorized: false,
           status: 429,
@@ -909,7 +1004,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       matchedRecord.usedThisMonth = 0;
     }
 
-    if (consume > 0 && matchedRecord.usedThisMonth + consume > matchedRecord.monthlyQuota) {
+    if (minNeeded > 0 && matchedRecord.usedThisMonth + minNeeded > matchedRecord.monthlyQuota) {
       return {
         authorized: false,
         status: 429,
@@ -939,10 +1034,38 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     };
   }
 
+  function consumeKeyQuota(keyDigest, units = 1, nowMs = Date.now()) {
+    const rec = recordsByDigest.get(keyDigest);
+    if (!rec || units <= 0) return 0;
+    if (rec.isPrepaid) {
+      const curRem = typeof rec.creditsRemaining === 'number' ? rec.creditsRemaining : 0;
+      rec.creditsRemaining = Math.max(0, curRem - units);
+      persistMutation({
+        op: 'usage',
+        keyDigest: rec.keyDigest,
+        creditsRemaining: rec.creditsRemaining
+      });
+      return rec.creditsRemaining;
+    }
+    const pKey = currentMonthKey(nowMs);
+    if (rec.periodKey !== pKey) {
+      rec.periodKey = pKey;
+      rec.usedThisMonth = 0;
+    }
+    rec.usedThisMonth += units;
+    persistMutation({
+      op: 'usage',
+      keyDigest: rec.keyDigest,
+      periodKey: rec.periodKey,
+      usedThisMonth: rec.usedThisMonth
+    });
+    return Math.max(0, rec.monthlyQuota - rec.usedThisMonth);
+  }
+
   async function authorizeProductRequestAsync(
     req,
     requiredProduct,
-    { consume = 1, nowMs = Date.now(), fetchImpl = globalThis.fetch } = {}
+    { consume = 1, requireAvailable = 0, nowMs = Date.now(), fetchImpl = globalThis.fetch } = {}
   ) {
     const candidate = extractBearerOrApiKey(req);
     if (candidate && candidate.startsWith('pxm_live_')) {
@@ -951,7 +1074,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
         await syncActiveRecordsFromStripe({ fetchImpl, nowMs });
       }
     }
-    return authorizeProductRequest(req, requiredProduct, { consume, nowMs });
+    return authorizeProductRequest(req, requiredProduct, { consume, requireAvailable, nowMs });
   }
 
   async function rotateApiKey(
@@ -978,6 +1101,9 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     if (rotatedRecord.checkoutSessionId) {
       provisionedBySessionId.set(rotatedRecord.checkoutSessionId, newDigest);
     }
+    if (rotatedRecord.paymentIntentId) {
+      provisionedByPaymentIntentId.set(rotatedRecord.paymentIntentId, newDigest);
+    }
 
     persistMutation({ op: 'revoke', keyDigest: oldKeyDigest });
     persistMutation({
@@ -990,6 +1116,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       customerId: rotatedRecord.customerId,
       subscriptionId: rotatedRecord.subscriptionId,
       checkoutSessionId: rotatedRecord.checkoutSessionId,
+      paymentIntentId: rotatedRecord.paymentIntentId,
       customerEmail: rotatedRecord.customerEmail,
       createdAt: rotatedRecord.createdAt,
       periodKey: rotatedRecord.periodKey,
@@ -999,6 +1126,9 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
 
     if (rotatedRecord.subscriptionId) {
       await syncSubscriptionKeyMetadata(rotatedRecord.subscriptionId, rotatedRecord, { fetchImpl });
+    }
+    if (rotatedRecord.paymentIntentId) {
+      await syncPaymentIntentKeyMetadata(rotatedRecord.paymentIntentId, rotatedRecord, { fetchImpl });
     }
 
     return {
@@ -1020,11 +1150,25 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     const type = String(event.type || '');
     const obj = (event.data && event.data.object) || {};
 
-    if (type === 'checkout.session.completed') {
+    if (type === 'checkout.session.completed' || type === 'checkout.session.async_payment_succeeded') {
       const meta = obj.metadata || {};
       const plan = meta.paxiom_plan || obj.client_reference_id;
       if (!plan || !STRIPE_PLANS[plan]) {
         return { ok: true, handled: false, reason: 'unrecognized_plan_metadata' };
+      }
+      // Block delayed payment methods (e.g. unverified ACH bank debits) until funds actually settle
+      if (
+        type === 'checkout.session.completed' &&
+        obj.payment_status !== undefined &&
+        obj.payment_status !== 'paid' &&
+        obj.payment_status !== 'no_payment_required'
+      ) {
+        return {
+          ok: true,
+          handled: false,
+          reason: 'awaiting_async_payment_settlement',
+          paymentStatus: obj.payment_status
+        };
       }
       const sid = typeof obj.id === 'string' ? obj.id : null;
       const subscriptionId = typeof obj.subscription === 'string' ? obj.subscription : null;
@@ -1054,7 +1198,11 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       };
     }
 
-    if (type === 'customer.subscription.deleted' || type === 'invoice.payment_failed') {
+    if (
+      type === 'customer.subscription.deleted' ||
+      type === 'invoice.payment_failed' ||
+      type === 'checkout.session.async_payment_failed'
+    ) {
       const subId = typeof obj.subscription === 'string'
         ? obj.subscription
         : (typeof obj.id === 'string' ? obj.id : null);
@@ -1111,6 +1259,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
           customerId,
           subscriptionId: subId,
           checkoutSessionId: typeof meta.paxiom_checkout_session_id === 'string' ? meta.paxiom_checkout_session_id : null,
+          paymentIntentId: null,
           customerEmail: null,
           createdAt: new Date(nowMs).toISOString(),
           periodKey: currentMonthKey(nowMs),
@@ -1132,6 +1281,9 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     claimOrResolveSessionApiKey,
     authorizeProductRequest,
     authorizeProductRequestAsync,
+    consumeKeyQuota,
+    hasPaymentIntentBeenRedeemed: (piId) => Boolean(piId && provisionedByPaymentIntentId.has(piId)),
+    syncPaymentIntentKeyMetadata,
     syncActiveRecordsFromStripe,
     rotateApiKey,
     handleStripeEvent,
@@ -1148,6 +1300,7 @@ export function buildBillingPlansCatalog(env = process.env) {
     env.STRIPE_LINK_QUANT_PRO
   );
   const portalLive = isTrustedStripePortalLoginUrl(env.STRIPE_PORTAL_LOGIN_URL);
+  const durableVaultStorage = Boolean(typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim());
   return {
     ok: true,
     merchant: 'Driftbound Labs LLC',
@@ -1155,6 +1308,7 @@ export function buildBillingPlansCatalog(env = process.env) {
     paymentMethods: ['card', 'us_bank_account', 'stripe_mpp_spt'],
     checkoutConfigured: stripeCheckoutLive,
     portalConfigured: portalLive,
+    durableVaultStorage,
     openStandardNote: 'paxiom.receipt.v0, @paxiom/receipts, paxiom-receipts, and public reference verification on api.paxiom.org remain 100% free under MIT.',
     plans: Object.values(STRIPE_PLANS),
     mppCreditPacks: Object.values(STRIPE_MPP_CREDIT_PACKS)
@@ -1522,11 +1676,6 @@ export async function handleMppCreditPackPurchase(
     };
   }
 
-  const pregeneratedKey = `pxm_live_${crypto.randomBytes(24).toString('hex')}`;
-  const pregeneratedDigest = sha256Hex(pregeneratedKey);
-  const pregeneratedPrefix = `${pregeneratedKey.slice(0, 13)}...`;
-  const pregeneratedTenantId = `tnt_${pregeneratedDigest.slice(0, 24)}`;
-
   const stripeApiBase = String(env.STRIPE_API_BASE_URL || DEFAULT_STRIPE_API_BASE).replace(/\/+$/, '');
   const idempotencyKey = `mpp_spt_${sha256Hex(`${pack.id}:${spt}`).slice(0, 40)}`;
   const controller = new AbortController();
@@ -1547,10 +1696,7 @@ export async function handleMppCreditPackPurchase(
         ['shared_payment_granted_token', spt],
         ['description', `${pack.name} (MPP)`],
         ['metadata[paxiom_pack]', pack.id],
-        ['metadata[paxiom_protocol]', 'mpp'],
-        ['metadata[paxiom_key_digest]', pregeneratedDigest],
-        ['metadata[paxiom_key_prefix]', pregeneratedPrefix],
-        ['metadata[paxiom_tenant_id]', pregeneratedTenantId]
+        ['metadata[paxiom_protocol]', 'mpp']
       ]),
       redirect: 'error',
       signal: controller.signal
@@ -1578,12 +1724,48 @@ export async function handleMppCreditPackPurchase(
     clearTimeout(timer);
   }
 
+  const piId = typeof piJson.id === 'string' ? piJson.id : '';
+  const alreadyHasStripeDigest = Boolean(
+    piJson.metadata && typeof piJson.metadata.paxiom_key_digest === 'string' && piJson.metadata.paxiom_key_digest
+  );
+  if (
+    alreadyHasStripeDigest ||
+    (piId && keyStore && typeof keyStore.hasPaymentIntentBeenRedeemed === 'function' && keyStore.hasPaymentIntentBeenRedeemed(piId))
+  ) {
+    return {
+      status: 409,
+      headers: {},
+      body: {
+        ok: false,
+        error: {
+          code: 'payment_intent_already_redeemed',
+          message: 'This Stripe Shared Payment Token / PaymentIntent has already been redeemed for a single-reveal API key.'
+        }
+      }
+    };
+  }
+
   const provisioned = keyStore.provisionApiKey({
     plan: pack.id,
-    customerId: typeof piJson.customer === 'string' ? piJson.customer : `mpp_${piJson.id}`,
-    pregeneratedApiKey: pregeneratedKey,
-    tenantIdOverride: pregeneratedTenantId
+    customerId: typeof piJson.customer === 'string' ? piJson.customer : `mpp_${piId}`,
+    paymentIntentId: piId || null
   });
+  if (!provisioned.apiKey) {
+    return {
+      status: 409,
+      headers: {},
+      body: {
+        ok: false,
+        error: {
+          code: 'payment_intent_already_redeemed',
+          message: 'This Stripe PaymentIntent has already been redeemed.'
+        }
+      }
+    };
+  }
+  if (piId && typeof keyStore.syncPaymentIntentKeyMetadata === 'function') {
+    await keyStore.syncPaymentIntentKeyMetadata(piId, provisioned.record, { fetchImpl });
+  }
   const mppReceiptObj = {
     method: 'stripe',
     reference: String(piJson.id),

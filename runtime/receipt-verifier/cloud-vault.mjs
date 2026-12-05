@@ -22,7 +22,8 @@ import {
 } from './x402-preflight.mjs';
 
 export const GENESIS_CHAIN_HASH = '0'.repeat(64);
-const DEFAULT_MAX_ENTRIES_PER_TENANT = 5000;
+const DEFAULT_MAX_ENTRIES_PER_TENANT = 10_000;
+const MAX_DISK_EXPORT_ENTRIES = 250_000;
 const ALERT_WEBHOOK_TIMEOUT_MS = 5000;
 
 const ANOMALY_TRUST_STATES = new Set([
@@ -472,8 +473,55 @@ export function createCloudAuditVault({
     };
   }
 
+  function loadFullEntriesForExport(tenantState) {
+    if (
+      tenantState.filePath &&
+      existsSync(tenantState.filePath) &&
+      tenantState.lastSeq > tenantState.entries.length
+    ) {
+      try {
+        const lines = readFileSync(tenantState.filePath, 'utf8').split('\n').filter(Boolean);
+        const diskEntries = [];
+        for (const line of lines) {
+          try {
+            const parsed = JSON.parse(line);
+            if (parsed && typeof parsed.seq === 'number' && typeof parsed.entryHash === 'string') {
+              diskEntries.push(parsed);
+            }
+          } catch {
+            // ignore partial line
+          }
+        }
+        return diskEntries.slice(-MAX_DISK_EXPORT_ENTRIES);
+      } catch {
+        return tenantState.entries;
+      }
+    }
+    return tenantState.entries;
+  }
+
   function exportAudit(tenantId, { format = 'json', kind, project, environment, paxiomKey = null } = {}) {
-    const queried = queryEntries(tenantId, { kind, project, environment, limit: maxEntriesPerTenant });
+    const tenantState = getOrLoadTenant(tenantId);
+    const fullEntries = loadFullEntriesForExport(tenantState);
+    let filtered = fullEntries;
+    if (kind === 'receipt' || kind === 'guard_event') {
+      filtered = filtered.filter((e) => e.kind === kind);
+    }
+    if (typeof project === 'string' && project.trim()) {
+      const proj = project.trim();
+      filtered = filtered.filter((e) => e.project === proj);
+    }
+    if (typeof environment === 'string' && environment.trim()) {
+      const envName = environment.trim();
+      filtered = filtered.filter((e) => e.environment === envName);
+    }
+    const integrity = verifyVaultChainIntegrity(fullEntries);
+    const queried = {
+      totalStored: fullEntries.length,
+      chainHeadHash: tenantState.chainHeadHash,
+      integrityValid: integrity.valid,
+      entries: filtered
+    };
     const exportedAt = new Date().toISOString();
 
     if (format === 'csv') {
