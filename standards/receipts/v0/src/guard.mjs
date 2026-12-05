@@ -42,7 +42,10 @@ export const DEFAULT_ALLOWED_SCHEMES = Object.freeze([
   'exact',
   'auth-capture',
   'upto',
-  'batch-settlement'
+  'batch-settlement',
+  'mpp',
+  'mpp-charge',
+  'mpp-session'
 ]);
 
 function isEscrowScheme(scheme) {
@@ -70,6 +73,9 @@ export function normalizeCaip2NetworkId(rawNet) {
   if (lower === 'polygon' || lower === 'polygon-pos') return 'eip155:137';
   if (lower === 'arc' || lower === 'arc-mainnet') return 'eip155:5042';
   if (lower === 'arc-testnet') return 'eip155:5042002';
+  if (lower === 'tempo' || lower === 'tempo-mainnet') return 'eip155:4217';
+  if (lower === 'tempo-moderato' || lower === 'moderato' || lower === 'tempo-testnet') return 'eip155:42431';
+  if (lower === 'stripe' || lower === 'stripe-spt') return 'stripe';
   if (lower === 'solana' || lower === 'solana-mainnet') return 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
   if (lower === 'solana-devnet') return 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
   if (lower.startsWith('eip155:')) return lower;
@@ -214,14 +220,77 @@ function normalizeSingleRequirement(reqObj, rawEnvelope = null) {
   };
 }
 
+function parseMppWwwAuthenticateChallenges(rawWwwAuth) {
+  if (typeof rawWwwAuth !== 'string' || !rawWwwAuth.trim()) return [];
+  const trimmed = rawWwwAuth.trim();
+  if (!/^payment\s+/i.test(trimmed)) return [];
+  const paramsPart = trimmed.replace(/^payment\s+/i, '');
+  const params = {};
+  const paramRe = /([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|([^\s,]+))/g;
+  let m;
+  while ((m = paramRe.exec(paramsPart)) !== null) {
+    params[m[1].toLowerCase()] = m[2] !== undefined ? m[2] : m[3];
+  }
+  const reqDecoded = params.request ? decodeFlexibleBase64JsonObject(params.request) : null;
+  const methodLower = String(params.method || (reqDecoded && reqDecoded.method) || '').trim().toLowerCase();
+  const intentLower = String(params.intent || (reqDecoded && reqDecoded.intent) || 'charge').trim().toLowerCase();
+  const scheme = intentLower === 'session' ? 'mpp-session' : 'mpp';
+
+  const rawNet = (reqDecoded && (reqDecoded.network || reqDecoded.networkId || reqDecoded.chainId)) ||
+    (methodLower === 'tempo' ? 'eip155:4217' : (methodLower || null));
+  const netNormalized = rawNet !== null && rawNet !== undefined
+    ? normalizeCaip2NetworkId(typeof rawNet === 'number' ? `eip155:${rawNet}` : String(rawNet))
+    : null;
+
+  const rawAsset = (reqDecoded && (reqDecoded.asset || reqDecoded.token || reqDecoded.currency)) ||
+    params.currency ||
+    (methodLower === 'stripe' ? 'USD' : null);
+  const rawPayTo = (reqDecoded && (reqDecoded.payTo || reqDecoded.recipient || reqDecoded.receiver)) ||
+    params.realm ||
+    null;
+
+  // Support integer atomic units (`amountAtomic`, `unitAmount`, or integer `amount`) or decimal USD (`"5.00"` -> cents for USD / 6-dec for USDC)
+  let atomicVal = reqDecoded && (reqDecoded.amountAtomic ?? reqDecoded.maxAmountRequired ?? reqDecoded.unitAmount);
+  if (atomicVal === undefined || atomicVal === null) {
+    const rawPrice = (reqDecoded && reqDecoded.amount) ?? params.price ?? params.amount ?? null;
+    if (rawPrice !== null && rawPrice !== undefined) {
+      const s = String(rawPrice).trim();
+      if (DEC_UINT_RE.test(s)) {
+        atomicVal = s;
+      } else if (/^[0-9]+\.[0-9]+$/.test(s)) {
+        const [whole, frac] = s.split('.');
+        const decimals = String(rawAsset || '').toUpperCase() === 'USD' ? 2 : 6;
+        const paddedFrac = frac.slice(0, decimals).padEnd(decimals, '0');
+        atomicVal = (BigInt(whole) * (10n ** BigInt(decimals)) + BigInt(paddedFrac)).toString();
+      }
+    }
+  }
+
+  const normalized = normalizeSingleRequirement({
+    scheme,
+    network: netNormalized,
+    asset: rawAsset ? String(rawAsset) : undefined,
+    payTo: rawPayTo ? String(rawPayTo) : undefined,
+    amount: atomicVal !== undefined && atomicVal !== null ? String(atomicVal) : undefined,
+    mppChallengeId: params.id || null,
+    mppMethod: methodLower || null,
+    mppIntent: intentLower
+  });
+  return normalized ? [normalized] : [];
+}
+
 /**
  * Extract one or more normalized payment challenge candidates from an HTTP 402 response,
- * `PAYMENT-REQUIRED` header string, or parsed x402 `PaymentRequired` JSON object.
+ * `PAYMENT-REQUIRED` header string, RFC/MPP `WWW-Authenticate: Payment` header,
+ * or parsed x402 `PaymentRequired` JSON object.
  */
 export function extractPaymentChallenges(source) {
   if (!source) return [];
   let obj = null;
   if (typeof source === 'string') {
+    if (/^payment\s+/i.test(source.trim())) {
+      return parseMppWwwAuthenticateChallenges(source);
+    }
     obj = decodeFlexibleBase64JsonObject(source);
     if (!obj) {
       try {
@@ -235,6 +304,13 @@ export function extractPaymentChallenges(source) {
     const hdr = extractHeader(source, 'payment-required') || extractHeader(source, 'x-payment-required');
     if (hdr) {
       obj = decodeFlexibleBase64JsonObject(hdr);
+    }
+    if (!obj) {
+      const wwwAuth = extractHeader(source, 'www-authenticate');
+      if (wwwAuth && /^payment\s+/i.test(wwwAuth.trim())) {
+        const mppChallenges = parseMppWwwAuthenticateChallenges(wwwAuth);
+        if (mppChallenges.length > 0) return mppChallenges;
+      }
     }
     if (!obj && source.body && typeof source.body === 'object' && !Array.isArray(source.body)) {
       obj = source.body;

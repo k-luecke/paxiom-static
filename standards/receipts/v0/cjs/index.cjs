@@ -18,6 +18,8 @@ const _reexport_3 = require('./middleware.cjs');
 Object.defineProperty(exports, 'STANDARD_RECEIPT_HEADER_NAME', { enumerable: true, get: function () { return _reexport_3.STANDARD_RECEIPT_HEADER_NAME; } });
 Object.defineProperty(exports, 'RECEIPT_HEADER_NAME', { enumerable: true, get: function () { return _reexport_3.RECEIPT_HEADER_NAME; } });
 Object.defineProperty(exports, 'parseX402Headers', { enumerable: true, get: function () { return _reexport_3.parseX402Headers; } });
+Object.defineProperty(exports, 'decodeMppReceiptHeader', { enumerable: true, get: function () { return _reexport_3.decodeMppReceiptHeader; } });
+Object.defineProperty(exports, 'parseMppHeaders', { enumerable: true, get: function () { return _reexport_3.parseMppHeaders; } });
 Object.defineProperty(exports, 'withPaxiomReceipt', { enumerable: true, get: function () { return _reexport_3.withPaxiomReceipt; } });
 Object.defineProperty(exports, 'createReceiptMiddleware', { enumerable: true, get: function () { return _reexport_3.createReceiptMiddleware; } });
 const _reexport_4 = require('./canonicalize.cjs');
@@ -91,3 +93,8 @@ Object.defineProperty(exports, 'verifyRootAttestation', { enumerable: true, get:
 Object.defineProperty(exports, 'encodeErc8021Suffix', { enumerable: true, get: function () { return _reexport_9.encodeErc8021Suffix; } });
 Object.defineProperty(exports, 'appendErc8021Suffix', { enumerable: true, get: function () { return _reexport_9.appendErc8021Suffix; } });
 Object.defineProperty(exports, 'decodeErc8021Suffix', { enumerable: true, get: function () { return _reexport_9.decodeErc8021Suffix; } });
+const _reexport_10 = require('./cloud.cjs');
+Object.defineProperty(exports, 'DEFAULT_PAXIOM_CLOUD_URL', { enumerable: true, get: function () { return _reexport_10.DEFAULT_PAXIOM_CLOUD_URL; } });
+Object.defineProperty(exports, 'resolveCloudVaultOrigin', { enumerable: true, get: function () { return _reexport_10.resolveCloudVaultOrigin; } });
+Object.defineProperty(exports, 'createCloudVaultSink', { enumerable: true, get: function () { return _reexport_10.createCloudVaultSink; } });
+Object.defineProperty(exports, 'paxiomCloud', { enumerable: true, get: function () { return _reexport_10.paxiomCloud; } });

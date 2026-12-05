@@ -9,6 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .canonicalize import sha256_hex
 from .issue import decode_receipt_header
 from .verify import verify_receipt
 
@@ -56,7 +57,12 @@ def resolve_safe_api_origin(raw_base_url: str = DEFAULT_PAXIOM_API_URL) -> str:
 def _extract_header_value(response_or_headers: Any, header_name: str) -> str | None:
     if response_or_headers is None:
         return None
-    target = getattr(response_or_headers, "headers", response_or_headers)
+    target = getattr(response_or_headers, "headers", None)
+    if target is None and isinstance(response_or_headers, dict):
+        maybe_hdrs = response_or_headers.get("headers")
+        target = maybe_hdrs if isinstance(maybe_hdrs, dict) else response_or_headers
+    elif target is None:
+        target = response_or_headers
     lower = header_name.lower()
     if isinstance(target, dict):
         for k, v in target.items():
@@ -252,6 +258,17 @@ def discover_issuer_keys(
     return {"ok": False, "status": 404, "origin": origin, "keysUrl": None, "keys": [], "publicKeys": []}
 
 
+def _decode_mpp_receipt_obj(raw_hdr: str | None) -> dict[str, Any] | None:
+    parsed = _decode_base64_json_object(raw_hdr)
+    if not parsed or parsed.get("receiptVersion"):
+        return None
+    if isinstance(parsed.get("status"), str) and (
+        isinstance(parsed.get("method"), str) or isinstance(parsed.get("reference"), str)
+    ):
+        return parsed
+    return None
+
+
 def verify_response_receipt(
     response_or_headers: Any,
     *,
@@ -272,16 +289,36 @@ def verify_response_receipt(
             "receipt": None,
             "verdict": None,
         }
+    mpp_receipt: dict[str, Any] | None = None
     if std_hdr and pax_hdr and std_hdr != pax_hdr:
-        return {
-            "present": True,
-            "valid": False,
-            "trustState": "malformed_header",
-            "receipt": None,
-            "verdict": None,
-            "error": "Conflicting Payment-Receipt and X-Paxiom-Receipt headers on response",
-        }
-    raw_hdr = std_hdr or pax_hdr
+        mpp_receipt = _decode_mpp_receipt_obj(std_hdr)
+        if mpp_receipt is None:
+            return {
+                "present": True,
+                "valid": False,
+                "trustState": "malformed_header",
+                "receipt": None,
+                "verdict": None,
+                "error": "Conflicting Payment-Receipt and X-Paxiom-Receipt headers on response",
+            }
+        raw_hdr = pax_hdr
+    elif std_hdr and not pax_hdr:
+        maybe_mpp = _decode_mpp_receipt_obj(std_hdr)
+        if maybe_mpp is not None:
+            return {
+                "present": False,
+                "mppReceiptPresent": True,
+                "mppReceipt": maybe_mpp,
+                "valid": False,
+                "trustState": None,
+                "receipt": None,
+                "verdict": None,
+                "error": "Response contains an unsigned MPP Payment-Receipt without a Paxiom delivery proof (X-Paxiom-Receipt)",
+            }
+        raw_hdr = std_hdr
+    else:
+        raw_hdr = std_hdr or pax_hdr
+
     try:
         receipt = decode_receipt_header(raw_hdr)
     except Exception as err:
@@ -294,6 +331,30 @@ def verify_response_receipt(
             "error": str(err),
         }
 
+    if mpp_receipt is not None:
+        expected_mpp_hash = sha256_hex(std_hdr.encode("utf-8"))
+        ev_list = receipt.get("payload", {}).get("evidence") or []
+        settle_tx = receipt.get("payload", {}).get("payment", {}).get("settlement", {}).get("transactionHash")
+        ref_str = str(mpp_receipt["reference"]).strip() if isinstance(mpp_receipt.get("reference"), str) else ""
+        hash_matched = any(isinstance(e, dict) and e.get("hash") == expected_mpp_hash for e in ev_list)
+        ref_matched = bool(
+            ref_str
+            and (
+                any(isinstance(e, dict) and isinstance(e.get("uri"), str) and e["uri"].endswith(f":{ref_str}") for e in ev_list)
+                or (isinstance(settle_tx, str) and settle_tx.lower() == ref_str.lower())
+            )
+        )
+        if not hash_matched and not ref_matched:
+            return {
+                "present": True,
+                "valid": False,
+                "trustState": "settlement_failed",
+                "receipt": receipt,
+                "mppReceipt": mpp_receipt,
+                "verdict": None,
+                "error": "MPP Payment-Receipt header does not match signed X-Paxiom-Receipt evidence binding",
+            }
+
     raw_trusted = trusted_verifier_public_keys if trusted_verifier_public_keys is not None else trusted_paxiom_public_keys
     trusted = raw_trusted if raw_trusted is not None else PAXIOM_TRUSTED_VERIFIER_PUBLIC_KEYS
 
@@ -305,7 +366,7 @@ def verify_response_receipt(
     if output is not _SENTINEL:
         kwargs["output"] = output
     verdict = verify_receipt(receipt, **kwargs)
-    return {
+    res_out: dict[str, Any] = {
         "present": True,
         "valid": verdict["valid"],
         "trustState": verdict["trustState"],
@@ -313,6 +374,9 @@ def verify_response_receipt(
         "receipt": receipt,
         "verdict": verdict,
     }
+    if mpp_receipt is not None:
+        res_out["mppReceipt"] = mpp_receipt
+    return res_out
 
 
 def preflight_x402(

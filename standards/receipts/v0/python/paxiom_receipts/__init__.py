@@ -1,5 +1,5 @@
 """Zero-dependency Python Reference SDK for paxiom.receipt.v0."""
-from .asgi import PaxiomReceiptMiddleware, parse_x402_headers
+from .asgi import PaxiomReceiptMiddleware, decode_mpp_receipt_header, parse_mpp_headers, parse_x402_headers
 from .canonicalize import MAX_DEPTH, canonicalize, hash_canonical, sha256_hex, signing_input
 from .client import (
     DEFAULT_PAXIOM_API_URL,
@@ -73,8 +73,15 @@ from .proofs import (
     verify_usdc_settlement_proof,
 )
 from .verify import RECEIPT_VERSION, explain, verify_from_files, verify_receipt
+from .cloud import (
+    DEFAULT_PAXIOM_CLOUD_URL,
+    CloudVaultSink,
+    create_cloud_vault_sink,
+    paxiom_cloud,
+    resolve_cloud_vault_origin,
+)
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "__version__",
@@ -99,6 +106,8 @@ __all__ = [
     "issue_receipt",
     "decode_receipt_header",
     "parse_x402_headers",
+    "decode_mpp_receipt_header",
+    "parse_mpp_headers",
     "resolve_safe_api_origin",
     "discover_issuer_keys",
     "verify_response_receipt",
@@ -152,4 +161,9 @@ __all__ = [
     "encode_erc8021_suffix",
     "append_erc8021_suffix",
     "decode_erc8021_suffix",
+    "DEFAULT_PAXIOM_CLOUD_URL",
+    "CloudVaultSink",
+    "resolve_cloud_vault_origin",
+    "create_cloud_vault_sink",
+    "paxiom_cloud",
 ]

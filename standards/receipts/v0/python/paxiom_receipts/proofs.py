@@ -313,6 +313,10 @@ def normalize_evm_network_id(raw_net: Any) -> str | None:
         return "eip155:5042"
     if lower == "arc-testnet":
         return "eip155:5042002"
+    if lower in ("tempo", "tempo-mainnet"):
+        return "eip155:4217"
+    if lower in ("tempo-moderato", "moderato", "tempo-testnet"):
+        return "eip155:42431"
     return lower if lower.startswith("eip155:") else trimmed
 
 

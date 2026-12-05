@@ -1,0 +1,561 @@
+// Zero-dependency Paxiom Cloud Audit Vault (`$49/$199/mo` Stripe B2B SaaS):
+//   - Tenant-isolated, SHA-256 hash-chained receipt & buyer-firewall compliance log
+//   - Automatic Base/Base Sepolia USDC `verified_settled` RPC upgrade on `vault_pro`
+//   - SSRF-hardened tamper / mismatch / `VOID` webhook alerts
+//   - 1-click CSV (formula-injection safe) & Ed25519-signed JSON CFO/auditor export
+
+import crypto from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { verifyReceipt } from '../../standards/receipts/v0/src/verify.mjs';
+import { canonicalize } from '../../standards/receipts/v0/src/canonicalize.mjs';
+import { hashCanonical } from '../../standards/receipts/v0/src/hash.mjs';
+import { normalizeEd25519PrivateKey } from '../../standards/receipts/v0/src/issue.mjs';
+import {
+  verifyOnchainUsdcSettlement,
+  getSupportedNetworkConfig,
+  EVM_ADDRESS_RE
+} from './onchain-settlement.mjs';
+import {
+  validateTargetUrlLexical,
+  validatePublicHttpsTarget
+} from './x402-preflight.mjs';
+
+export const GENESIS_CHAIN_HASH = '0'.repeat(64);
+const DEFAULT_MAX_ENTRIES_PER_TENANT = 5000;
+const ALERT_WEBHOOK_TIMEOUT_MS = 5000;
+
+const ANOMALY_TRUST_STATES = new Set([
+  'invalid_json',
+  'invalid_schema',
+  'invalid_signature',
+  'unauthorized_issuer',
+  'expired',
+  'output_hash_mismatch',
+  'settlement_failed',
+  'error'
+]);
+
+const ANOMALY_GUARD_ACTIONS = new Set([
+  'deny',
+  'void',
+  'hold_for_dispute',
+  'block',
+  'circuit_breaker_open'
+]);
+
+function safeSlug(str, maxLen = 64) {
+  if (typeof str !== 'string') return '';
+  return str.trim().replace(/[\r\n\t]/g, ' ').slice(0, maxLen);
+}
+
+/**
+ * Neutralizes spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) and formats RFC 4180 CSV cell.
+ */
+export function formatSafeCsvCell(rawValue) {
+  if (rawValue === null || rawValue === undefined) return '';
+  let text = String(rawValue);
+  if (/^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function computeVaultEntryHash(entryCore) {
+  return hashCanonical({
+    seq: entryCore.seq,
+    prevChainHash: entryCore.prevChainHash,
+    recordedAt: entryCore.recordedAt,
+    tenantId: entryCore.tenantId,
+    kind: entryCore.kind,
+    trustState: entryCore.trustState,
+    subjectHash: entryCore.subjectHash,
+    project: entryCore.project,
+    environment: entryCore.environment
+  });
+}
+
+export function verifyVaultChainIntegrity(entries) {
+  if (!Array.isArray(entries)) return { valid: false, checked: 0, brokenAtSeq: 0 };
+  for (let i = 0; i < entries.length; i += 1) {
+    const e = entries[i];
+    if (!e || typeof e !== 'object') {
+      return { valid: false, checked: i, brokenAtSeq: i + 1 };
+    }
+    if (i > 0) {
+      const prev = entries[i - 1];
+      if (e.seq !== prev.seq + 1 || e.prevChainHash !== prev.entryHash) {
+        return { valid: false, checked: i, brokenAtSeq: e.seq };
+      }
+    }
+    const recomputed = computeVaultEntryHash(e);
+    if (recomputed !== e.entryHash) {
+      return { valid: false, checked: i, brokenAtSeq: e.seq };
+    }
+  }
+  return {
+    valid: true,
+    checked: entries.length,
+    chainHeadHash: entries.length > 0 ? entries[entries.length - 1].entryHash : GENESIS_CHAIN_HASH
+  };
+}
+
+function signDetachedBundle(payloadObj, paxiomKey) {
+  if (!paxiomKey || !paxiomKey.privateKeyPem) return null;
+  try {
+    const keyObj = normalizeEd25519PrivateKey(paxiomKey.privateKeyPem);
+    const bytes = Buffer.from(canonicalize(payloadObj), 'utf8');
+    const sigBase64 = crypto.sign(null, bytes, keyObj).toString('base64');
+    return {
+      algorithm: 'ed25519',
+      keyId: paxiomKey.keyId,
+      publicKey: paxiomKey.publicKey,
+      signedCanonicalSha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+      signature: sigBase64
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function dispatchSafeAlertWebhook(
+  webhookUrl,
+  alertPayload,
+  { fetchImpl = globalThis.fetch, lookupImpl } = {}
+) {
+  const lexical = validateTargetUrlLexical(webhookUrl);
+  if (!lexical.ok) {
+    return { delivered: false, reason: lexical.code };
+  }
+  const targetCheck = await validatePublicHttpsTarget(
+    webhookUrl,
+    lookupImpl ? { lookupImpl } : {}
+  );
+  if (!targetCheck.ok) {
+    return { delivered: false, reason: targetCheck.code };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ALERT_WEBHOOK_TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(webhookUrl, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'Paxiom-Cloud-Vault-Webhook/0.4.0'
+      },
+      body: JSON.stringify(alertPayload),
+      redirect: 'error',
+      signal: controller.signal
+    });
+    return { delivered: res.status >= 200 && res.status < 300, status: res.status };
+  } catch {
+    return { delivered: false, reason: 'webhook_network_error' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function createCloudAuditVault({
+  env = process.env,
+  maxEntriesPerTenant = DEFAULT_MAX_ENTRIES_PER_TENANT
+} = {}) {
+  const tenants = new Map();
+  const stateDir = typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim()
+    ? env.PAXIOM_STATE_DIR.trim()
+    : null;
+
+  function getOrLoadTenant(tenantId) {
+    if (tenants.has(tenantId)) return tenants.get(tenantId);
+    const safeTenantFile = tenantId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filePath = stateDir ? join(stateDir, `vault-${safeTenantFile}.jsonl`) : null;
+    const entries = [];
+    let lastSeq = 0;
+    let chainHeadHash = GENESIS_CHAIN_HASH;
+
+    if (filePath && existsSync(filePath)) {
+      try {
+        const lines = readFileSync(filePath, 'utf8').split('\n').filter(Boolean);
+        for (const line of lines) {
+          try {
+            const parsed = JSON.parse(line);
+            if (parsed && typeof parsed.seq === 'number' && typeof parsed.entryHash === 'string') {
+              entries.push(parsed);
+              lastSeq = parsed.seq;
+              chainHeadHash = parsed.entryHash;
+            }
+          } catch {
+            // ignore partial line
+          }
+        }
+        while (entries.length > maxEntriesPerTenant) {
+          entries.shift();
+        }
+      } catch {
+        // ignore read error
+      }
+    }
+
+    const state = { tenantId, entries, lastSeq, chainHeadHash, filePath };
+    tenants.set(tenantId, state);
+    return state;
+  }
+
+  function appendEntry(tenantState, entry) {
+    if (tenantState.entries.length >= maxEntriesPerTenant) {
+      tenantState.entries.shift();
+    }
+    tenantState.entries.push(entry);
+    tenantState.lastSeq = entry.seq;
+    tenantState.chainHeadHash = entry.entryHash;
+    if (tenantState.filePath && stateDir) {
+      try {
+        mkdirSync(stateDir, { recursive: true });
+        appendFileSync(tenantState.filePath, JSON.stringify(entry) + '\n', 'utf8');
+      } catch {
+        // in-memory state stays authoritative
+      }
+    }
+  }
+
+  async function ingest(
+    body,
+    {
+      tenantId,
+      planConfig,
+      fetchImpl = globalThis.fetch,
+      lookupImpl,
+      paxiomKey = null,
+      liveVerifyEnabled = false
+    }
+  ) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return {
+        ok: false,
+        status: 400,
+        body: { ok: false, error: { code: 'invalid_payload', message: 'Vault ingest body must be a JSON object.' } }
+      };
+    }
+
+    const kind = body.kind === 'guard_event' ? 'guard_event' : 'receipt';
+    const project = safeSlug(body.project || 'default', 64) || 'default';
+    const environment = safeSlug(body.environment || 'production', 32) || 'production';
+    const recordedAt = new Date().toISOString();
+    const tenantState = getOrLoadTenant(tenantId);
+
+    let trustState = 'unknown';
+    let valid = false;
+    let subjectHash = '';
+    let summary = {};
+    let isAnomaly = false;
+    let settlementUpgraded = false;
+
+    if (kind === 'receipt') {
+      if (!body.receipt || typeof body.receipt !== 'object' || Array.isArray(body.receipt)) {
+        return {
+          ok: false,
+          status: 400,
+          body: { ok: false, error: { code: 'missing_receipt', message: 'Field "receipt" must be a JSON object when kind="receipt".' } }
+        };
+      }
+      const hasOutput = Object.prototype.hasOwnProperty.call(body, 'output');
+      const verifyOpts = {
+        ...(hasOutput ? { output: body.output } : {}),
+        ...(Array.isArray(body.expectedIssuerPublicKeys)
+          ? { expectedIssuerPublicKeys: body.expectedIssuerPublicKeys }
+          : {}),
+        ...(typeof body.expectedPayTo === 'string' && body.expectedPayTo.trim()
+          ? { expectedPayTo: body.expectedPayTo.trim() }
+          : {})
+      };
+      const verified = verifyReceipt(body.receipt, verifyOpts);
+      trustState = verified.trustState;
+      valid = Boolean(verified.valid);
+      subjectHash = verified.receiptHash || hashCanonical(body.receipt);
+
+      const p = (body.receipt && body.receipt.payload) || {};
+      const pay = p.payment || {};
+      const settle = pay.settlement || {};
+      const service = p.service || {};
+      let settlementStatus = settle.status || 'unknown';
+      let onchainEvidence = null;
+
+      // Automatic Base / Base Sepolia USDC settlement upgrade on `vault_pro`
+      const shouldAutoSettle = Boolean(
+        planConfig &&
+        planConfig.autoSettleCheck &&
+        body.autoSettleCheck !== false &&
+        liveVerifyEnabled &&
+        (trustState === 'settlement_claimed_not_checked' ||
+          (trustState === 'valid_signature_only' && settlementStatus === 'claimed_not_checked'))
+      );
+
+      if (shouldAutoSettle) {
+        const netCfg = getSupportedNetworkConfig(pay.network);
+        const txHash = settle.transactionHash;
+        const payTo = typeof body.expectedPayTo === 'string' && EVM_ADDRESS_RE.test(body.expectedPayTo.trim())
+          ? body.expectedPayTo.trim()
+          : (typeof pay.payTo === 'string' && EVM_ADDRESS_RE.test(pay.payTo.trim()) ? pay.payTo.trim() : null);
+
+        if (netCfg && txHash && payTo && typeof pay.amountAtomic === 'string') {
+          try {
+            const onchain = await verifyOnchainUsdcSettlement(body.receipt, {
+              env,
+              fetchImpl,
+              expectedPayTo: payTo
+            });
+            if (onchain && onchain.settled) {
+              settlementStatus = 'verified_settled';
+              trustState = hasOutput ? 'verified' : 'valid_signature_only';
+              valid = trustState === 'verified';
+              settlementUpgraded = true;
+              onchainEvidence = {
+                blockNumber: onchain.blockNumber,
+                confirmations: onchain.confirmations,
+                matchedTransfer: onchain.matchedTransfer
+              };
+            } else if (onchain && onchain.checked && !onchain.settled && onchain.reason !== 'tx_pending') {
+              trustState = 'settlement_failed';
+              valid = false;
+            }
+          } catch {
+            // Leave settlement_claimed_not_checked intact on transient RPC error
+          }
+        }
+      }
+
+      isAnomaly = ANOMALY_TRUST_STATES.has(trustState);
+      summary = {
+        receiptId: safeSlug(p.receiptId || '', 96),
+        issuerName: safeSlug(p.issuer && p.issuer.name, 96),
+        issuerKeyId: safeSlug(p.issuer && p.issuer.keyId, 64),
+        serviceResource: safeSlug(service.resource || (p.request && p.request.resource) || '', 256),
+        method: safeSlug(service.method || (p.request && p.request.method) || '', 16),
+        network: safeSlug(pay.network || '', 48),
+        asset: safeSlug(pay.asset || '', 48),
+        amountAtomic: safeSlug(pay.amountAtomic || '', 64),
+        payer: safeSlug(pay.payer || '', 96),
+        payTo: safeSlug(pay.payTo || '', 96),
+        settlementStatus,
+        transactionHash: safeSlug(settle.transactionHash || '', 128),
+        outputHash: safeSlug(p.delivery && p.delivery.outputHash, 80),
+        ...(onchainEvidence ? { onchainEvidence } : {})
+      };
+    } else {
+      if (!body.event || typeof body.event !== 'object' || Array.isArray(body.event)) {
+        return {
+          ok: false,
+          status: 400,
+          body: { ok: false, error: { code: 'missing_guard_event', message: 'Field "event" must be a JSON object when kind="guard_event".' } }
+        };
+      }
+      const ev = body.event;
+      subjectHash = hashCanonical(ev);
+      const rawAction = String(
+        ev.action || (ev.allow === true ? 'allow' : ev.allow === false ? 'deny' : ev.verdict || 'unknown')
+      ).trim();
+      const actionLower = rawAction.toLowerCase();
+      const codeStr = safeSlug(ev.code || ev.reasonCode || '', 80);
+      trustState = codeStr ? `${actionLower}:${codeStr}` : actionLower;
+      valid = actionLower === 'allow' || actionLower === 'capture' || actionLower === 'proceed';
+      isAnomaly = !valid || ANOMALY_GUARD_ACTIONS.has(actionLower) || codeStr === 'circuit_breaker_open';
+      summary = {
+        action: rawAction,
+        code: codeStr,
+        serviceResource: safeSlug(ev.origin || ev.url || ev.resource || '', 256),
+        network: safeSlug(ev.network || (ev.challenge && ev.challenge.network) || '', 48),
+        asset: safeSlug(ev.asset || (ev.challenge && ev.challenge.asset) || '', 64),
+        amountAtomic: safeSlug(ev.amountAtomic || ev.amount || '', 64),
+        payer: safeSlug(ev.payer || '', 96),
+        payTo: safeSlug(ev.payTo || (ev.challenge && ev.challenge.payTo) || '', 96),
+        settlementStatus: safeSlug(ev.reservationId || '', 80),
+        transactionHash: safeSlug(ev.transactionHash || '', 128)
+      };
+    }
+
+    const seq = tenantState.lastSeq + 1;
+    const prevChainHash = tenantState.chainHeadHash;
+    const entryCore = {
+      seq,
+      prevChainHash,
+      recordedAt,
+      tenantId,
+      kind,
+      project,
+      environment,
+      trustState,
+      valid,
+      settlementUpgraded,
+      subjectHash,
+      summary
+    };
+    const entryHash = computeVaultEntryHash(entryCore);
+    const attestation = signDetachedBundle(
+      { vaultVersion: 'paxiom.vault.entry.v0', entryHash, seq, prevChainHash, tenantId, recordedAt },
+      paxiomKey
+    );
+    const fullEntry = {
+      ...entryCore,
+      entryHash,
+      ...(attestation ? { vaultAttestation: attestation } : {})
+    };
+
+    appendEntry(tenantState, fullEntry);
+
+    let webhookAlert = null;
+    if (isAnomaly && typeof body.alertWebhookUrl === 'string' && body.alertWebhookUrl.trim()) {
+      webhookAlert = await dispatchSafeAlertWebhook(
+        body.alertWebhookUrl.trim(),
+        {
+          alertVersion: 'paxiom.vault.alert.v0',
+          recordedAt,
+          tenantId,
+          project,
+          environment,
+          kind,
+          trustState,
+          entryHash,
+          seq,
+          summary
+        },
+        { fetchImpl, lookupImpl }
+      );
+    }
+
+    return {
+      ok: true,
+      status: 201,
+      body: {
+        ok: true,
+        entry: fullEntry,
+        chainHeadHash: tenantState.chainHeadHash,
+        ...(webhookAlert ? { webhookAlert } : {})
+      }
+    };
+  }
+
+  function queryEntries(tenantId, filters = {}) {
+    const tenantState = getOrLoadTenant(tenantId);
+    let list = tenantState.entries;
+
+    if (filters.kind === 'receipt' || filters.kind === 'guard_event') {
+      list = list.filter((e) => e.kind === filters.kind);
+    }
+    if (typeof filters.trustState === 'string' && filters.trustState.trim()) {
+      const target = filters.trustState.trim();
+      list = list.filter((e) => e.trustState === target);
+    }
+    if (typeof filters.project === 'string' && filters.project.trim()) {
+      const proj = filters.project.trim();
+      list = list.filter((e) => e.project === proj);
+    }
+    if (typeof filters.environment === 'string' && filters.environment.trim()) {
+      const envName = filters.environment.trim();
+      list = list.filter((e) => e.environment === envName);
+    }
+
+    const rawLimit = Number(filters.limit);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(1000, Math.floor(rawLimit)) : 100;
+    const sliced = list.slice(-limit);
+    const integrity = verifyVaultChainIntegrity(tenantState.entries);
+
+    return {
+      ok: true,
+      tenantId,
+      totalStored: tenantState.entries.length,
+      returned: sliced.length,
+      chainHeadHash: tenantState.chainHeadHash,
+      integrityValid: integrity.valid,
+      entries: sliced
+    };
+  }
+
+  function exportAudit(tenantId, { format = 'json', kind, project, environment, paxiomKey = null } = {}) {
+    const queried = queryEntries(tenantId, { kind, project, environment, limit: maxEntriesPerTenant });
+    const exportedAt = new Date().toISOString();
+
+    if (format === 'csv') {
+      const headerCols = [
+        'seq',
+        'recordedAt',
+        'kind',
+        'project',
+        'environment',
+        'trustState',
+        'valid',
+        'network',
+        'asset',
+        'amountAtomic',
+        'payer',
+        'payTo',
+        'transactionHash',
+        'serviceResource',
+        'subjectHash',
+        'prevChainHash',
+        'entryHash'
+      ];
+      const rows = [headerCols.join(',')];
+      for (const e of queried.entries) {
+        const s = e.summary || {};
+        rows.push(
+          [
+            e.seq,
+            e.recordedAt,
+            e.kind,
+            e.project,
+            e.environment,
+            e.trustState,
+            e.valid,
+            s.network || '',
+            s.asset || '',
+            s.amountAtomic || '',
+            s.payer || '',
+            s.payTo || '',
+            s.transactionHash || '',
+            s.serviceResource || '',
+            e.subjectHash,
+            e.prevChainHash,
+            e.entryHash
+          ]
+            .map(formatSafeCsvCell)
+            .join(',')
+        );
+      }
+      return {
+        format: 'csv',
+        contentType: 'text/csv; charset=utf-8',
+        filename: `paxiom-audit-vault-${tenantId}-${exportedAt.slice(0, 10)}.csv`,
+        body: rows.join('\r\n') + '\r\n'
+      };
+    }
+
+    const bundleCore = {
+      exportVersion: 'paxiom.vault.export.v0',
+      exportedAt,
+      tenantId,
+      totalStored: queried.totalStored,
+      exportedCount: queried.entries.length,
+      chainHeadHash: queried.chainHeadHash,
+      integrityValid: queried.integrityValid,
+      entries: queried.entries
+    };
+    const signature = signDetachedBundle(bundleCore, paxiomKey);
+    return {
+      format: 'json',
+      contentType: 'application/json; charset=utf-8',
+      body: {
+        ok: true,
+        ...bundleCore,
+        ...(signature ? { vaultBundleAttestation: signature } : {})
+      }
+    };
+  }
+
+  return {
+    ingest,
+    queryEntries,
+    exportAudit
+  };
+}

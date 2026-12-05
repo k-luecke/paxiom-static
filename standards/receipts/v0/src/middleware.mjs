@@ -1,4 +1,5 @@
 import { issueReceipt, normalizeTransactionId } from './issue.mjs';
+import { sha256Hex } from './hash.mjs';
 
 export const STANDARD_RECEIPT_HEADER_NAME = 'payment-receipt';
 export const RECEIPT_HEADER_NAME = 'x-paxiom-receipt';
@@ -37,6 +38,10 @@ function normalizeCaip2Network(rawNet) {
   const lower = trimmed.toLowerCase();
   if (lower === 'base') return 'eip155:8453';
   if (lower === 'base-sepolia') return 'eip155:84532';
+  if (lower === 'arc' || lower === 'arc-mainnet') return 'eip155:5042';
+  if (lower === 'arc-testnet') return 'eip155:5042002';
+  if (lower === 'tempo' || lower === 'tempo-mainnet') return 'eip155:4217';
+  if (lower === 'tempo-moderato' || lower === 'moderato' || lower === 'tempo-testnet') return 'eip155:42431';
   if (lower === 'solana' || lower === 'solana-mainnet') return 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
   if (lower === 'solana-devnet') return 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
   return trimmed;
@@ -123,6 +128,87 @@ export function parseX402Headers(arg1 = {}, responseHeaders = null) {
     amountDisplay: amountAtomic ? formatUsdcDisplay(amountAtomic) : null,
     payer: typeof payer === 'string' && payer ? payer : null,
     payTo: typeof payTo === 'string' && payTo ? payTo : null
+  };
+}
+
+/**
+ * Decode an upstream Machine Payments Protocol (`mpp.dev` / `draft-httpauth-payment`)
+ * `Payment-Receipt` header (`{ method, reference, status, timestamp }`) without confusing
+ * it with a Paxiom `paxiom.receipt.v0` receipt.
+ */
+export function decodeMppReceiptHeader(rawHeader) {
+  const parsed = decodeBase64Json(rawHeader);
+  if (!parsed || parsed.receiptVersion) return null;
+  if (
+    typeof parsed.status === 'string' &&
+    (typeof parsed.method === 'string' || typeof parsed.reference === 'string')
+  ) {
+    return parsed;
+  }
+  return null;
+}
+
+/**
+ * Parse Machine Payments Protocol (`MPP`) request (`Authorization: Payment ...`) and
+ * response (`Payment-Receipt` from `mppx`) headers for collision-free Paxiom receipt binding.
+ */
+export function parseMppHeaders(requestHeaders = null, responseHeaders = null) {
+  const authHeader = extractHeader(requestHeaders, 'authorization')
+    || extractHeader(requestHeaders, 'payment-authorization')
+    || '';
+  let mppCredentialRaw = '';
+  if (typeof authHeader === 'string' && /^payment\s+/i.test(authHeader.trim())) {
+    mppCredentialRaw = authHeader.trim().replace(/^payment\s+/i, '').trim();
+  } else if (extractHeader(requestHeaders, 'payment-authorization')) {
+    mppCredentialRaw = String(extractHeader(requestHeaders, 'payment-authorization')).trim();
+  }
+  const upstreamReceiptRaw = String(extractHeader(responseHeaders, STANDARD_RECEIPT_HEADER_NAME) || '').trim();
+  const mppReceipt = upstreamReceiptRaw ? decodeMppReceiptHeader(upstreamReceiptRaw) : null;
+  if (!mppReceipt && !mppCredentialRaw) {
+    return { isMpp: false, hasUpstreamMppReceipt: false };
+  }
+  const method = String((mppReceipt && mppReceipt.method) || 'mpp').trim().toLowerCase();
+  const reference = mppReceipt && typeof mppReceipt.reference === 'string' ? mppReceipt.reference.trim() : '';
+  let txHash = null;
+  if (reference) {
+    try {
+      txHash = normalizeTransactionId(reference);
+    } catch {
+      txHash = null;
+    }
+  }
+  const network = method === 'tempo'
+    ? 'eip155:4217'
+    : (method === 'stripe' ? 'stripe' : (normalizeCaip2Network(method) || 'eip155:4217'));
+  const asset = (mppReceipt && typeof mppReceipt.fundingCurrency === 'string' && mppReceipt.fundingCurrency.trim())
+    ? mppReceipt.fundingCurrency.trim()
+    : (method === 'stripe' ? 'USD' : 'USDC');
+  const settlementFailed = Boolean(mppReceipt && String(mppReceipt.status).toLowerCase() === 'failed');
+  const evidence = mppReceipt
+    ? [
+        {
+          type: 'attestation',
+          status: 'provided',
+          hash: sha256Hex(Buffer.from(upstreamReceiptRaw, 'utf8')),
+          uri: reference ? `urn:mpp:${method}:${reference}` : `urn:mpp:${method}`
+        }
+      ]
+    : null;
+
+  return {
+    isMpp: true,
+    hasUpstreamMppReceipt: Boolean(mppReceipt),
+    mppReceipt,
+    upstreamReceiptRaw,
+    mppCredentialRaw,
+    method,
+    reference: reference || null,
+    txHash,
+    network,
+    scheme: 'mpp',
+    asset,
+    settlementFailed,
+    evidence
   };
 }
 
@@ -215,26 +301,35 @@ export function withPaxiomReceipt(handler, options = {}) {
       paymentResponse: paymentResHeader,
       paymentRequired: paymentReqHeader
     });
-    const txHash = parsedX402.txHash;
+    const parsedMpp = parseMppHeaders(request.headers, response.headers);
+    const useMpp = Boolean(parsedMpp.isMpp && !paymentSigHeader && !paymentResHeader);
+    const txHash = useMpp ? parsedMpp.txHash : parsedX402.txHash;
 
     const dynamicPayment = typeof resolvePayment === 'function'
-      ? await resolvePayment({ request, response, txHash, parsedX402 })
+      ? await resolvePayment({ request, response, txHash, parsedX402, parsedMpp })
       : {};
 
+    const effectivePayloadToken = paymentSigHeader || (useMpp && parsedMpp.mppCredentialRaw ? parsedMpp.mppCredentialRaw : 'none');
     const payment = {
-      scheme: parsedX402.scheme || 'x402',
-      network: parsedX402.network || 'eip155:8453',
-      asset: parsedX402.asset || 'USDC',
+      scheme: (useMpp ? parsedMpp.scheme : parsedX402.scheme) || 'x402',
+      network: (useMpp ? parsedMpp.network : parsedX402.network) || 'eip155:8453',
+      asset: (useMpp ? parsedMpp.asset : parsedX402.asset) || 'USDC',
       amountAtomic: parsedX402.amountAtomic || '0',
       amountDisplay: parsedX402.amountDisplay || '0',
       ...(parsedX402.payer ? { payer: parsedX402.payer } : {}),
       ...(parsedX402.payTo ? { payTo: parsedX402.payTo } : {}),
       ...(paymentReqHeader ? { paymentRequirements: paymentReqHeader } : {}),
-      paymentPayload: paymentSigHeader || 'none',
+      paymentPayload: effectivePayloadToken,
       ...paymentDefaults,
       ...dynamicPayment,
       settlement: {
-        status: parsedX402.settlementFailed ? 'failed' : (txHash ? 'claimed_not_checked' : (paymentSigHeader ? 'verify_only' : 'not_required')),
+        status: (useMpp ? parsedMpp.settlementFailed : parsedX402.settlementFailed)
+          ? 'failed'
+          : (txHash
+            ? 'claimed_not_checked'
+            : ((paymentSigHeader || (useMpp && (parsedMpp.hasUpstreamMppReceipt || parsedMpp.mppCredentialRaw)))
+              ? 'verify_only'
+              : 'not_required')),
         transactionHash: txHash,
         checkedByVerifier: false,
         ...(paymentDefaults.settlement || {}),
@@ -259,7 +354,8 @@ export function withPaxiomReceipt(handler, options = {}) {
       output: outputForIssue,
       mimeType: contentType || (canonicalization === 'jcs-sha256' ? 'application/json' : 'application/octet-stream'),
       canonicalization,
-      statusCode: response.status
+      statusCode: response.status,
+      ...(parsedMpp.evidence ? { evidence: parsedMpp.evidence } : {})
     });
 
     if (typeof onReceipt === 'function') {
@@ -267,7 +363,9 @@ export function withPaxiomReceipt(handler, options = {}) {
     }
 
     const headers = new Headers(response.headers);
-    headers.set(STANDARD_RECEIPT_HEADER_NAME, receiptHeader);
+    if (!parsedMpp.hasUpstreamMppReceipt) {
+      headers.set(STANDARD_RECEIPT_HEADER_NAME, receiptHeader);
+    }
     headers.set(RECEIPT_HEADER_NAME, receiptHeader);
     headers.set(
       'access-control-expose-headers',
@@ -424,16 +522,20 @@ export function createReceiptMiddleware(options = {}) {
                 paymentResponse: paymentResHeader,
                 paymentRequired: paymentReqHeader
               });
-              const txHash = parsedX402.txHash;
+              const existingPayReceiptHdr = String(res.getHeader('payment-receipt') || '');
+              const parsedMpp = parseMppHeaders(req.headers, { 'payment-receipt': existingPayReceiptHdr });
+              const useMpp = Boolean(parsedMpp.isMpp && !paymentSigHeader && !paymentResHeader);
+              const txHash = useMpp ? parsedMpp.txHash : parsedX402.txHash;
               const preResolved = (req && req.paxiomPayment) || (res && res.locals && res.locals.paxiomPayment) || null;
               const dynamicPayment = typeof resolvePayment === 'function'
-                ? resolvePayment({ req, res, txHash, parsedX402 })
+                ? resolvePayment({ req, res, txHash, parsedX402, parsedMpp })
                 : (preResolved || {});
 
               if (dynamicPayment && typeof dynamicPayment.then === 'function') {
                 return origEnd(chunk, encoding, cb);
               }
 
+              const effectivePayloadToken = paymentSigHeader || (useMpp && parsedMpp.mppCredentialRaw ? parsedMpp.mppCredentialRaw : 'none');
               const { receipt, receiptHeader } = issueReceipt({
                 privateKey,
                 issuer,
@@ -448,19 +550,25 @@ export function createReceiptMiddleware(options = {}) {
                   body: reqChunks.length > 0 ? Buffer.concat(reqChunks) : ''
                 },
                 payment: {
-                  scheme: parsedX402.scheme || 'x402',
-                  network: parsedX402.network || 'eip155:8453',
-                  asset: parsedX402.asset || 'USDC',
+                  scheme: (useMpp ? parsedMpp.scheme : parsedX402.scheme) || 'x402',
+                  network: (useMpp ? parsedMpp.network : parsedX402.network) || 'eip155:8453',
+                  asset: (useMpp ? parsedMpp.asset : parsedX402.asset) || 'USDC',
                   amountAtomic: parsedX402.amountAtomic || '0',
                   amountDisplay: parsedX402.amountDisplay || '0',
                   ...(parsedX402.payer ? { payer: parsedX402.payer } : {}),
                   ...(parsedX402.payTo ? { payTo: parsedX402.payTo } : {}),
                   ...(paymentReqHeader ? { paymentRequirements: paymentReqHeader } : {}),
-                  paymentPayload: paymentSigHeader || 'none',
+                  paymentPayload: effectivePayloadToken,
                   ...paymentDefaults,
                   ...(dynamicPayment || {}),
                   settlement: {
-                    status: txHash ? 'claimed_not_checked' : (paymentSigHeader ? 'verify_only' : 'not_required'),
+                    status: (useMpp && parsedMpp.settlementFailed)
+                      ? 'failed'
+                      : (txHash
+                        ? 'claimed_not_checked'
+                        : ((paymentSigHeader || (useMpp && (parsedMpp.hasUpstreamMppReceipt || parsedMpp.mppCredentialRaw)))
+                          ? 'verify_only'
+                          : 'not_required')),
                     transactionHash: txHash,
                     checkedByVerifier: false,
                     ...(paymentDefaults.settlement || {}),
@@ -470,9 +578,12 @@ export function createReceiptMiddleware(options = {}) {
                 output: outputForIssue,
                 mimeType: ctHeader || (canonicalization === 'jcs-sha256' ? 'application/json' : 'application/octet-stream'),
                 canonicalization,
-                statusCode: status
+                statusCode: status,
+                ...(parsedMpp.evidence ? { evidence: parsedMpp.evidence } : {})
               });
-              res.setHeader('Payment-Receipt', receiptHeader);
+              if (!parsedMpp.hasUpstreamMppReceipt) {
+                res.setHeader('Payment-Receipt', receiptHeader);
+              }
               res.setHeader('X-Paxiom-Receipt', receiptHeader);
               res.setHeader(
                 'Access-Control-Expose-Headers',

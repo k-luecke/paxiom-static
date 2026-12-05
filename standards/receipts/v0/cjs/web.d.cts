@@ -351,6 +351,12 @@ export function parseX402Headers(
   headers?: unknown,
   responseHeaders?: unknown
 ): ParsedX402Headers;
+export function decodeMppReceiptHeader(rawHeader: string | null | undefined): Record<string, unknown> | null;
+export function parseMppHeaders(
+  requestHeaders?: unknown,
+  responseHeaders?: unknown,
+  options?: { crypto?: unknown }
+): Promise<Record<string, unknown>>;
 
 export function sha256Hex(bytes: ArrayBufferView | ArrayBuffer | string): Promise<string>;
 export function hashCanonical(value: unknown): Promise<string>;
@@ -383,3 +389,4 @@ export function verifyReceiptLive(
 ): Promise<VerifyReceiptLiveResult>;
 export * from './guard.cjs';
 export * from './proofs.cjs';
+export * from './cloud.cjs';

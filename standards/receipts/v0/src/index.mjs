@@ -11,6 +11,8 @@ export {
   STANDARD_RECEIPT_HEADER_NAME,
   RECEIPT_HEADER_NAME,
   parseX402Headers,
+  decodeMppReceiptHeader,
+  parseMppHeaders,
   withPaxiomReceipt,
   createReceiptMiddleware
 } from './middleware.mjs';
@@ -81,3 +83,9 @@ export {
   appendErc8021Suffix,
   decodeErc8021Suffix
 } from './proofs.mjs';
+export {
+  DEFAULT_PAXIOM_CLOUD_URL,
+  resolveCloudVaultOrigin,
+  createCloudVaultSink,
+  paxiomCloud
+} from './cloud.mjs';

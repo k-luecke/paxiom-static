@@ -22,7 +22,7 @@ STANDARD_RECEIPT_HEADER_NAME = "payment-receipt"
 RECEIPT_HEADER_NAME = "x-paxiom-receipt"
 
 ESCROW_SCHEMES = ("auth-capture", "auth_capture", "commerce-escrow", "escrow")
-DEFAULT_ALLOWED_SCHEMES = ("exact", "auth-capture", "upto", "batch-settlement")
+DEFAULT_ALLOWED_SCHEMES = ("exact", "auth-capture", "upto", "batch-settlement", "mpp", "mpp-charge", "mpp-session")
 
 DEFAULT_WINDOW_MS = 60 * 60 * 1000
 DEFAULT_COOLDOWN_MS = 5 * 60 * 1000
@@ -70,6 +70,12 @@ def normalize_caip2_network_id(raw_net: Any) -> str | None:
         return "eip155:5042"
     if low == "arc-testnet":
         return "eip155:5042002"
+    if low in ("tempo", "tempo-mainnet"):
+        return "eip155:4217"
+    if low in ("tempo-moderato", "moderato", "tempo-testnet"):
+        return "eip155:42431"
+    if low in ("stripe", "stripe-spt"):
+        return "stripe"
     if low in ("solana", "solana-mainnet"):
         return "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
     if low == "solana-devnet":
@@ -212,11 +218,90 @@ def _normalize_single_requirement(req_obj: Any, envelope: dict[str, Any] | None 
     }
 
 
+_WWW_AUTH_PARAM_RE = re.compile(r'([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|([^\s,]+))')
+
+
+def _parse_mpp_www_authenticate_challenges(raw_www_auth: str) -> list[dict[str, Any]]:
+    if not isinstance(raw_www_auth, str) or not raw_www_auth.strip():
+        return []
+    trimmed = raw_www_auth.strip()
+    if not trimmed.lower().startswith("payment "):
+        return []
+    params_part = trimmed[8:].strip()
+    params: dict[str, str] = {}
+    for m in _WWW_AUTH_PARAM_RE.finditer(params_part):
+        params[m.group(1).lower()] = m.group(2) if m.group(2) is not None else (m.group(3) or "")
+    req_decoded = _decode_flexible_b64_json(params["request"]) if "request" in params else None
+    method_low = str(
+        params.get("method") or (req_decoded.get("method") if isinstance(req_decoded, dict) else "") or ""
+    ).strip().lower()
+    intent_low = str(
+        params.get("intent") or (req_decoded.get("intent") if isinstance(req_decoded, dict) else "charge") or "charge"
+    ).strip().lower()
+    scheme = "mpp-session" if intent_low == "session" else "mpp"
+
+    raw_net = None
+    if isinstance(req_decoded, dict):
+        raw_net = req_decoded.get("network") or req_decoded.get("networkId") or req_decoded.get("chainId")
+    if raw_net is None:
+        raw_net = "eip155:4217" if method_low == "tempo" else (method_low or None)
+    net_norm = (
+        normalize_caip2_network_id(f"eip155:{raw_net}" if isinstance(raw_net, int) else str(raw_net))
+        if raw_net is not None
+        else None
+    )
+
+    raw_asset = None
+    if isinstance(req_decoded, dict):
+        raw_asset = req_decoded.get("asset") or req_decoded.get("token") or req_decoded.get("currency")
+    if raw_asset is None:
+        raw_asset = params.get("currency") or ("USD" if method_low == "stripe" else None)
+
+    raw_pay_to = None
+    if isinstance(req_decoded, dict):
+        raw_pay_to = req_decoded.get("payTo") or req_decoded.get("recipient") or req_decoded.get("receiver")
+    if raw_pay_to is None:
+        raw_pay_to = params.get("realm")
+
+    atomic_val: Any = None
+    if isinstance(req_decoded, dict):
+        for k in ("amountAtomic", "maxAmountRequired", "unitAmount"):
+            if req_decoded.get(k) is not None:
+                atomic_val = req_decoded.get(k)
+                break
+    if atomic_val is None:
+        raw_price = (req_decoded.get("amount") if isinstance(req_decoded, dict) else None)
+        if raw_price is None:
+            raw_price = params.get("price") or params.get("amount")
+        if raw_price is not None:
+            s = str(raw_price).strip()
+            if DEC_UINT_RE.match(s):
+                atomic_val = s
+            elif re.match(r"^[0-9]+\.[0-9]+$", s):
+                whole, frac = s.split(".", 1)
+                decimals = 2 if str(raw_asset or "").upper() == "USD" else 6
+                padded_frac = frac[:decimals].ljust(decimals, "0")
+                atomic_val = str(int(whole) * (10 ** decimals) + int(padded_frac))
+
+    norm = _normalize_single_requirement(
+        {
+            "scheme": scheme,
+            "network": net_norm,
+            "asset": str(raw_asset) if raw_asset else None,
+            "payTo": str(raw_pay_to) if raw_pay_to else None,
+            "amount": str(atomic_val) if atomic_val is not None else None,
+        }
+    )
+    return [norm] if norm is not None else []
+
+
 def extract_payment_challenges(source: Any) -> list[dict[str, Any]]:
     if not source:
         return []
     obj: dict[str, Any] | None = None
     if isinstance(source, str):
+        if source.strip().lower().startswith("payment "):
+            return _parse_mpp_www_authenticate_challenges(source)
         obj = _decode_flexible_b64_json(source)
         if obj is None:
             try:
@@ -229,6 +314,12 @@ def extract_payment_challenges(source: Any) -> list[dict[str, Any]]:
         hdr = _extract_header(source, "payment-required") or _extract_header(source, "x-payment-required")
         if hdr:
             obj = _decode_flexible_b64_json(hdr)
+        if obj is None:
+            www_auth = _extract_header(source, "www-authenticate")
+            if www_auth and www_auth.strip().lower().startswith("payment "):
+                mpp_ch = _parse_mpp_www_authenticate_challenges(www_auth)
+                if mpp_ch:
+                    return mpp_ch
         if obj is None and isinstance(source.get("body"), dict):
             obj = source["body"]
         if obj is None and "headers" not in source:
@@ -237,6 +328,12 @@ def extract_payment_challenges(source: Any) -> list[dict[str, Any]]:
         hdr = _extract_header(source, "payment-required") or _extract_header(source, "x-payment-required")
         if hdr:
             obj = _decode_flexible_b64_json(hdr)
+        if obj is None:
+            www_auth = _extract_header(source, "www-authenticate")
+            if www_auth and www_auth.strip().lower().startswith("payment "):
+                mpp_ch = _parse_mpp_www_authenticate_challenges(www_auth)
+                if mpp_ch:
+                    return mpp_ch
 
     if not isinstance(obj, dict):
         return []

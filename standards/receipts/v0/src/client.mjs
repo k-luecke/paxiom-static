@@ -1,6 +1,11 @@
 import { verifyReceipt } from './verify.mjs';
 import { decodeReceiptHeader } from './issue.mjs';
-import { RECEIPT_HEADER_NAME, STANDARD_RECEIPT_HEADER_NAME } from './middleware.mjs';
+import { sha256Hex } from './hash.mjs';
+import {
+  RECEIPT_HEADER_NAME,
+  STANDARD_RECEIPT_HEADER_NAME,
+  decodeMppReceiptHeader
+} from './middleware.mjs';
 
 export const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 export const PAXIOM_LIVE_VERIFIER_PUBLIC_KEY = 'hsRfDKd2AWxv0KwTs3gsDLMY7nPtVGky1Tc6NWgSxIY=';
@@ -260,18 +265,41 @@ export function verifyResponseReceipt(responseOrHeaders, options = {}) {
     };
   }
 
+  let mppReceipt = null;
+  let rawHeader = '';
+
   if (cleanStd && cleanPax && cleanStd !== cleanPax) {
-    return {
-      present: true,
-      valid: false,
-      trustState: 'malformed_header',
-      receipt: null,
-      verdict: null,
-      error: 'Conflicting Payment-Receipt and X-Paxiom-Receipt headers on response'
-    };
+    mppReceipt = decodeMppReceiptHeader(cleanStd);
+    if (!mppReceipt) {
+      return {
+        present: true,
+        valid: false,
+        trustState: 'malformed_header',
+        receipt: null,
+        verdict: null,
+        error: 'Conflicting Payment-Receipt and X-Paxiom-Receipt headers on response'
+      };
+    }
+    rawHeader = cleanPax;
+  } else if (cleanStd && !cleanPax) {
+    const maybeMppOnly = decodeMppReceiptHeader(cleanStd);
+    if (maybeMppOnly) {
+      return {
+        present: false,
+        mppReceiptPresent: true,
+        mppReceipt: maybeMppOnly,
+        valid: false,
+        trustState: null,
+        receipt: null,
+        verdict: null,
+        error: 'Response contains an unsigned MPP Payment-Receipt without a Paxiom delivery proof (X-Paxiom-Receipt)'
+      };
+    }
+    rawHeader = cleanStd;
+  } else {
+    rawHeader = cleanStd || cleanPax;
   }
 
-  const rawHeader = cleanStd || cleanPax;
   let receipt;
   try {
     receipt = decodeReceiptHeader(rawHeader);
@@ -284,6 +312,34 @@ export function verifyResponseReceipt(responseOrHeaders, options = {}) {
       verdict: null,
       error: String((err && err.message) || err)
     };
+  }
+
+  if (mppReceipt) {
+    const expectedMppHash = sha256Hex(Buffer.from(cleanStd, 'utf8'));
+    const evList = (receipt && receipt.payload && Array.isArray(receipt.payload.evidence))
+      ? receipt.payload.evidence
+      : [];
+    const settleTx = receipt && receipt.payload && receipt.payload.payment && receipt.payload.payment.settlement
+      ? receipt.payload.payment.settlement.transactionHash
+      : null;
+    const refStr = typeof mppReceipt.reference === 'string' ? mppReceipt.reference.trim() : '';
+    const hashMatched = evList.some((e) => e && e.hash === expectedMppHash);
+    const refMatched = Boolean(
+      refStr &&
+      (evList.some((e) => e && typeof e.uri === 'string' && e.uri.endsWith(`:${refStr}`)) ||
+        (typeof settleTx === 'string' && settleTx.toLowerCase() === refStr.toLowerCase()))
+    );
+    if (!hashMatched && !refMatched) {
+      return {
+        present: true,
+        valid: false,
+        trustState: 'settlement_failed',
+        receipt,
+        mppReceipt,
+        verdict: null,
+        error: 'MPP Payment-Receipt header does not match signed X-Paxiom-Receipt evidence binding'
+      };
+    }
   }
 
   const verifyOpts = {};
@@ -312,7 +368,8 @@ export function verifyResponseReceipt(responseOrHeaders, options = {}) {
     trustState: verdict.trustState,
     checks: verdict.checks,
     receipt,
-    verdict
+    verdict,
+    ...(mppReceipt ? { mppReceipt } : {})
   };
 }
 

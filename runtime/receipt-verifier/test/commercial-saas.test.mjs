@@ -1,0 +1,431 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createServer } from '../server.mjs';
+import {
+  encodeMulticall3Aggregate3,
+  decodeMulticall3Aggregate3,
+  padUintWord
+} from '../quant-api.mjs';
+import {
+  generateReceiptKeyPair,
+  issueReceipt,
+  verifyResponseReceipt,
+  extractPaymentChallenges,
+  paxiomCloud
+} from '../../../standards/receipts/v0/src/index.mjs';
+
+function signStripeWebhook(rawBody, secret, timestampSec = Math.floor(Date.now() / 1000)) {
+  const sig = crypto
+    .createHmac('sha256', secret)
+    .update(`${timestampSec}.${rawBody}`, 'utf8')
+    .digest('hex');
+  return `t=${timestampSec},v1=${sig}`;
+}
+
+function buildMockMulticall3Response(results) {
+  const n = results.length;
+  const elems = results.map(({ success, returnDataHex }) => {
+    const clean = String(returnDataHex || '').replace(/^0x/i, '').toLowerCase();
+    const byteLen = clean.length / 2;
+    const paddedBytes = Math.ceil(byteLen / 32) * 32;
+    return (
+      padUintWord(success ? 1n : 0n) +
+      padUintWord(64n) +
+      padUintWord(BigInt(byteLen)) +
+      clean.padEnd(paddedBytes * 2, '0')
+    );
+  });
+  let out = '0x' + padUintWord(32n) + padUintWord(BigInt(n));
+  let relBytes = n * 32;
+  for (const e of elems) {
+    out += padUintWord(BigInt(relBytes));
+    relBytes += e.length / 2;
+  }
+  for (const e of elems) {
+    out += e;
+  }
+  return out;
+}
+
+async function startTestServer(options) {
+  const srv = createServer(options);
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const addr = srv.address();
+  return {
+    baseUrl: `http://127.0.0.1:${addr.port}`,
+    close: () => new Promise((resolve) => srv.close(resolve))
+  };
+}
+
+test('Multicall3 aggregate3 encoder & decoder round-trips cleanly', () => {
+  const calls = [
+    ['0x3d4e44eb1374240ce5f1b871ab261cd16335b76a', '0xc6a5026a00112233'],
+    ['0xb048bbc1ee6b733fffcfb9e9cef7375518e25997', '0xdeadbeef']
+  ];
+  const encoded = encodeMulticall3Aggregate3(calls);
+  assert.ok(encoded.startsWith('0x82ad56cb'));
+
+  const mockRet = buildMockMulticall3Response([
+    { success: true, returnDataHex: padUintWord(2814500000n) },
+    { success: false, returnDataHex: '' }
+  ]);
+  const decoded = decodeMulticall3Aggregate3(mockRet, 2);
+  assert.equal(decoded.length, 2);
+  assert.equal(decoded[0].success, true);
+  assert.equal(BigInt(`0x${decoded[0].returnDataHex}`), 2814500000n);
+  assert.equal(decoded[1].success, false);
+});
+
+test('1-Click checkout redirect, race-proof /v1/billing/welcome (browser beats webhook!), Cloud Audit Vault, CSV safety, and JSONL durability', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'paxiom-saas-state-'));
+  const verifierKp = generateReceiptKeyPair({ keyId: 'paxiom-test-verifier-k1' });
+  const sellerKp = generateReceiptKeyPair({ keyId: 'seller-k1' });
+  const webhookSecret = 'whsec_test_paxiom_secret_12345';
+  const stripeSecret = 'sk_test_paxiom_stripe_secret';
+  const payTo = '0x9786f5532ab7d7556cda53e3f6c2d937c9b87bc4';
+  const payer = '0x1111111111111111111111111111111111111111';
+  const txHash = '0x' + 'ab'.repeat(32);
+
+  const stripeCalls = [];
+  const webhookDelivered = [];
+
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u === 'https://api.stripe.com/v1/checkout/sessions' && init.method === 'POST') {
+      stripeCalls.push({ url: u, body: init.body, headers: init.headers });
+      return new Response(
+        JSON.stringify({
+          id: 'cs_test_session_vault_pro_001',
+          url: 'https://checkout.stripe.com/c/pay/cs_test_session_vault_pro_001'
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    // Race-proof fallback: browser arrives at /v1/billing/welcome BEFORE Stripe's async webhook!
+    if (u === 'https://api.stripe.com/v1/checkout/sessions/cs_test_session_vault_pro_001' && init.method === 'GET') {
+      return new Response(
+        JSON.stringify({
+          id: 'cs_test_session_vault_pro_001',
+          status: 'complete',
+          payment_status: 'paid',
+          customer: 'cus_acme_01',
+          subscription: 'sub_acme_01',
+          metadata: { paxiom_plan: 'vault_pro' }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.startsWith('https://hooks.slack.com/')) {
+      webhookDelivered.push(JSON.parse(init.body));
+      return new Response('ok', { status: 200 });
+    }
+    if (u.includes('base-rpc.example')) {
+      const rpcReq = JSON.parse(init.body);
+      if (rpcReq.method === 'eth_blockNumber') {
+        return new Response(
+          JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x105' }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (rpcReq.method === 'eth_getTransactionReceipt') {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            result: {
+              status: '0x1',
+              blockNumber: '0x100',
+              blockHash: '0x' + '22'.repeat(32),
+              logs: [
+                {
+                  address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',
+                  topics: [
+                    '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
+                    '0x000000000000000000000000' + payer.slice(2),
+                    '0x000000000000000000000000' + payTo.slice(2)
+                  ],
+                  data: '0x' + padUintWord(50000n),
+                  logIndex: '0x0'
+                }
+              ]
+            }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+    }
+    throw new Error(`Unexpected fetch URL in test: ${u}`);
+  };
+
+  const mockLookup = async (hostname) => {
+    if (hostname === 'hooks.slack.com') {
+      return [{ address: '93.184.216.34', family: 4 }];
+    }
+    return [{ address: '127.0.0.1', family: 4 }];
+  };
+
+  const srvOpts = {
+    env: {
+      STRIPE_SECRET_KEY: stripeSecret,
+      STRIPE_WEBHOOK_SECRET: webhookSecret,
+      LIVE_VERIFY_ENABLED: 'true',
+      BASE_RPC_URL: 'https://base-rpc.example',
+      PAXIOM_SIGNING_PRIVATE_KEY_PEM: verifierKp.privateKeyPem,
+      PAXIOM_SIGNING_KEY_ID: verifierKp.keyId,
+      PAXIOM_STATE_DIR: stateDir
+    },
+    fetchImpl: mockFetch,
+    lookupImpl: mockLookup
+  };
+
+  let { baseUrl, close } = await startTestServer(srvOpts);
+
+  try {
+    // 1. 1-Click Subscribe button (`GET /v1/billing/checkout-redirect?plan=vault_pro`) returns 303 See Other to Stripe!
+    const redirectRes = await fetch(`${baseUrl}/v1/billing/checkout-redirect?plan=vault_pro`, {
+      redirect: 'manual'
+    });
+    assert.equal(redirectRes.status, 303);
+    assert.equal(redirectRes.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_test_session_vault_pro_001');
+    assert.match(stripeCalls[0].body, /unit_amount%5D=19900/);
+
+    // 2. Browser arrives at /v1/billing/welcome BEFORE Stripe webhook -> queries Stripe directly & reveals pxm_live_... key!
+    const welcomeRes = await fetch(`${baseUrl}/v1/billing/welcome?session_id=cs_test_session_vault_pro_001`);
+    assert.equal(welcomeRes.status, 200);
+    const welcomeHtml = await welcomeRes.text();
+    const keyMatch = welcomeHtml.match(/pxm_live_[0-9a-f]{48}/);
+    assert.ok(keyMatch, 'Expected pxm_live_... key in welcome HTML');
+    const apiKey = keyMatch[0];
+
+    // Second hit to /v1/billing/welcome with same session_id MUST return 404 (single-read destructive reveal!)
+    const welcomeReplay = await fetch(`${baseUrl}/v1/billing/welcome?session_id=cs_test_session_vault_pro_001`);
+    assert.equal(welcomeReplay.status, 404);
+
+    // 3. Async Stripe webhook arrives AFTER welcome page -> idempotently recognizes session without duplicate minting!
+    const rawWebhook = JSON.stringify({
+      id: 'evt_vault_pro_001',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_session_vault_pro_001',
+          customer: 'cus_acme_01',
+          subscription: 'sub_acme_01',
+          metadata: { paxiom_plan: 'vault_pro' }
+        }
+      }
+    });
+    const whRes = await fetch(`${baseUrl}/v1/billing/webhook`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'stripe-signature': signStripeWebhook(rawWebhook, webhookSecret)
+      },
+      body: rawWebhook
+    });
+    assert.equal(whRes.status, 200);
+    const whJson = await whRes.json();
+    assert.equal(whJson.action, 'already_provisioned_via_welcome_fallback');
+
+    // 4. Stream claimed_not_checked Base receipt into Cloud Audit Vault -> auto-upgrades to verified!
+    const vaultSink = paxiomCloud({
+      apiKey,
+      baseUrl,
+      project: '=HYPERLINK("https://evil.example","formula_inject")',
+      autoSettleCheck: true
+    });
+
+    const deliveredPayload = { quote: '2814.55', symbol: 'ETH-USDC' };
+    const { receipt } = issueReceipt({
+      privateKey: sellerKp.privateKeyPem,
+      issuer: { name: 'FeedSeller', keyId: sellerKp.keyId, payTo },
+      service: { name: 'Feed', resource: 'https://feed.example/v1', method: 'GET' },
+      request: { method: 'GET', resource: 'https://feed.example/v1', body: '' },
+      payment: {
+        scheme: 'exact',
+        network: 'eip155:8453',
+        asset: 'USDC',
+        amountAtomic: '50000',
+        payer,
+        payTo,
+        settlement: { status: 'claimed_not_checked', transactionHash: txHash }
+      },
+      output: deliveredPayload
+    });
+
+    const ing1 = await vaultSink.ingestReceipt(receipt, {
+      output: deliveredPayload,
+      expectedIssuerPublicKeys: [sellerKp.publicKey],
+      expectedPayTo: payTo
+    });
+    assert.equal(ing1.ok, true);
+    assert.equal(ing1.entry.settlementUpgraded, true);
+    assert.equal(ing1.entry.trustState, 'verified');
+
+    // 5. Webhook SSRF block + valid public webhook delivery
+    const ssrfIng = await vaultSink.ingestGuardEvent(
+      { action: 'VOID', reasonCode: 'output_hash_mismatch', origin: 'https://bad.example' },
+      { alertWebhookUrl: 'https://127.0.0.1/internal' }
+    );
+    assert.equal(ssrfIng.webhookAlert.delivered, false);
+
+    const pubWhIng = await vaultSink.ingestGuardEvent(
+      { action: 'VOID', reasonCode: 'output_hash_mismatch', origin: 'https://bad.example' },
+      { alertWebhookUrl: 'https://hooks.slack.com/services/T00/B00/alert' }
+    );
+    assert.equal(pubWhIng.webhookAlert.delivered, true);
+    assert.equal(webhookDelivered.length, 1);
+
+    // 6. Restart server over same PAXIOM_STATE_DIR -> verifies JSONL durability of keys, usage, and vault hash chain!
+    await close();
+    ({ baseUrl, close } = await startTestServer(srvOpts));
+
+    const postRestartVaultSink = paxiomCloud({ apiKey, baseUrl });
+    const csvExp = await postRestartVaultSink.exportAudit({ format: 'csv' });
+    assert.equal(csvExp.ok, true);
+    assert.match(csvExp.csv, /'=HYPERLINK/);
+
+    const jsonExp = await postRestartVaultSink.exportAudit({ format: 'json' });
+    assert.equal(jsonExp.integrityValid, true);
+    assert.equal(jsonExp.entries.length, 3);
+
+    // Duplicate webhook event ID after restart MUST still be recognized as duplicate!
+    const dupWh = await fetch(`${baseUrl}/v1/billing/webhook`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'stripe-signature': signStripeWebhook(rawWebhook, webhookSecret)
+      },
+      body: rawWebhook
+    });
+    const dupWhJson = await dupWh.json();
+    assert.equal(dupWhJson.duplicate, true);
+  } finally {
+    await close();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test('Stripe MPP ($5 Prepaid Credit Pack via spt_...) & Signed EVM Pre-Flight (/v1/evm/preflight) work end-to-end with dual Payment-Receipt + X-Paxiom-Receipt', async () => {
+  const verifierKp = generateReceiptKeyPair({ keyId: 'paxiom-quant-live-k1' });
+
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u === 'https://api.stripe.com/v1/payment_intents' && init.method === 'POST') {
+      assert.match(init.body, /amount=500/);
+      assert.match(init.body, /shared_payment_granted_token=spt_test_agent_token_01/);
+      return new Response(
+        JSON.stringify({
+          id: 'pi_3QxMppPack500',
+          status: 'succeeded',
+          customer: 'cus_mpp_agent_01'
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.includes('base-rpc.example')) {
+      const results = Array.from({ length: 18 }, (_, idx) => {
+        if (idx === 1) return { success: true, returnDataHex: padUintWord(2810000000n) };
+        if (idx === 14) return { success: true, returnDataHex: padUintWord(2815200000n) };
+        return { success: false, returnDataHex: '' };
+      });
+      return new Response(
+        JSON.stringify({ jsonrpc: '2.0', id: 1, result: buildMockMulticall3Response(results) }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    throw new Error(`Unexpected URL: ${u}`);
+  };
+
+  const { baseUrl, close } = await startTestServer({
+    env: {
+      STRIPE_SECRET_KEY: 'sk_test_mpp_secret',
+      PAXIOM_SIGNING_PRIVATE_KEY_PEM: verifierKp.privateKeyPem,
+      PAXIOM_SIGNING_KEY_ID: verifierKp.keyId,
+      BASE_RPC_URL: 'https://base-rpc.example'
+    },
+    fetchImpl: mockFetch
+  });
+
+  try {
+    // 1. Unauthenticated POST /v1/billing/mpp-credit-pack -> 402 + WWW-Authenticate: Payment method="stripe"
+    const chRes = await fetch(`${baseUrl}/v1/billing/mpp-credit-pack`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pack: 'credits_5' })
+    });
+    assert.equal(chRes.status, 402);
+    const wwwAuth = chRes.headers.get('www-authenticate') || '';
+    assert.match(wwwAuth, /^Payment id="/);
+    const parsedCh = extractPaymentChallenges(chRes);
+    assert.equal(parsedCh.length, 1);
+    assert.equal(parsedCh[0].scheme, 'mpp');
+    assert.equal(parsedCh[0].network, 'stripe');
+    assert.equal(parsedCh[0].amountAtomicString, '500'); // $5.00 = 500 cents!
+
+    // 2. Retry with Authorization: Payment <spt_credential> -> 200 + BOTH MPP Payment-Receipt & Paxiom X-Paxiom-Receipt!
+    const sptCred = Buffer.from(
+      JSON.stringify({ sharedPaymentToken: 'spt_test_agent_token_01' }),
+      'utf8'
+    ).toString('base64url');
+
+    const paidRes = await fetch(`${baseUrl}/v1/billing/mpp-credit-pack`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Payment ${sptCred}`
+      },
+      body: JSON.stringify({ pack: 'credits_5' })
+    });
+    assert.equal(paidRes.status, 200);
+    const paidBody = await paidRes.json();
+    assert.equal(paidBody.creditsIssued, 5000);
+    assert.ok(paidBody.apiKey.startsWith('pxm_live_'));
+
+    // Verify dual-header response cleanly via verifyResponseReceipt!
+    const mppMintVerdict = verifyResponseReceipt(paidRes, {
+      output: paidBody,
+      expectedIssuerPublicKeys: [verifierKp.publicKey]
+    });
+    assert.equal(mppMintVerdict.valid, true);
+    assert.equal(mppMintVerdict.trustState, 'verified');
+    assert.equal(mppMintVerdict.mppReceipt.reference, 'pi_3QxMppPack500');
+
+    // 3. Use the newly minted universal prepaid key on /v1/evm/preflight AND /v1/vault/ingest!
+    const simRes = await fetch(`${baseUrl}/v1/evm/preflight`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${paidBody.apiKey}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ tokenIn: 'WETH', tokenOut: 'USDC', amountInAtomic: '1000000000000000000' })
+    });
+    assert.equal(simRes.status, 200);
+    assert.equal(simRes.headers.get('x-quota-remaining'), '4999');
+    const simBody = await simRes.json();
+    assert.equal(simBody.winningRoute, 'Float256(6pip_B)');
+
+    const simVerdict = verifyResponseReceipt(simRes, {
+      output: simBody,
+      expectedIssuerPublicKeys: [verifierKp.publicKey]
+    });
+    assert.equal(simVerdict.valid, true);
+    assert.equal(simVerdict.trustState, 'verified');
+
+    const vaultIng = await fetch(`${baseUrl}/v1/vault/ingest`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${paidBody.apiKey}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ kind: 'guard_event', event: { allow: true, code: 'ok' } })
+    });
+    assert.equal(vaultIng.status, 201);
+    assert.equal(vaultIng.headers.get('x-quota-remaining'), '4998');
+  } finally {
+    await close();
+  }
+});
