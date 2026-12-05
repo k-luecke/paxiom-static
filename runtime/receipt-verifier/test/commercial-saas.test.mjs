@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createServer } from '../server.mjs';
+import { createCloudAuditVault } from '../cloud-vault.mjs';
 import {
   encodeMulticall3Aggregate3,
   decodeMulticall3Aggregate3,
@@ -589,5 +590,442 @@ test('Ephemeral container restart rehydrates keys from Stripe metadata, upgrades
     assert.equal(subscriptionStore.metadata.paxiom_key_digest, expectedNewDigest);
   } finally {
     await close();
+  }
+});
+
+test('Pre-Live Audit Regressions: blocks MPP infinite-credit replay, blocks unpaid ACH until async_payment_succeeded, survives mid-flight webhook/welcome race, never charges quota on 4xx/5xx, and exports full disk vault beyond RAM cap', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'paxiom-audit-reg-'));
+  const verifierKp = generateReceiptKeyPair({ keyId: 'paxiom-audit-k1' });
+  const webhookSecret = 'whsec_audit_reg_secret';
+  const stripeSecret = 'sk_test_audit_reg_secret';
+
+  const piBodies = [];
+  let triggerMidFlightWebhook = null;
+  let rpcShouldFail = false;
+
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u === 'https://api.stripe.com/v1/payment_intents' && init.method === 'POST') {
+      piBodies.push(init.body);
+      return new Response(
+        JSON.stringify({
+          id: 'pi_3QxSingleRedeem01',
+          status: 'succeeded',
+          customer: 'cus_mpp_single_01'
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u === 'https://api.stripe.com/v1/payment_intents/pi_3QxSingleRedeem01' && init.method === 'POST') {
+      return new Response(JSON.stringify({ id: 'pi_3QxSingleRedeem01', status: 'succeeded' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+    if (u === 'https://api.stripe.com/v1/checkout/sessions/cs_test_race_midflight_01' && init.method === 'GET') {
+      if (triggerMidFlightWebhook) {
+        await triggerMidFlightWebhook();
+      }
+      return new Response(
+        JSON.stringify({
+          id: 'cs_test_race_midflight_01',
+          status: 'complete',
+          payment_status: 'paid',
+          customer: 'cus_race_01',
+          subscription: 'sub_race_01',
+          metadata: { paxiom_plan: 'vault_starter' }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.startsWith('https://api.stripe.com/v1/subscriptions/') && init.method === 'POST') {
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (u.includes('base-rpc.example')) {
+      if (rpcShouldFail) {
+        return new Response('bad gateway', { status: 502 });
+      }
+      const results = Array.from({ length: 18 }, (_, idx) =>
+        idx === 1 ? { success: true, returnDataHex: padUintWord(2810000000n) } : { success: false, returnDataHex: '' }
+      );
+      return new Response(
+        JSON.stringify({ jsonrpc: '2.0', id: 1, result: buildMockMulticall3Response(results) }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    throw new Error(`Unexpected URL in audit test: ${u}`);
+  };
+
+  const { baseUrl, close } = await startTestServer({
+    env: {
+      STRIPE_SECRET_KEY: stripeSecret,
+      STRIPE_WEBHOOK_SECRET: webhookSecret,
+      PAXIOM_SIGNING_PRIVATE_KEY_PEM: verifierKp.privateKeyPem,
+      PAXIOM_SIGNING_KEY_ID: verifierKp.keyId,
+      PAXIOM_STATE_DIR: stateDir,
+      BASE_RPC_URL: 'https://base-rpc.example'
+    },
+    fetchImpl: mockFetch
+  });
+
+  try {
+    // 1. MPP Credit Pack: 1st call mints 5,000-credit key; replay of same spt_ MUST return 409 (no infinite credits!)
+    const sptCred = Buffer.from(JSON.stringify({ sharedPaymentToken: 'spt_test_replay_guard_01' }), 'utf8').toString('base64url');
+    const mpp1 = await fetch(`${baseUrl}/v1/billing/mpp-credit-pack`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Payment ${sptCred}` },
+      body: JSON.stringify({ pack: 'credits_5' })
+    });
+    assert.equal(mpp1.status, 200);
+    const mpp1Body = await mpp1.json();
+
+    const mpp2 = await fetch(`${baseUrl}/v1/billing/mpp-credit-pack`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Payment ${sptCred}` },
+      body: JSON.stringify({ pack: 'credits_5' })
+    });
+    assert.equal(mpp2.status, 409);
+    const mpp2Body = await mpp2.json();
+    assert.equal(mpp2Body.error.code, 'payment_intent_already_redeemed');
+    // Idempotent POST /v1/payment_intents body is 100% identical across calls!
+    assert.equal(piBodies[0], piBodies[1]);
+
+    // 2. Quota MUST NOT decrement on 400 invalid input or 502 upstream RPC failure!
+    const badInputRes = await fetch(`${baseUrl}/v1/evm/preflight`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${mpp1Body.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ tokenIn: 'WETH', tokenOut: 'WETH', amountInAtomic: '100' })
+    });
+    assert.equal(badInputRes.status, 400);
+    assert.equal(badInputRes.headers.get('x-quota-remaining'), '5000');
+
+    rpcShouldFail = true;
+    const rpcFailRes = await fetch(`${baseUrl}/v1/evm/preflight`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${mpp1Body.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ tokenIn: 'WETH', tokenOut: 'USDC', amountInAtomic: '1000000000000000000' })
+    });
+    assert.equal(rpcFailRes.status, 502);
+    assert.equal(rpcFailRes.headers.get('x-quota-remaining'), '5000');
+
+    rpcShouldFail = false;
+    const goodSimRes = await fetch(`${baseUrl}/v1/evm/preflight`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${mpp1Body.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ tokenIn: 'WETH', tokenOut: 'USDC', amountInAtomic: '1000000000000000000' })
+    });
+    assert.equal(goodSimRes.status, 200);
+    assert.equal(goodSimRes.headers.get('x-quota-remaining'), '4999');
+
+    // 3. Unpaid ACH (`payment_status: "unpaid"`) blocked on checkout.session.completed, provisioned on async_payment_succeeded!
+    const unpaidAchPayload = JSON.stringify({
+      id: 'evt_ach_unpaid_01',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_ach_001',
+          payment_status: 'unpaid',
+          customer: 'cus_ach_01',
+          subscription: 'sub_ach_01',
+          metadata: { paxiom_plan: 'vault_starter' }
+        }
+      }
+    });
+    const achUnpaidRes = await fetch(`${baseUrl}/v1/billing/webhook`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'stripe-signature': signStripeWebhook(unpaidAchPayload, webhookSecret)
+      },
+      body: unpaidAchPayload
+    });
+    const achUnpaidBody = await achUnpaidRes.json();
+    assert.equal(achUnpaidBody.handled, false);
+    assert.equal(achUnpaidBody.reason, 'awaiting_async_payment_settlement');
+
+    // Claiming before ACH clears returns 404
+    const earlyAchClaim = await fetch(`${baseUrl}/v1/billing/claim-key`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'cs_test_ach_001' })
+    });
+    assert.equal(earlyAchClaim.status, 404);
+
+    // ACH settles 3 days later -> checkout.session.async_payment_succeeded provisions key!
+    const settledAchPayload = JSON.stringify({
+      id: 'evt_ach_paid_01',
+      type: 'checkout.session.async_payment_succeeded',
+      data: {
+        object: {
+          id: 'cs_test_ach_001',
+          payment_status: 'paid',
+          customer: 'cus_ach_01',
+          subscription: 'sub_ach_01',
+          metadata: { paxiom_plan: 'vault_starter' }
+        }
+      }
+    });
+    const achPaidRes = await fetch(`${baseUrl}/v1/billing/webhook`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'stripe-signature': signStripeWebhook(settledAchPayload, webhookSecret)
+      },
+      body: settledAchPayload
+    });
+    const achPaidBody = await achPaidRes.json();
+    assert.equal(achPaidBody.handled, true);
+    assert.equal(achPaidBody.action, 'provisioned_api_key');
+
+    // 4. Mid-flight race: webhook arrives WHILE /v1/billing/welcome is awaiting GET /v1/checkout/sessions/:id!
+    triggerMidFlightWebhook = async () => {
+      const raceWhBody = JSON.stringify({
+        id: 'evt_race_midflight_01',
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            id: 'cs_test_race_midflight_01',
+            payment_status: 'paid',
+            customer: 'cus_race_01',
+            subscription: 'sub_race_01',
+            metadata: { paxiom_plan: 'vault_starter' }
+          }
+        }
+      });
+      await fetch(`${baseUrl}/v1/billing/webhook`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'stripe-signature': signStripeWebhook(raceWhBody, webhookSecret)
+        },
+        body: raceWhBody
+      });
+    };
+    const raceWelcomeRes = await fetch(`${baseUrl}/v1/billing/welcome?session_id=cs_test_race_midflight_01`);
+    assert.equal(raceWelcomeRes.status, 200);
+    const raceWelcomeHtml = await raceWelcomeRes.text();
+    assert.match(raceWelcomeHtml, /pxm_live_[0-9a-f]{48}/);
+
+    // 5. Disk-backed Cloud Vault exports all 7 entries even when RAM ring buffer maxEntriesPerTenant=3!
+    const boundedVault = createCloudAuditVault({
+      env: { PAXIOM_STATE_DIR: stateDir },
+      maxEntriesPerTenant: 3
+    });
+    for (let i = 1; i <= 7; i += 1) {
+      await boundedVault.ingest(
+        { kind: 'guard_event', event: { allow: true, code: `step_${i}` } },
+        { tenantId: 'tnt_disk_overflow_test', planConfig: { autoSettleCheck: false } }
+      );
+    }
+    const memQuery = boundedVault.queryEntries('tnt_disk_overflow_test');
+    assert.equal(memQuery.totalStored, 3); // RAM stays bounded!
+    const fullDiskExport = boundedVault.exportAudit('tnt_disk_overflow_test', { format: 'json' });
+    assert.equal(fullDiskExport.body.exportedCount, 7); // Disk export preserves all 7 entries!
+    assert.equal(fullDiskExport.body.integrityValid, true);
+  } finally {
+    await close();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test('Pass 2 Audit Regressions: blocks 10x parallel-burst quota overdraw, coalesces cold-boot Stripe single-flight, paginates >100 subs without resurrecting revoked keys, and preserves BigInt bps precision', async () => {
+  const verifierKp = generateReceiptKeyPair({ keyId: 'paxiom-pass2-k1' });
+  const coldKey1 = 'pxm_live_' + 'c1'.repeat(24);
+  const coldKey1Digest = crypto.createHash('sha256').update(coldKey1, 'utf8').digest('hex');
+  const page2Key = 'pxm_live_' + 'd2'.repeat(24);
+  const page2Digest = crypto.createHash('sha256').update(page2Key, 'utf8').digest('hex');
+
+  let stripeSubFetchCount = 0;
+  let failStripeSubUpdate = false;
+
+  const page1Sub = {
+    id: 'sub_page1_01',
+    status: 'active',
+    customer: 'cus_page1_01',
+    items: { data: [{ price: { id: 'price_qs', lookup_key: 'paxiom_quant_pro_monthly' } }] },
+    metadata: {
+      paxiom_key_digest: coldKey1Digest,
+      paxiom_key_prefix: 'pxm_live_c1c1...',
+      paxiom_plan: 'quant_pro',
+      paxiom_tenant_id: 'tnt_cold_01'
+    }
+  };
+  const page2Sub = {
+    id: 'sub_page2_105',
+    status: 'active',
+    customer: 'cus_page2_105',
+    items: { data: [{ price: { id: 'price_vs', lookup_key: 'paxiom_vault_starter_monthly' } }] },
+    metadata: {
+      paxiom_key_digest: page2Digest,
+      paxiom_key_prefix: 'pxm_live_d2d2...',
+      paxiom_plan: 'vault_starter',
+      paxiom_tenant_id: 'tnt_page2_105'
+    }
+  };
+
+  // Prepaid pack with ONLY 1 credit (`creditsRemaining: 1` after burning 4,999 — or test monthly quota = 1 via custom MPP / burn)
+  const oneCreditKey = 'pxm_live_' + 'e3'.repeat(24);
+  const oneCreditDigest = crypto.createHash('sha256').update(oneCreditKey, 'utf8').digest('hex');
+
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://api.stripe.com/v1/subscriptions?status=all') && init.method === 'GET') {
+      stripeSubFetchCount += 1;
+      await new Promise((r) => setTimeout(r, 35));
+      if (u.includes('starting_after=sub_page1_01')) {
+        return new Response(
+          JSON.stringify({ object: 'list', has_more: false, data: [page2Sub] }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ object: 'list', has_more: true, data: [page1Sub] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.startsWith('https://api.stripe.com/v1/payment_intents?limit=100') && init.method === 'GET') {
+      return new Response(
+        JSON.stringify({
+          object: 'list',
+          data: [
+            {
+              id: 'pi_burst_test_01',
+              status: 'succeeded',
+              customer: 'cus_burst_01',
+              metadata: {
+                paxiom_pack: 'credits_5',
+                paxiom_key_digest: oneCreditDigest,
+                paxiom_key_prefix: 'pxm_live_e3e3...',
+                paxiom_tenant_id: 'tnt_burst_01'
+              }
+            }
+          ]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.startsWith('https://api.stripe.com/v1/subscriptions/') && init.method === 'POST') {
+      if (failStripeSubUpdate) {
+        return new Response('transient error', { status: 500 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (u.includes('base-rpc.example')) {
+      await new Promise((r) => setTimeout(r, 35));
+      // Huge > 2^53 quote (`10^26` vs `1.0005 * 10^26` -> exact +5.00 bps!)
+      const uniOut = 100000000000000000000000000n;
+      const bestOut = 100050000000000000000000000n;
+      const results = Array.from({ length: 18 }, (_, idx) => {
+        if (idx === 0) return { success: true, returnDataHex: padUintWord(uniOut) };
+        if (idx === 14) return { success: true, returnDataHex: padUintWord(bestOut) };
+        return { success: false, returnDataHex: '' };
+      });
+      return new Response(
+        JSON.stringify({ jsonrpc: '2.0', id: 1, result: buildMockMulticall3Response(results) }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    throw new Error(`Unexpected URL in Pass 2 test: ${u}`);
+  };
+
+  const stateDir = mkdtempSync(join(tmpdir(), 'paxiom-pass2-'));
+  // Seed ledger so `oneCreditKey` has ONLY 1 credit remaining (`creditsRemaining: 1`)!
+  const { appendFileSync } = await import('node:fs');
+  appendFileSync(
+    join(stateDir, 'commercial-keys.jsonl'),
+    JSON.stringify({
+      op: 'upsert',
+      keyDigest: oneCreditDigest,
+      keyPrefix: 'pxm_live_e3e3...',
+      tenantId: 'tnt_burst_01',
+      plan: 'credits_5',
+      active: true,
+      creditsRemaining: 1
+    }) + '\n',
+    'utf8'
+  );
+
+  const { baseUrl, close } = await startTestServer({
+    env: {
+      STRIPE_SECRET_KEY: 'sk_test_pass2_secret',
+      PAXIOM_SIGNING_PRIVATE_KEY_PEM: verifierKp.privateKeyPem,
+      PAXIOM_SIGNING_KEY_ID: verifierKp.keyId,
+      PAXIOM_STATE_DIR: stateDir,
+      BASE_RPC_URL: 'https://base-rpc.example'
+    },
+    fetchImpl: mockFetch
+  });
+
+  try {
+    // 1. Cold-boot thundering herd: 8 concurrent requests hit cold RAM -> single-flight coalesces into 1 paginated sync (2 pages), ALL 8 succeed!
+    const herdResults = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        fetch(`${baseUrl}/v1/billing/key-status`, { headers: { authorization: `Bearer ${coldKey1}` } })
+      )
+    );
+    for (const r of herdResults) {
+      assert.equal(r.status, 200);
+    }
+    assert.equal(stripeSubFetchCount, 2); // Page 1 + Page 2, NOT 8x2=16!
+
+    // Page 2 subscriber (>100th subscription) ALSO rehydrated cleanly!
+    const page2Res = await fetch(`${baseUrl}/v1/billing/key-status`, {
+      headers: { authorization: `Bearer ${page2Key}` }
+    });
+    assert.equal(page2Res.status, 200);
+
+    // 2. Rotate coldKey1 while Stripe POST /v1/subscriptions/:id fails (500) -> old digest stays on Stripe,
+    //    yet `revokedKeyDigests` MUST prevent old key from ever being resurrected!
+    failStripeSubUpdate = true;
+    const rotRes = await fetch(`${baseUrl}/v1/billing/rotate-key`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${coldKey1}` }
+    });
+    assert.equal(rotRes.status, 200);
+    const { apiKey: newRotatedKey } = await rotRes.json();
+
+    const revokedAttempt = await fetch(`${baseUrl}/v1/billing/key-status`, {
+      headers: { authorization: `Bearer ${coldKey1}` }
+    });
+    assert.equal(revokedAttempt.status, 401);
+
+    const newKeyAttempt = await fetch(`${baseUrl}/v1/billing/key-status`, {
+      headers: { authorization: `Bearer ${newRotatedKey}` }
+    });
+    assert.equal(newKeyAttempt.status, 200);
+
+    // 3. Parallel-burst quota overdraw check: `oneCreditKey` has ONLY 1 credit remaining!
+    //    First verify a 400 error reserves & immediately refunds back to 1 credit:
+    const badCall = await fetch(`${baseUrl}/v1/evm/preflight`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${oneCreditKey}`, 'content-type': 'application/json' },
+      body: '{invalid_json'
+    });
+    assert.equal(badCall.status, 400);
+    assert.equal(badCall.headers.get('x-quota-remaining'), '1');
+
+    //    Now fire 10 parallel valid requests simultaneously against 1 remaining credit:
+    //    EXACTLY 1 MUST return 200 (with exact BigInt edgeOverUniV3Bps === 5) and 9 MUST return 429!
+    const burstResponses = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        fetch(`${baseUrl}/v1/evm/preflight`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${oneCreditKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ tokenIn: 'WETH', tokenOut: 'USDC', amountInAtomic: '100000000000000000000000' })
+        })
+      )
+    );
+    const statuses = burstResponses.map((r) => r.status);
+    const count200 = statuses.filter((s) => s === 200).length;
+    const count429 = statuses.filter((s) => s === 429).length;
+    assert.equal(count200, 1, `Expected exactly 1 HTTP 200 on 1 remaining credit, got ${count200}`);
+    assert.equal(count429, 9, `Expected 9 HTTP 429s under burst, got ${count429}`);
+
+    const winnerRes = burstResponses.find((r) => r.status === 200);
+    const winnerBody = await winnerRes.json();
+    assert.equal(winnerBody.edgeOverUniV3Bps, 5);
+  } finally {
+    await close();
+    rmSync(stateDir, { recursive: true, force: true });
   }
 });

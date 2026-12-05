@@ -95,9 +95,28 @@ const DEFAULT_STRIPE_API_BASE = 'https://api.stripe.com';
 const DEFAULT_WEBHOOK_TOLERANCE_SEC = 300;
 const MAX_PROCESSED_EVENTS = 4096;
 const MAX_PENDING_SESSION_CLAIMS = 1024;
+const MAX_TRACKED_LEDGER_IDS = 16_384;
+const MAX_STRIPE_SUB_PAGES = 5;
 const CLAIM_TTL_MS = 30 * 60 * 1000; // 30 minutes window
 const STRIPE_REHYDRATE_COOLDOWN_MS = 60 * 1000; // 60s cache-miss sync cooldown
 const STRIPE_CS_ID_RE = /^cs_[A-Za-z0-9_]{6,128}$/;
+
+function boundedSetAdd(setObj, val, max = MAX_TRACKED_LEDGER_IDS) {
+  if (setObj.has(val)) return;
+  if (setObj.size >= max) {
+    const oldest = setObj.values().next().value;
+    if (oldest !== undefined) setObj.delete(oldest);
+  }
+  setObj.add(val);
+}
+
+function boundedMapSet(mapObj, key, val, max = MAX_TRACKED_LEDGER_IDS) {
+  if (!mapObj.has(key) && mapObj.size >= max) {
+    const oldest = mapObj.keys().next().value;
+    if (oldest !== undefined) mapObj.delete(oldest);
+  }
+  mapObj.set(key, val);
+}
 
 export const STRIPE_LOOKUP_KEY_TO_PLAN = Object.freeze({
   paxiom_vault_starter_monthly: 'vault_starter',
@@ -315,9 +334,13 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
   const digestBySubscriptionId = new Map();
   const pendingSessionClaims = new Map();
   const provisionedBySessionId = new Map(); // checkoutSessionId -> keyDigest
+  const provisionedByPaymentIntentId = new Map(); // paymentIntentId -> keyDigest
+  const revokedKeyDigests = new Set();      // rotated/revoked digests never resurrected
+  const claimLocks = new Map();             // sid -> Promise mutex
   const claimedSessionIds = new Set();      // destructive 1-time reveal tracker
   const processedEventIds = new Set();
   let lastStripeRehydrateAtMs = 0;
+  let inFlightRehydratePromise = null;
 
   const stateDir = typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim()
     ? env.PAXIOM_STATE_DIR.trim()
@@ -366,6 +389,36 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     }
   }
 
+  async function syncPaymentIntentKeyMetadata(paymentIntentId, record, { fetchImpl = globalThis.fetch } = {}) {
+    if (!paymentIntentId || typeof paymentIntentId !== 'string' || !record || !record.keyDigest) return false;
+    const stripeSecret = typeof env.STRIPE_SECRET_KEY === 'string' ? env.STRIPE_SECRET_KEY.trim() : '';
+    if (!stripeSecret || typeof fetchImpl !== 'function') return false;
+    const stripeApiBase = String(env.STRIPE_API_BASE_URL || DEFAULT_STRIPE_API_BASE).replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetchImpl(`${stripeApiBase}/v1/payment_intents/${encodeURIComponent(paymentIntentId)}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${stripeSecret}`,
+          'content-type': 'application/x-www-form-urlencoded'
+        },
+        body: encodeFormBody([
+          ['metadata[paxiom_key_digest]', record.keyDigest],
+          ['metadata[paxiom_key_prefix]', record.keyPrefix],
+          ['metadata[paxiom_tenant_id]', record.tenantId]
+        ]),
+        redirect: 'error',
+        signal: controller.signal
+      });
+      return res.status >= 200 && res.status < 300;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function rememberEventId(eventId) {
     if (!eventId) return;
     if (processedEventIds.size >= MAX_PROCESSED_EVENTS) {
@@ -379,6 +432,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     if (!ev || typeof ev !== 'object') return;
     if (ev.op === 'revoke' && typeof ev.keyDigest === 'string') {
       recordsByDigest.delete(ev.keyDigest);
+      boundedSetAdd(revokedKeyDigests, ev.keyDigest.toLowerCase());
       return;
     }
     if (ev.op === 'upsert' && ev.keyDigest) {
@@ -398,6 +452,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
         customerId: ev.customerId || null,
         subscriptionId: ev.subscriptionId || null,
         checkoutSessionId: ev.checkoutSessionId || null,
+        paymentIntentId: ev.paymentIntentId || null,
         customerEmail: ev.customerEmail || null,
         createdAt: ev.createdAt || new Date().toISOString(),
         periodKey: ev.periodKey || currentMonthKey(),
@@ -405,10 +460,13 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       };
       recordsByDigest.set(rec.keyDigest, rec);
       if (rec.subscriptionId) {
-        digestBySubscriptionId.set(rec.subscriptionId, rec.keyDigest);
+        boundedMapSet(digestBySubscriptionId, rec.subscriptionId, rec.keyDigest);
       }
       if (rec.checkoutSessionId) {
-        provisionedBySessionId.set(rec.checkoutSessionId, rec.keyDigest);
+        boundedMapSet(provisionedBySessionId, rec.checkoutSessionId, rec.keyDigest);
+      }
+      if (rec.paymentIntentId) {
+        boundedMapSet(provisionedByPaymentIntentId, rec.paymentIntentId, rec.keyDigest);
       }
     } else if (ev.op === 'status' && ev.subscriptionId) {
       const digest = digestBySubscriptionId.get(ev.subscriptionId);
@@ -496,6 +554,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     subscriptionId = null,
     customerEmail = null,
     checkoutSessionId = null,
+    paymentIntentId = null,
     markImmediatelyClaimed = false,
     pregeneratedApiKey = null,
     tenantIdOverride = null,
@@ -503,6 +562,13 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
   }) {
     if (checkoutSessionId && provisionedBySessionId.has(checkoutSessionId)) {
       const existingDigest = provisionedBySessionId.get(checkoutSessionId);
+      const existingRec = recordsByDigest.get(existingDigest);
+      if (existingRec) {
+        return { apiKey: null, alreadyProvisioned: true, record: existingRec };
+      }
+    }
+    if (paymentIntentId && provisionedByPaymentIntentId.has(paymentIntentId)) {
+      const existingDigest = provisionedByPaymentIntentId.get(paymentIntentId);
       const existingRec = recordsByDigest.get(existingDigest);
       if (existingRec) {
         return { apiKey: null, alreadyProvisioned: true, record: existingRec };
@@ -532,6 +598,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       customerId,
       subscriptionId,
       checkoutSessionId,
+      paymentIntentId,
       customerEmail,
       createdAt,
       periodKey: currentMonthKey(nowMs),
@@ -539,10 +606,13 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     };
     recordsByDigest.set(digest, record);
     if (subscriptionId) {
-      digestBySubscriptionId.set(subscriptionId, digest);
+      boundedMapSet(digestBySubscriptionId, subscriptionId, digest);
     }
     if (checkoutSessionId) {
-      provisionedBySessionId.set(checkoutSessionId, digest);
+      boundedMapSet(provisionedBySessionId, checkoutSessionId, digest);
+    }
+    if (paymentIntentId) {
+      boundedMapSet(provisionedByPaymentIntentId, paymentIntentId, digest);
     }
     persistMutation({
       op: 'upsert',
@@ -554,6 +624,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       customerId,
       subscriptionId,
       checkoutSessionId,
+      paymentIntentId,
       customerEmail,
       createdAt,
       periodKey: record.periodKey,
@@ -563,7 +634,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
 
     if (checkoutSessionId) {
       if (markImmediatelyClaimed) {
-        claimedSessionIds.add(checkoutSessionId);
+        boundedSetAdd(claimedSessionIds, checkoutSessionId);
         persistMutation({ op: 'session_claim', checkoutSessionId });
       } else {
         sweepExpiredClaims(nowMs);
@@ -585,21 +656,17 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
   }
 
   /**
-   * Race-proof single-read key claim:
+   * Race-proof single-read key claim serialized per `sessionId`:
    *  1. If the Stripe webhook already arrived, consumes `pendingSessionClaims.get(sessionId)`.
-   *  2. If the browser landed on `/v1/billing/welcome` BEFORE the async webhook (or after a container
-   *     restart prior to claiming), queries `GET /v1/checkout/sessions/:id` on Stripe directly,
-   *     verifies `status === 'complete'`, provisions idempotently, marks `claimedSessionIds`,
-   *     and syncs `paxiom_key_digest` onto the Stripe Subscription metadata!
+   *  2. If the browser landed on `/v1/billing/welcome` BEFORE the async webhook, queries
+   *     `GET /v1/checkout/sessions/:id` on Stripe directly, re-checks `pendingSessionClaims`
+   *     in case the webhook arrived mid-flight during `await fetchImpl(...)`, and otherwise
+   *     provisions idempotently and marks `claimedSessionIds`.
    */
-  async function claimOrResolveSessionApiKey(
-    checkoutSessionId,
+  async function claimOrResolveSessionApiKeyUnlocked(
+    sid,
     { fetchImpl = globalThis.fetch, nowMs = Date.now() } = {}
   ) {
-    if (typeof checkoutSessionId !== 'string' || !STRIPE_CS_ID_RE.test(checkoutSessionId.trim())) {
-      return null;
-    }
-    const sid = checkoutSessionId.trim();
     if (claimedSessionIds.has(sid)) {
       return null;
     }
@@ -607,7 +674,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     const hit = pendingSessionClaims.get(sid);
     if (hit) {
       pendingSessionClaims.delete(sid);
-      claimedSessionIds.add(sid);
+      boundedSetAdd(claimedSessionIds, sid);
       persistMutation({ op: 'session_claim', checkoutSessionId: sid });
       return hit;
     }
@@ -633,6 +700,20 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
         redirect: 'error',
         signal: controller.signal
       });
+
+      // CRITICAL RACE CHECK: if `checkout.session.completed` webhook landed while `fetchImpl` was in flight,
+      // consume the pending plaintext key immediately rather than returning 404!
+      const racedHit = pendingSessionClaims.get(sid);
+      if (racedHit) {
+        pendingSessionClaims.delete(sid);
+        boundedSetAdd(claimedSessionIds, sid);
+        persistMutation({ op: 'session_claim', checkoutSessionId: sid });
+        return racedHit;
+      }
+      if (claimedSessionIds.has(sid) || provisionedBySessionId.has(sid)) {
+        return null;
+      }
+
       if (res.status < 200 || res.status >= 300) return null;
       const sessionObj = await res.json();
       if (!sessionObj || typeof sessionObj !== 'object') return null;
@@ -675,93 +756,119 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     }
   }
 
-  /**
-   * Rehydrates active/canceled subscriptions and MPP credit packs carrying `metadata.paxiom_key_digest`
-   * directly from Stripe so `pxm_live_...` keys survive container restarts even without a persistent disk.
-   */
-  async function syncActiveRecordsFromStripe({
-    fetchImpl = globalThis.fetch,
-    nowMs = Date.now(),
-    force = false
-  } = {}) {
-    const stripeSecret = typeof env.STRIPE_SECRET_KEY === 'string' ? env.STRIPE_SECRET_KEY.trim() : '';
-    if (!stripeSecret || typeof fetchImpl !== 'function') return { synced: 0 };
-    if (!force && lastStripeRehydrateAtMs > 0 && nowMs - lastStripeRehydrateAtMs < STRIPE_REHYDRATE_COOLDOWN_MS) {
-      return { synced: 0, throttled: true };
+  async function claimOrResolveSessionApiKey(
+    checkoutSessionId,
+    opts = {}
+  ) {
+    if (typeof checkoutSessionId !== 'string' || !STRIPE_CS_ID_RE.test(checkoutSessionId.trim())) {
+      return null;
     }
-    lastStripeRehydrateAtMs = nowMs;
+    const sid = checkoutSessionId.trim();
+    const prev = claimLocks.get(sid) || Promise.resolve();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const chained = prev.then(() => gate);
+    claimLocks.set(sid, chained);
+    await prev;
+    try {
+      return await claimOrResolveSessionApiKeyUnlocked(sid, opts);
+    } finally {
+      release();
+      if (claimLocks.get(sid) === chained) {
+        claimLocks.delete(sid);
+      }
+    }
+  }
+
+  async function executeStripeRehydration({ fetchImpl, nowMs }) {
+    const stripeSecret = typeof env.STRIPE_SECRET_KEY === 'string' ? env.STRIPE_SECRET_KEY.trim() : '';
     const stripeApiBase = String(env.STRIPE_API_BASE_URL || DEFAULT_STRIPE_API_BASE).replace(/\/+$/, '');
     let synced = 0;
 
-    // 1. Sync subscriptions (`status=all&limit=100`)
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10_000);
-    try {
-      const subRes = await fetchImpl(`${stripeApiBase}/v1/subscriptions?status=all&limit=100`, {
-        method: 'GET',
-        headers: { authorization: `Bearer ${stripeSecret}` },
-        redirect: 'error',
-        signal: controller.signal
-      });
-      if (subRes.status >= 200 && subRes.status < 300) {
-        const subJson = await subRes.json();
-        const subs = subJson && Array.isArray(subJson.data) ? subJson.data : [];
-        for (const sub of subs) {
-          const meta = (sub && sub.metadata) || {};
-          const digest = typeof meta.paxiom_key_digest === 'string' ? meta.paxiom_key_digest.trim().toLowerCase() : '';
-          if (!/^[0-9a-f]{64}$/.test(digest)) continue;
-          const resolvedPlan = resolvePlanFromSubscriptionObject(sub, env);
-          const planCfg = resolvedPlan ? STRIPE_PLANS[resolvedPlan] : null;
-          if (!planCfg) continue;
-          const active = sub.status === 'active' || sub.status === 'trialing';
-          const subId = typeof sub.id === 'string' ? sub.id : null;
-          const customerId = typeof sub.customer === 'string' ? sub.customer : null;
-          const existing = recordsByDigest.get(digest);
-          if (existing) {
-            existing.active = active;
-            existing.plan = planCfg.id;
-            existing.product = planCfg.product;
-            existing.monthlyQuota = planCfg.monthlyQuota;
-            if (subId) {
-              existing.subscriptionId = subId;
-              digestBySubscriptionId.set(subId, digest);
+    // 1. Sync subscriptions (`status=all&limit=100`, paginating up to MAX_STRIPE_SUB_PAGES when `has_more === true`)
+    let startingAfter = '';
+    for (let page = 0; page < MAX_STRIPE_SUB_PAGES; page += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10_000);
+      let hasMore = false;
+      let nextCursor = '';
+      try {
+        const pageQs = startingAfter
+          ? `status=all&limit=100&starting_after=${encodeURIComponent(startingAfter)}`
+          : 'status=all&limit=100';
+        const subRes = await fetchImpl(`${stripeApiBase}/v1/subscriptions?${pageQs}`, {
+          method: 'GET',
+          headers: { authorization: `Bearer ${stripeSecret}` },
+          redirect: 'error',
+          signal: controller.signal
+        });
+        if (subRes.status >= 200 && subRes.status < 300) {
+          const subJson = await subRes.json();
+          const subs = subJson && Array.isArray(subJson.data) ? subJson.data : [];
+          for (const sub of subs) {
+            if (sub && typeof sub.id === 'string') nextCursor = sub.id;
+            const meta = (sub && sub.metadata) || {};
+            const digest = typeof meta.paxiom_key_digest === 'string' ? meta.paxiom_key_digest.trim().toLowerCase() : '';
+            if (!/^[0-9a-f]{64}$/.test(digest) || revokedKeyDigests.has(digest)) continue;
+            const resolvedPlan = resolvePlanFromSubscriptionObject(sub, env);
+            const planCfg = resolvedPlan ? STRIPE_PLANS[resolvedPlan] : null;
+            if (!planCfg) continue;
+            const active = sub.status === 'active' || sub.status === 'trialing';
+            const subId = typeof sub.id === 'string' ? sub.id : null;
+            const customerId = typeof sub.customer === 'string' ? sub.customer : null;
+            const existing = recordsByDigest.get(digest);
+            if (existing) {
+              existing.active = active;
+              existing.plan = planCfg.id;
+              existing.product = planCfg.product;
+              existing.monthlyQuota = planCfg.monthlyQuota;
+              if (subId) {
+                existing.subscriptionId = subId;
+                boundedMapSet(digestBySubscriptionId, subId, digest);
+              }
+              if (customerId && !existing.customerId) existing.customerId = customerId;
+            } else {
+              const rec = {
+                keyDigest: digest,
+                keyPrefix: typeof meta.paxiom_key_prefix === 'string' && meta.paxiom_key_prefix ? meta.paxiom_key_prefix : 'pxm_live_***',
+                tenantId: typeof meta.paxiom_tenant_id === 'string' && meta.paxiom_tenant_id
+                  ? meta.paxiom_tenant_id
+                  : (customerId ? `tnt_${sha256Hex(customerId).slice(0, 24)}` : `tnt_${digest.slice(0, 24)}`),
+                plan: planCfg.id,
+                product: planCfg.product,
+                isPrepaid: false,
+                monthlyQuota: planCfg.monthlyQuota,
+                creditsRemaining: null,
+                active,
+                customerId,
+                subscriptionId: subId,
+                checkoutSessionId: typeof meta.paxiom_checkout_session_id === 'string' ? meta.paxiom_checkout_session_id : null,
+                paymentIntentId: null,
+                customerEmail: null,
+                createdAt: sub.created ? new Date(Number(sub.created) * 1000).toISOString() : new Date(nowMs).toISOString(),
+                periodKey: currentMonthKey(nowMs),
+                usedThisMonth: 0
+              };
+              recordsByDigest.set(digest, rec);
+              if (subId) boundedMapSet(digestBySubscriptionId, subId, digest);
+              if (rec.checkoutSessionId) {
+                boundedMapSet(provisionedBySessionId, rec.checkoutSessionId, digest);
+                boundedSetAdd(claimedSessionIds, rec.checkoutSessionId);
+              }
             }
-            if (customerId && !existing.customerId) existing.customerId = customerId;
-          } else {
-            const rec = {
-              keyDigest: digest,
-              keyPrefix: typeof meta.paxiom_key_prefix === 'string' && meta.paxiom_key_prefix ? meta.paxiom_key_prefix : 'pxm_live_***',
-              tenantId: typeof meta.paxiom_tenant_id === 'string' && meta.paxiom_tenant_id
-                ? meta.paxiom_tenant_id
-                : (customerId ? `tnt_${sha256Hex(customerId).slice(0, 24)}` : `tnt_${digest.slice(0, 24)}`),
-              plan: planCfg.id,
-              product: planCfg.product,
-              isPrepaid: false,
-              monthlyQuota: planCfg.monthlyQuota,
-              creditsRemaining: null,
-              active,
-              customerId,
-              subscriptionId: subId,
-              checkoutSessionId: typeof meta.paxiom_checkout_session_id === 'string' ? meta.paxiom_checkout_session_id : null,
-              customerEmail: null,
-              createdAt: sub.created ? new Date(Number(sub.created) * 1000).toISOString() : new Date(nowMs).toISOString(),
-              periodKey: currentMonthKey(nowMs),
-              usedThisMonth: 0
-            };
-            recordsByDigest.set(digest, rec);
-            if (subId) digestBySubscriptionId.set(subId, digest);
-            if (rec.checkoutSessionId) {
-              provisionedBySessionId.set(rec.checkoutSessionId, digest);
-              claimedSessionIds.add(rec.checkoutSessionId);
-            }
+            synced += 1;
           }
-          synced += 1;
+          hasMore = Boolean(subJson && subJson.has_more && nextCursor);
         }
+      } catch {
+        hasMore = false;
+      } finally {
+        clearTimeout(timer);
       }
-    } catch {
-      // non-fatal best-effort rehydration
-    } finally {
-      clearTimeout(timer);
+      if (!hasMore) break;
+      startingAfter = nextCursor;
     }
 
     // 2. Sync MPP prepaid PaymentIntents (`limit=100`)
@@ -783,7 +890,10 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
           const digest = typeof meta.paxiom_key_digest === 'string' ? meta.paxiom_key_digest.trim().toLowerCase() : '';
           const packId = typeof meta.paxiom_pack === 'string' ? meta.paxiom_pack.trim() : '';
           const packCfg = STRIPE_MPP_CREDIT_PACKS[packId];
-          if (!/^[0-9a-f]{64}$/.test(digest) || !packCfg || recordsByDigest.has(digest)) continue;
+          if (!/^[0-9a-f]{64}$/.test(digest) || !packCfg) continue;
+          const piId = typeof pi.id === 'string' ? pi.id : null;
+          if (piId) boundedMapSet(provisionedByPaymentIntentId, piId, digest);
+          if (revokedKeyDigests.has(digest) || recordsByDigest.has(digest)) continue;
           const customerId = typeof pi.customer === 'string' ? pi.customer : `mpp_${pi.id}`;
           recordsByDigest.set(digest, {
             keyDigest: digest,
@@ -800,6 +910,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
             customerId,
             subscriptionId: null,
             checkoutSessionId: null,
+            paymentIntentId: piId,
             customerEmail: null,
             createdAt: pi.created ? new Date(Number(pi.created) * 1000).toISOString() : new Date(nowMs).toISOString(),
             periodKey: currentMonthKey(nowMs),
@@ -814,10 +925,41 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       clearTimeout(piTimer);
     }
 
+    lastStripeRehydrateAtMs = nowMs;
     return { synced };
   }
 
-  function authorizeProductRequest(req, requiredProduct, { consume = 1, nowMs = Date.now() } = {}) {
+  /**
+   * Rehydrates active/canceled subscriptions and MPP credit packs carrying `metadata.paxiom_key_digest`
+   * directly from Stripe with single-flight coalescing so concurrent cold-boot requests share one sync.
+   */
+  async function syncActiveRecordsFromStripe({
+    fetchImpl = globalThis.fetch,
+    nowMs = Date.now(),
+    force = false
+  } = {}) {
+    const stripeSecret = typeof env.STRIPE_SECRET_KEY === 'string' ? env.STRIPE_SECRET_KEY.trim() : '';
+    if (!stripeSecret || typeof fetchImpl !== 'function') return { synced: 0 };
+    if (!force && inFlightRehydratePromise) {
+      return inFlightRehydratePromise;
+    }
+    if (!force && lastStripeRehydrateAtMs > 0 && nowMs - lastStripeRehydrateAtMs < STRIPE_REHYDRATE_COOLDOWN_MS) {
+      return { synced: 0, throttled: true };
+    }
+    const p = executeStripeRehydration({ fetchImpl, nowMs }).finally(() => {
+      if (inFlightRehydratePromise === p) {
+        inFlightRehydratePromise = null;
+      }
+    });
+    inFlightRehydratePromise = p;
+    return p;
+  }
+
+  function authorizeProductRequest(
+    req,
+    requiredProduct,
+    { consume = 1, requireAvailable = 0, nowMs = Date.now() } = {}
+  ) {
     const candidate = extractBearerOrApiKey(req);
     if (!candidate) {
       return {
@@ -827,6 +969,13 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
           code: 'missing_api_key',
           message: 'Supply a valid API key via Authorization: Bearer pxm_live_... or X-API-Key. Subscribe or mint an MPP credit pack at https://paxiom.org/cloud.html.'
         }
+      };
+    }
+    if (candidate.length > 256) {
+      return {
+        authorized: false,
+        status: 401,
+        error: { code: 'invalid_api_key', message: 'Unrecognized API key.' }
       };
     }
 
@@ -873,9 +1022,11 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       };
     }
 
+    const minNeeded = Math.max(consume, requireAvailable);
+
     if (matchedRecord.isPrepaid) {
       const curRem = typeof matchedRecord.creditsRemaining === 'number' ? matchedRecord.creditsRemaining : 0;
-      if (consume > 0 && curRem < consume) {
+      if (minNeeded > 0 && curRem < minNeeded) {
         return {
           authorized: false,
           status: 429,
@@ -909,7 +1060,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       matchedRecord.usedThisMonth = 0;
     }
 
-    if (consume > 0 && matchedRecord.usedThisMonth + consume > matchedRecord.monthlyQuota) {
+    if (minNeeded > 0 && matchedRecord.usedThisMonth + minNeeded > matchedRecord.monthlyQuota) {
       return {
         authorized: false,
         status: 429,
@@ -939,19 +1090,73 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     };
   }
 
+  function consumeKeyQuota(keyDigest, units = 1, nowMs = Date.now()) {
+    const rec = recordsByDigest.get(keyDigest);
+    if (!rec || units <= 0) return 0;
+    if (rec.isPrepaid) {
+      const curRem = typeof rec.creditsRemaining === 'number' ? rec.creditsRemaining : 0;
+      rec.creditsRemaining = Math.max(0, curRem - units);
+      persistMutation({
+        op: 'usage',
+        keyDigest: rec.keyDigest,
+        creditsRemaining: rec.creditsRemaining
+      });
+      return rec.creditsRemaining;
+    }
+    const pKey = currentMonthKey(nowMs);
+    if (rec.periodKey !== pKey) {
+      rec.periodKey = pKey;
+      rec.usedThisMonth = 0;
+    }
+    rec.usedThisMonth += units;
+    persistMutation({
+      op: 'usage',
+      keyDigest: rec.keyDigest,
+      periodKey: rec.periodKey,
+      usedThisMonth: rec.usedThisMonth
+    });
+    return Math.max(0, rec.monthlyQuota - rec.usedThisMonth);
+  }
+
+  function refundKeyQuota(keyDigest, units = 1, nowMs = Date.now()) {
+    const rec = recordsByDigest.get(keyDigest);
+    if (!rec || units <= 0) return 0;
+    if (rec.isPrepaid) {
+      const curRem = typeof rec.creditsRemaining === 'number' ? rec.creditsRemaining : 0;
+      rec.creditsRemaining = Math.min(rec.monthlyQuota, curRem + units);
+      persistMutation({
+        op: 'usage',
+        keyDigest: rec.keyDigest,
+        creditsRemaining: rec.creditsRemaining
+      });
+      return rec.creditsRemaining;
+    }
+    const pKey = currentMonthKey(nowMs);
+    if (rec.periodKey === pKey) {
+      rec.usedThisMonth = Math.max(0, rec.usedThisMonth - units);
+      persistMutation({
+        op: 'usage',
+        keyDigest: rec.keyDigest,
+        periodKey: rec.periodKey,
+        usedThisMonth: rec.usedThisMonth
+      });
+    }
+    return Math.max(0, rec.monthlyQuota - rec.usedThisMonth);
+  }
+
   async function authorizeProductRequestAsync(
     req,
     requiredProduct,
-    { consume = 1, nowMs = Date.now(), fetchImpl = globalThis.fetch } = {}
+    { consume = 1, requireAvailable = 0, nowMs = Date.now(), fetchImpl = globalThis.fetch } = {}
   ) {
     const candidate = extractBearerOrApiKey(req);
-    if (candidate && candidate.startsWith('pxm_live_')) {
+    if (candidate && candidate.length <= 256 && candidate.startsWith('pxm_live_')) {
       const digestHex = sha256Hex(candidate);
-      if (!recordsByDigest.has(digestHex)) {
+      if (!recordsByDigest.has(digestHex) && !revokedKeyDigests.has(digestHex)) {
         await syncActiveRecordsFromStripe({ fetchImpl, nowMs });
       }
     }
-    return authorizeProductRequest(req, requiredProduct, { consume, nowMs });
+    return authorizeProductRequest(req, requiredProduct, { consume, requireAvailable, nowMs });
   }
 
   async function rotateApiKey(
@@ -971,12 +1176,16 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     };
 
     recordsByDigest.delete(oldKeyDigest);
+    boundedSetAdd(revokedKeyDigests, oldKeyDigest.toLowerCase());
     recordsByDigest.set(newDigest, rotatedRecord);
     if (rotatedRecord.subscriptionId) {
-      digestBySubscriptionId.set(rotatedRecord.subscriptionId, newDigest);
+      boundedMapSet(digestBySubscriptionId, rotatedRecord.subscriptionId, newDigest);
     }
     if (rotatedRecord.checkoutSessionId) {
-      provisionedBySessionId.set(rotatedRecord.checkoutSessionId, newDigest);
+      boundedMapSet(provisionedBySessionId, rotatedRecord.checkoutSessionId, newDigest);
+    }
+    if (rotatedRecord.paymentIntentId) {
+      boundedMapSet(provisionedByPaymentIntentId, rotatedRecord.paymentIntentId, newDigest);
     }
 
     persistMutation({ op: 'revoke', keyDigest: oldKeyDigest });
@@ -990,6 +1199,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       customerId: rotatedRecord.customerId,
       subscriptionId: rotatedRecord.subscriptionId,
       checkoutSessionId: rotatedRecord.checkoutSessionId,
+      paymentIntentId: rotatedRecord.paymentIntentId,
       customerEmail: rotatedRecord.customerEmail,
       createdAt: rotatedRecord.createdAt,
       periodKey: rotatedRecord.periodKey,
@@ -999,6 +1209,9 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
 
     if (rotatedRecord.subscriptionId) {
       await syncSubscriptionKeyMetadata(rotatedRecord.subscriptionId, rotatedRecord, { fetchImpl });
+    }
+    if (rotatedRecord.paymentIntentId) {
+      await syncPaymentIntentKeyMetadata(rotatedRecord.paymentIntentId, rotatedRecord, { fetchImpl });
     }
 
     return {
@@ -1020,11 +1233,25 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     const type = String(event.type || '');
     const obj = (event.data && event.data.object) || {};
 
-    if (type === 'checkout.session.completed') {
+    if (type === 'checkout.session.completed' || type === 'checkout.session.async_payment_succeeded') {
       const meta = obj.metadata || {};
       const plan = meta.paxiom_plan || obj.client_reference_id;
       if (!plan || !STRIPE_PLANS[plan]) {
         return { ok: true, handled: false, reason: 'unrecognized_plan_metadata' };
+      }
+      // Block delayed payment methods (e.g. unverified ACH bank debits) until funds actually settle
+      if (
+        type === 'checkout.session.completed' &&
+        obj.payment_status !== undefined &&
+        obj.payment_status !== 'paid' &&
+        obj.payment_status !== 'no_payment_required'
+      ) {
+        return {
+          ok: true,
+          handled: false,
+          reason: 'awaiting_async_payment_settlement',
+          paymentStatus: obj.payment_status
+        };
       }
       const sid = typeof obj.id === 'string' ? obj.id : null;
       const subscriptionId = typeof obj.subscription === 'string' ? obj.subscription : null;
@@ -1054,7 +1281,11 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       };
     }
 
-    if (type === 'customer.subscription.deleted' || type === 'invoice.payment_failed') {
+    if (
+      type === 'customer.subscription.deleted' ||
+      type === 'invoice.payment_failed' ||
+      type === 'checkout.session.async_payment_failed'
+    ) {
       const subId = typeof obj.subscription === 'string'
         ? obj.subscription
         : (typeof obj.id === 'string' ? obj.id : null);
@@ -1092,7 +1323,13 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
       // Rehydrate directly from webhook metadata if container restarted before seeing this subscription
       const meta = (obj && obj.metadata) || {};
       const metaDigest = typeof meta.paxiom_key_digest === 'string' ? meta.paxiom_key_digest.trim().toLowerCase() : '';
-      if (subId && /^[0-9a-f]{64}$/.test(metaDigest) && resolvedPlan && STRIPE_PLANS[resolvedPlan]) {
+      if (
+        subId &&
+        /^[0-9a-f]{64}$/.test(metaDigest) &&
+        !revokedKeyDigests.has(metaDigest) &&
+        resolvedPlan &&
+        STRIPE_PLANS[resolvedPlan]
+      ) {
         const planCfg = STRIPE_PLANS[resolvedPlan];
         const active = status === 'active' || status === 'trialing';
         const customerId = typeof obj.customer === 'string' ? obj.customer : null;
@@ -1111,13 +1348,14 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
           customerId,
           subscriptionId: subId,
           checkoutSessionId: typeof meta.paxiom_checkout_session_id === 'string' ? meta.paxiom_checkout_session_id : null,
+          paymentIntentId: null,
           customerEmail: null,
           createdAt: new Date(nowMs).toISOString(),
           periodKey: currentMonthKey(nowMs),
           usedThisMonth: 0
         };
         recordsByDigest.set(metaDigest, rec);
-        digestBySubscriptionId.set(subId, metaDigest);
+        boundedMapSet(digestBySubscriptionId, subId, metaDigest);
         return { ok: true, handled: true, action: 'rehydrated_and_updated_subscription', subscriptionId: subId, active, plan: rec.plan };
       }
       return { ok: true, handled: false, reason: 'subscription_not_found' };
@@ -1132,6 +1370,10 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     claimOrResolveSessionApiKey,
     authorizeProductRequest,
     authorizeProductRequestAsync,
+    consumeKeyQuota,
+    refundKeyQuota,
+    hasPaymentIntentBeenRedeemed: (piId) => Boolean(piId && provisionedByPaymentIntentId.has(piId)),
+    syncPaymentIntentKeyMetadata,
     syncActiveRecordsFromStripe,
     rotateApiKey,
     handleStripeEvent,
@@ -1148,6 +1390,7 @@ export function buildBillingPlansCatalog(env = process.env) {
     env.STRIPE_LINK_QUANT_PRO
   );
   const portalLive = isTrustedStripePortalLoginUrl(env.STRIPE_PORTAL_LOGIN_URL);
+  const durableVaultStorage = Boolean(typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim());
   return {
     ok: true,
     merchant: 'Driftbound Labs LLC',
@@ -1155,6 +1398,7 @@ export function buildBillingPlansCatalog(env = process.env) {
     paymentMethods: ['card', 'us_bank_account', 'stripe_mpp_spt'],
     checkoutConfigured: stripeCheckoutLive,
     portalConfigured: portalLive,
+    durableVaultStorage,
     openStandardNote: 'paxiom.receipt.v0, @paxiom/receipts, paxiom-receipts, and public reference verification on api.paxiom.org remain 100% free under MIT.',
     plans: Object.values(STRIPE_PLANS),
     mppCreditPacks: Object.values(STRIPE_MPP_CREDIT_PACKS)
@@ -1522,11 +1766,6 @@ export async function handleMppCreditPackPurchase(
     };
   }
 
-  const pregeneratedKey = `pxm_live_${crypto.randomBytes(24).toString('hex')}`;
-  const pregeneratedDigest = sha256Hex(pregeneratedKey);
-  const pregeneratedPrefix = `${pregeneratedKey.slice(0, 13)}...`;
-  const pregeneratedTenantId = `tnt_${pregeneratedDigest.slice(0, 24)}`;
-
   const stripeApiBase = String(env.STRIPE_API_BASE_URL || DEFAULT_STRIPE_API_BASE).replace(/\/+$/, '');
   const idempotencyKey = `mpp_spt_${sha256Hex(`${pack.id}:${spt}`).slice(0, 40)}`;
   const controller = new AbortController();
@@ -1547,10 +1786,7 @@ export async function handleMppCreditPackPurchase(
         ['shared_payment_granted_token', spt],
         ['description', `${pack.name} (MPP)`],
         ['metadata[paxiom_pack]', pack.id],
-        ['metadata[paxiom_protocol]', 'mpp'],
-        ['metadata[paxiom_key_digest]', pregeneratedDigest],
-        ['metadata[paxiom_key_prefix]', pregeneratedPrefix],
-        ['metadata[paxiom_tenant_id]', pregeneratedTenantId]
+        ['metadata[paxiom_protocol]', 'mpp']
       ]),
       redirect: 'error',
       signal: controller.signal
@@ -1578,12 +1814,48 @@ export async function handleMppCreditPackPurchase(
     clearTimeout(timer);
   }
 
+  const piId = typeof piJson.id === 'string' ? piJson.id : '';
+  const alreadyHasStripeDigest = Boolean(
+    piJson.metadata && typeof piJson.metadata.paxiom_key_digest === 'string' && piJson.metadata.paxiom_key_digest
+  );
+  if (
+    alreadyHasStripeDigest ||
+    (piId && keyStore && typeof keyStore.hasPaymentIntentBeenRedeemed === 'function' && keyStore.hasPaymentIntentBeenRedeemed(piId))
+  ) {
+    return {
+      status: 409,
+      headers: {},
+      body: {
+        ok: false,
+        error: {
+          code: 'payment_intent_already_redeemed',
+          message: 'This Stripe Shared Payment Token / PaymentIntent has already been redeemed for a single-reveal API key.'
+        }
+      }
+    };
+  }
+
   const provisioned = keyStore.provisionApiKey({
     plan: pack.id,
-    customerId: typeof piJson.customer === 'string' ? piJson.customer : `mpp_${piJson.id}`,
-    pregeneratedApiKey: pregeneratedKey,
-    tenantIdOverride: pregeneratedTenantId
+    customerId: typeof piJson.customer === 'string' ? piJson.customer : `mpp_${piId}`,
+    paymentIntentId: piId || null
   });
+  if (!provisioned.apiKey) {
+    return {
+      status: 409,
+      headers: {},
+      body: {
+        ok: false,
+        error: {
+          code: 'payment_intent_already_redeemed',
+          message: 'This Stripe PaymentIntent has already been redeemed.'
+        }
+      }
+    };
+  }
+  if (piId && typeof keyStore.syncPaymentIntentKeyMetadata === 'function') {
+    await keyStore.syncPaymentIntentKeyMetadata(piId, provisioned.record, { fetchImpl });
+  }
   const mppReceiptObj = {
     method: 'stripe',
     reference: String(piJson.id),

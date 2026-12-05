@@ -231,7 +231,12 @@ class CloudVaultSink:
             timeout=self._timeout,
             opener=self._opener,
         )
-        parsed = json.loads(text) if text else None
+        parsed = None
+        if text:
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
         if 200 <= status < 300 and isinstance(parsed, dict):
             return {"ok": True, "status": status, **parsed}
         err_obj = (
@@ -269,7 +274,12 @@ class CloudVaultSink:
             if 200 <= status < 300:
                 return {"ok": True, "status": status, "format": "csv", "csv": text}
             return {"ok": False, "status": status, "format": "csv", "error": {"code": "vault_export_error", "message": f"HTTP {status}"}}
-        parsed = json.loads(text) if text else None
+        parsed = None
+        if text:
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
         if 200 <= status < 300 and isinstance(parsed, dict):
             return {"ok": True, "status": status, "format": "json", **parsed}
         err_obj = (
