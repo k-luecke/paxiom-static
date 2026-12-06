@@ -2,24 +2,24 @@
 
 > Open proof-of-delivery receipt standard for x402-paid and agentic HTTP APIs. x402 proves a payment; Paxiom (`paxiom.receipt.v0`) proves what the payment bought — binding the HTTP request, delivered payload digest (`jcs-sha256` or `raw-sha256`), payment settlement reference, and signer identity into one Ed25519-signed receipt.
 
-Paxiom provides the open MIT **paxiom.receipt.v0** specification (`v0.4.0`), the `x402` v2 `delivery-receipt` extension draft, the zero-dependency `@paxiom/receipts` npm SDK (`0.4.0`, with built-in TypeScript declarations, dual ESM + CommonJS exports, pure WebCrypto `@paxiom/receipts/web` for Cloudflare Workers/Edge/browsers, two-gate Buyer Policy Firewall + `AuthCaptureEscrow` arbiter `@paxiom/receipts/guard`, and offline Ethereum MPT / EIP-1186 / EVM receipt-trie USDC proofs `@paxiom/receipts/proofs`) + CLI + stdio MCP server, the zero-dependency Python 3.10+ reference SDK (`paxiom-receipts==0.4.0` + FastAPI/ASGI middleware), and a free, rate-limited public reference HTTP verifier, preflight scanner & counter-attestation service on Base Mainnet at `https://api.paxiom.org`.
+Paxiom provides the open MIT **paxiom.receipt.v0** specification (`v0.5.0`), the `x402` v2 `delivery-receipt` extension draft, collision-free dual-rail interop across `x402` and Machine Payments Protocol (`MPP` / `WWW-Authenticate: Payment` / Stripe SPT & Tempo `eip155:4217`), the zero-dependency `@paxiom/receipts` npm SDK (`0.5.0`, with built-in TypeScript declarations, dual ESM + CommonJS exports, pure WebCrypto `@paxiom/receipts/web` for Cloudflare Workers/Edge/browsers, two-gate Buyer Policy Firewall + `AuthCaptureEscrow` arbiter `@paxiom/receipts/guard`, offline Ethereum MPT / EIP-1186 / EVM receipt-trie USDC proofs `@paxiom/receipts/proofs`, and hash-chained Cloud Audit Vault client `@paxiom/receipts/cloud` `paxiomCloud`) + CLI + stdio MCP server, the zero-dependency Python 3.10+ reference SDK (`paxiom-receipts==0.5.0` with `paxiom_cloud` + FastAPI/ASGI middleware), and a free, rate-limited public reference HTTP verifier, preflight scanner & counter-attestation service on Base Mainnet at `https://api.paxiom.org`.
 
 Paxiom is maintained as open protocol infrastructure by **Driftbound Labs LLC** (`https://driftboundlabs.com` · `kyle@paxiom.org`).
 
-## Open standard & reference surface (`v0.4.0`)
-1. **Issue & verify locally in Node.js, Cloudflare Workers, & TypeScript (`@paxiom/receipts@0.4.0` on npm):**
+## Open standard & reference surface (`v0.5.0`)
+1. **Issue & verify locally in Node.js, Cloudflare Workers, & TypeScript (`@paxiom/receipts@0.5.0` on npm):**
    - `npm install @paxiom/receipts` (Node >= 18 & pure WebCrypto `@paxiom/receipts/web` for Cloudflare Workers / Deno / Bun / browsers without `nodejs_compat` or `@types/node`, MIT)
-   - Seller middleware: `withPaxiomReceipt` (Fetch / Workers / Next.js) and `createReceiptMiddleware` (Express / Node `http`) — auto-parses `x402` v2 `PAYMENT-SIGNATURE`, `PAYMENT-RESPONSE`, and `PAYMENT-REQUIRED` headers (`parseX402Headers`), hashes JSON (`jcs-sha256`) or binary/text (`raw-sha256`) responses, and emits `Payment-Receipt` + `X-Paxiom-Receipt`
-   - Buyer helpers: `verifyResponseReceipt` (offline `Payment-Receipt` / `X-Paxiom-Receipt` check with conflict-smuggling rejection), `discoverIssuerKeys` (`/.well-known/x402-keys.json` with fallback `/.well-known/paxiom-keys.json`), `preflightX402` (`POST /v1/x402/preflight`), and `verifyReceiptLive` (`POST /v1/receipt/verify-live`)
-   - Core functions: `issueReceipt`, `verifyReceipt`, `generateReceiptKeyPair`, `canonicalize`, `sha256Raw`
+   - Seller middleware: `withPaxiomReceipt` (Fetch / Workers / Next.js) and `createReceiptMiddleware` (Express / Node `http`) — auto-parses `x402` v2 `PAYMENT-SIGNATURE`, `PAYMENT-RESPONSE`, and `PAYMENT-REQUIRED` headers (`parseX402Headers`) plus Machine Payments Protocol `MPP` headers (`parseMppHeaders` / `decodeMppReceiptHeader` across `WWW-Authenticate: Payment`, `Authorization: Payment`, Stripe SPT, and Tempo `eip155:4217`), preserves upstream `mppx` `Payment-Receipt` headers without collision while binding their SHA-256 digest and reference into `X-Paxiom-Receipt`, hashes JSON (`jcs-sha256`) or binary/text (`raw-sha256`) responses, and supports optional tamper-evident compliance retention via `@paxiom/receipts/cloud` (`onReceipt: paxiomCloud({ apiKey })`)
+   - Buyer helpers: `verifyResponseReceipt` (offline `Payment-Receipt` / `X-Paxiom-Receipt` check with conflict-smuggling rejection and dual `x402`/`MPP` compatibility), `@paxiom/receipts/guard` (`extractPaymentChallenges`, `evaluatePreSignPolicy`, `evaluateDeliveryArbiter`, `createGuardedFetch` across `x402` and `WWW-Authenticate: Payment` challenges), `discoverIssuerKeys` (`/.well-known/x402-keys.json` with fallback `/.well-known/paxiom-keys.json` & `did:web`), `preflightX402` (`POST /v1/x402/preflight`), and `verifyReceiptLive` (`POST /v1/receipt/verify-live`)
+   - Core functions: `issueReceipt`, `verifyReceipt`, `generateReceiptKeyPair`, `canonicalize`, `sha256Raw`, `paxiomCloud`
    - CLI: `npx --yes --package=@paxiom/receipts paxiom-receipt` (`keygen`, `issue`, `verify`)
    - Stdio MCP server: `npx --yes --package=@paxiom/receipts paxiom-receipt-mcp` (`verify_receipt`, `explain_receipt`, `issue_receipt`, `preflight_x402_seller`, `verify_receipt_live`)
    - Remote Streamable-HTTP MCP server: `https://api.paxiom.org/mcp` (`io.github.k-luecke/paxiom-receipts` on the Official MCP Registry; discovery card at `https://api.paxiom.org/.well-known/mcp.json`)
-2. **Issue & verify locally in Python (`paxiom-receipts==0.4.0` on PyPI):**
+2. **Issue & verify locally in Python (`paxiom-receipts==0.5.0` on PyPI):**
    - `pip install paxiom-receipts` (Python >= 3.10, PEP 561 `py.typed`, MIT)
    - Zero required dependencies (pure-stdlib RFC 8032 Ed25519 + optional OpenSSL `cryptography` fast path; 100% byte-compatible with Node.js PKCS#8 PEM keys, `jcs-sha256`, and `raw-sha256`).
-   - FastAPI / Starlette ASGI middleware: `PaxiomReceiptMiddleware` + `parse_x402_headers`
-   - Buyer & core helpers: `verify_receipt`, `issue_receipt`, `verify_response_receipt`, `discover_issuer_keys`, `preflight_x402`, `verify_receipt_live`
+   - FastAPI / Starlette ASGI middleware: `PaxiomReceiptMiddleware` + `parse_x402_headers` + `parse_mpp_headers` (`decode_mpp_receipt_header`) + `paxiom_receipts.cloud` (`paxiom_cloud`)
+   - Buyer & core helpers: `verify_receipt`, `issue_receipt`, `verify_response_receipt`, `discover_issuer_keys`, `preflight_x402`, `verify_receipt_live`, `paxiom_cloud`
 3. **Verify offline for free (`POST /v1/receipt/verify` or `verifyReceipt()`):**
    - Checks JSON Schema, RFC 3339 timestamps, `issuer.keyId === signature.keyId`, Ed25519 signature over `canonicalize({ receiptVersion, payload })`, optional seller signer authorization (`expectedIssuerPublicKeys` and `expectedPayTo` -> `unauthorized_issuer`), `jcs-sha256` or `raw-sha256` output-hash binding, CAIP-2 EVM + Solana `transactionHash` formats, and `trustedVerifierPublicKeys` (or alias `trustedPaxiomPublicKeys`) enforcement whenever `checkedByVerifier: true` / `checkedByPaxiom: true`.
 4. **Verify on-chain settlement + counter-attestation (`POST /v1/receipt/verify-live`):**
@@ -45,6 +45,7 @@ Every verification returns one deterministic trust state (`verified`, `valid_sig
 - Local WebCrypto browser receipt & x402 header inspector (`connect-src 'none'`): https://paxiom.org/verify.html
 - x402 v2 Delivery Receipt Extension draft: https://paxiom.org/standards/receipts/v0/x402-delivery-receipt-extension.md
 - API & SDK docs: https://paxiom.org/api.html
+- Cloud Audit Vault & Signed EVM Pre-Flight: https://paxiom.org/cloud.html
 - Live public reference verifier index: https://api.paxiom.org/
 - Published verifier Ed25519 keys: https://api.paxiom.org/.well-known/x402-keys.json
 - Live OpenAPI spec: https://api.paxiom.org/openapi.json

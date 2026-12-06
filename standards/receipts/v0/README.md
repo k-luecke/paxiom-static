@@ -1,12 +1,23 @@
-# Paxiom Receipt v0 (`@paxiom/receipts` `v0.4.0` & `paxiom-receipts` `v0.4.0`)
+# Paxiom Receipt v0 (`@paxiom/receipts` `v0.5.0` & `paxiom-receipts` `v0.5.0`)
 
-**License:** MIT · **Status:** Open protocol specification, conformance vectors, zero-dependency Node.js (ESM + CommonJS), Cloudflare Workers / WebCrypto (`@paxiom/receipts/web`), Offline MPT & EIP-1186 Proofs (`@paxiom/receipts/proofs`), & Python SDKs, and free public reference verifier (`https://api.paxiom.org`).
+**License:** MIT · **Status:** Open protocol specification, conformance vectors, zero-dependency Node.js (ESM + CommonJS), Cloudflare Workers / WebCrypto (`@paxiom/receipts/web`), Buyer Policy Firewall (`@paxiom/receipts/guard`), Offline MPT & EIP-1186 Proofs (`@paxiom/receipts/proofs`), Cloud Audit Vault Client (`@paxiom/receipts/cloud`), & Python SDKs (`x402` + `MPP`), and free public reference verifier (`https://api.paxiom.org`).
 
 > **x402 proves a payment. Paxiom proves what the payment bought.**
 
-A **`paxiom.receipt.v0` delivery receipt** binds **HTTP request, `x402` payment terms, settlement claim, and delivered response payload** into a single Ed25519-signed envelope carried in `Payment-Receipt` (and `X-Paxiom-Receipt`). It is **100% open, free, and vendor-neutral**: any `x402` resource server on Base, EVM, Circle Arc, or Solana can mint receipts offline with zero dependencies, and any buyer wallet or agent router can verify them with only a public key.
+A **`paxiom.receipt.v0` delivery receipt** binds **HTTP request, `x402` or Machine Payments Protocol (`MPP`) payment terms, settlement claim, and delivered response payload** into a single Ed25519-signed envelope carried in `Payment-Receipt` (and `X-Paxiom-Receipt`). It is **100% open, free, and vendor-neutral**: any `x402` or `MPP` resource server on Base, EVM, Circle Arc, Tempo, Stripe SPT, or Solana can mint receipts offline with zero dependencies, and any buyer wallet or agent router can verify them with only a public key.
 
 See [`x402-delivery-receipt-extension.md`](./x402-delivery-receipt-extension.md) for the formal **`x402` v2 `delivery-receipt` extension specification**.
+
+## What's New in `v0.5.0`
+
+- **Collision-Free Machine Payments Protocol (`MPP` / `mpp.dev`) + `x402` Dual-Rail Support (`withPaxiomReceipt`, `createReceiptMiddleware`, `PaxiomReceiptMiddleware`, `verifyResponseReceipt`):**
+  - Auto-parses both `x402` v2 headers (`parseX402Headers`) and `MPP` headers (`parseMppHeaders` / `decodeMppReceiptHeader` across `WWW-Authenticate: Payment`, `Authorization: Payment`, Stripe Shared Payment Tokens `spt`, and Tempo `eip155:4217` / `eip155:42431`).
+  - **Zero header collision with `mppx`:** When an upstream `mppx` seller emits its own `Payment-Receipt` settlement header, Paxiom preserves `Payment-Receipt` untouched and cryptographically binds its SHA-256 digest and payment reference into `X-Paxiom-Receipt`; buyer verifiers (`verifyResponseReceipt` / `verify_response_receipt`) validate both single-rail and dual-rail responses transparently while rejecting conflicting `paxiom.receipt.v0` header smuggling.
+- **`WWW-Authenticate: Payment` Challenge Parsing in `@paxiom/receipts/guard` (`paxiom_receipts.guard`):**
+  - `extractPaymentChallenges` and `evaluatePreSignPolicy` parse RFC 9110 `WWW-Authenticate: Payment` challenges alongside `x402` `PAYMENT-REQUIRED` headers so buyer spend caps, origin allow/deny lists, and recipient pinning apply uniformly across `x402` and `MPP`.
+- **Zero-Dependency Cloud Audit Vault Client (`@paxiom/receipts/cloud` & Python `paxiom_receipts.cloud`):**
+  - `paxiomCloud({ apiKey })` / `paxiom_cloud(api_key=...)` (`createCloudVaultSink` / `create_cloud_vault_sink`) plugs directly into `onReceipt` (and `@paxiom/receipts/guard` events) for tamper-evident SHA-256 hash-chained receipt retention, automatic Base USDC `verified_settled` RPC counter-attestation, and formula-safe CSV / Ed25519-signed JSON compliance exports (`listEntries`, `exportAudit`), alongside Paxiom-signed Base/EVM `Multicall3` pre-flight simulation (`POST /v1/evm/preflight`).
+- **Dual ESM + CommonJS (`nodenext`) & Python `0.5.0` Parity:** Every subpath (`.`, `./web`, `./guard`, `./proofs`, `./cloud`) ships native ESM (`.mjs` / `.d.mts`) and CommonJS (`require()`, `.cjs` / `.d.cts`) with 100% Python `paxiom-receipts==0.5.0` parity.
 
 ## What's New in `v0.4.0`
 

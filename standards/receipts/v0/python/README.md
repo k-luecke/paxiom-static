@@ -1,9 +1,9 @@
-# `paxiom-receipts` (Python Reference SDK — `v0.4.0`)
+# `paxiom-receipts` (Python Reference SDK — `v0.5.0`)
 
-Zero-dependency Python 3.10+ reference implementation of **`paxiom.receipt.v0`** — open MIT cryptographic proof-of-delivery receipts (`Payment-Receipt` / `X-Paxiom-Receipt`), two-gate buyer policy firewall & `AuthCaptureEscrow` arbiter (`paxiom_receipts.guard`), offline Ethereum MPT / EIP-1186 state & EVM receipt-trie USDC settlement verifier (`paxiom_receipts.proofs`), seller key discovery (`/.well-known/x402-keys.json`), pre-payment `x402` seller readiness checks, live Base USDC settlement verification, and FastAPI / Starlette ASGI middleware.
+Zero-dependency Python 3.10+ reference implementation of **`paxiom.receipt.v0`** — open MIT cryptographic proof-of-delivery receipts (`Payment-Receipt` / `X-Paxiom-Receipt`) with collision-free `x402` + Machine Payments Protocol (`MPP` / `WWW-Authenticate: Payment` / Stripe SPT & Tempo `eip155:4217`) interop, two-gate buyer policy firewall & `AuthCaptureEscrow` arbiter (`paxiom_receipts.guard`), offline Ethereum MPT / EIP-1186 state & EVM receipt-trie USDC settlement verifier (`paxiom_receipts.proofs`), hash-chained Cloud Audit Vault client (`paxiom_receipts.cloud` / `paxiom_cloud`), seller key discovery (`/.well-known/x402-keys.json`), pre-payment `x402` seller readiness checks, live Base USDC settlement verification, and FastAPI / Starlette ASGI middleware.
 
 - **Zero required dependencies:** Ships pure-stdlib RFC 8032 Ed25519, 24-round Ethereum Keccak-256, strict Yellow Paper RLP, and Modified Merkle-Patricia Trie (MPT) implementations.
-- **100% byte-compatible with [`@paxiom/receipts`](https://www.npmjs.com/package/@paxiom/receipts) (`0.4.0`, Node.js / WebCrypto):** Shares identical PKCS#8 PEM keys, RFC 8785 JCS (`jcs-sha256`) and non-JSON (`raw-sha256`) payload hashing, `paxiom.root.v0` signed block root attestations, offline EIP-1186 & EVM receipt-trie proofs (Ethereum, Base, Arbitrum, Optimism, Polygon, Circle Arc), `ERC-8021` Builder Code & `x402` CBOR attribution suffixes (`encode_erc8021_suffix`, `append_erc8021_suffix`, `decode_erc8021_suffix`), `x402` v2 header auto-parsing (CAIP-2 EVM & Solana), `Payment-Receipt` + `X-Paxiom-Receipt` headers, and all deterministic trust states.
+- **100% byte-compatible with [`@paxiom/receipts`](https://www.npmjs.com/package/@paxiom/receipts) (`0.5.0`, Node.js / WebCrypto):** Shares identical PKCS#8 PEM keys, RFC 8785 JCS (`jcs-sha256`) and non-JSON (`raw-sha256`) payload hashing, `paxiom.root.v0` signed block root attestations, offline EIP-1186 & EVM receipt-trie proofs (Ethereum, Base, Arbitrum, Optimism, Polygon, Circle Arc), `ERC-8021` Builder Code & `x402` CBOR attribution suffixes (`encode_erc8021_suffix`, `append_erc8021_suffix`, `decode_erc8021_suffix`), `x402` v2 + `MPP` header auto-parsing (`parse_x402_headers`, `parse_mpp_headers`, `decode_mpp_receipt_header`, CAIP-2 EVM, Tempo, Stripe SPT, & Solana), `paxiom_cloud` (`@paxiom/receipts/cloud`), collision-free `Payment-Receipt` + `X-Paxiom-Receipt` headers, and all deterministic trust states.
 - **Inline PEP 561 types (`py.typed`):** Full type hints for `mypy`, `pyright`, and IDE autocomplete.
 
 ## Install
@@ -18,7 +18,7 @@ pip install "paxiom-receipts[fast]"
 
 ## Seller Quickstart (FastAPI / Starlette / Litestar ASGI)
 
-`PaxiomReceiptMiddleware` automatically decodes `x402` v2 `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` headers, hashes JSON (`jcs-sha256`) or Markdown/text/binary (`raw-sha256`) 2xx responses up to 256 KiB, and attaches signed `Payment-Receipt` and `X-Paxiom-Receipt` headers:
+`PaxiomReceiptMiddleware` automatically decodes `x402` v2 `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` headers and collision-free Machine Payments Protocol (`MPP`) headers (`Authorization: Payment` / upstream `mppx` `Payment-Receipt`), hashes JSON (`jcs-sha256`) or Markdown/text/binary (`raw-sha256`) 2xx responses up to 256 KiB, attaches signed `Payment-Receipt` and `X-Paxiom-Receipt` headers, and supports optional Cloud Audit Vault streaming via `on_receipt=paxiom_cloud(api_key=...)`:
 
 ```python
 import os
@@ -84,5 +84,5 @@ if check["trustState"] == "settlement_claimed_not_checked":
 - **`x402` Extension Spec:** <https://paxiom.org/standards/receipts/v0/x402-delivery-receipt-extension.md>
 - **Specification & Vectors:** <https://paxiom.org/receipts.html>
 - **Free Public Verifier & Keys:** <https://api.paxiom.org/.well-known/x402-keys.json>
-- **MCP Server (`0.4.0`):** <https://api.paxiom.org/mcp>
+- **MCP Server (`0.5.0`):** <https://api.paxiom.org/mcp>
 - **TypeScript / Node.js SDK:** [`@paxiom/receipts`](https://www.npmjs.com/package/@paxiom/receipts)
