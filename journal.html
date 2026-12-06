@@ -334,7 +334,7 @@ a:hover { color: var(--red); }
     <div class="meta">
       <span>Sheet PXM-J-100</span><span class="sep">&middot;</span>
       <span>10 Public Prints</span><span class="sep">&middot;</span>
-      <span>Updated 2026.11</span>
+      <span>Updated 2026.12</span>
     </div>
   </header>
 
@@ -353,12 +353,12 @@ a:hover { color: var(--red); }
   <section class="status-key" aria-labelledby="key-status">
     <div class="status-key-header">
       <span id="key-status">Current Engineering State</span>
-      <span>2026.11</span>
+      <span>2026.12</span>
     </div>
     <div class="status-key-grid">
       <div class="status-key-cell">
         <div class="label">Open Standard</div>
-        <div class="value"><strong>Paxiom Receipts (<code>paxiom.receipt.v0</code> &middot; <code>v0.4.0</code>)</strong> &mdash; MIT specification, <code>x402</code> v2 <code>delivery-receipt</code> extension draft, <code>@paxiom/receipts@0.4.0</code> on npm, <code>paxiom-receipts==0.4.0</code> on PyPI, Official MCP Registry (<code>io.github.k-luecke/paxiom-receipts</code>), and free public Base Mainnet reference verifier on <code>api.paxiom.org</code>.</div>
+        <div class="value"><strong>Paxiom Receipts (<code>paxiom.receipt.v0</code> &middot; <code>v0.5.0</code>)</strong> &mdash; MIT specification, <code>x402</code> v2 <code>delivery-receipt</code> extension draft, collision-free <code>x402</code> + <code>MPP</code> dual-rail interop, <code>@paxiom/receipts@0.5.0</code> on npm, <code>paxiom-receipts==0.5.0</code> on PyPI, Official MCP Registry (<code>io.github.k-luecke/paxiom-receipts</code>), and free public Base Mainnet reference verifier on <code>api.paxiom.org</code>.</div>
       </div>
       <div class="status-key-cell">
         <div class="label">R&amp;D Substrate Track</div>
@@ -385,8 +385,8 @@ a:hover { color: var(--red); }
       <div class="log-entry">
         <div class="log-date">2026.12.05 &middot; v0.5.0</div>
         <ul>
-          <li>Released <code>@paxiom/receipts@0.5.0</code> and <code>paxiom-receipts==0.5.0</code> with collision-free dual-protocol support across both <code>x402</code> and Machine Payments Protocol (<code>MPP</code> &mdash; <code>WWW-Authenticate: Payment</code>, <code>Authorization: Payment</code>, Stripe Shared Payment Tokens, and Tempo <code>eip155:4217</code> / <code>eip155:42431</code>): seller middleware preserves upstream <code>mppx</code> <code>Payment-Receipt</code> headers while binding their SHA-256 digest and payment reference into signed <code>X-Paxiom-Receipt</code> headers</li>
-          <li>Added zero-dependency <a href="/cloud.html">Paxiom Cloud Audit Vault</a> sinks (<code>paxiomCloud</code> / <code>paxiom_cloud</code>) for tamper-evident SHA-256 hash-chained receipt &amp; spend-firewall compliance retention, automatic Base USDC settlement counter-attestation, formula-safe CSV/JSON audit export, and Paxiom-signed Base/EVM pre-flight simulation (<code>/v1/evm/preflight</code>)</li>
+          <li>Released <code>@paxiom/receipts@0.5.0</code> on npm, <code>paxiom-receipts==0.5.0</code> on PyPI, and <code>io.github.k-luecke/paxiom-receipts@0.5.0</code> on the Official MCP Registry with collision-free dual-rail support across both <code>x402</code> and Machine Payments Protocol (<code>MPP</code> &mdash; <code>WWW-Authenticate: Payment</code>, <code>Authorization: Payment</code>, Stripe Shared Payment Tokens, and Tempo <code>eip155:4217</code> / <code>eip155:42431</code>) in <code>middleware.mjs</code>, <code>asgi.py</code>, <code>verifyResponseReceipt</code>, and <code>@paxiom/receipts/guard</code>: seller middleware preserves upstream <code>mppx</code> <code>Payment-Receipt</code> headers while binding their SHA-256 digest and payment reference into signed <code>X-Paxiom-Receipt</code> headers</li>
+          <li>Added zero-dependency <a href="/cloud.html">Paxiom Cloud Audit Vault</a> clients (<code>@paxiom/receipts/cloud</code> <code>paxiomCloud</code> &amp; <code>paxiom_receipts.cloud</code> <code>paxiom_cloud</code>) for tamper-evident SHA-256 hash-chained receipt &amp; spend-firewall compliance retention, automatic Base USDC settlement counter-attestation, formula-safe CSV/JSON audit export, and Paxiom-signed Base/EVM <code>Multicall3</code> pre-flight simulation (<code>/v1/evm/preflight</code>)</li>
         </ul>
       </div>
 
@@ -659,7 +659,7 @@ a:hover { color: var(--red); }
 
   <footer class="sheet-footer">
     <div>Paxiom &middot; paxiom.org &middot; A <a href="https://driftboundlabs.com">Driftbound Labs</a> Product (&copy; 2026 Driftbound Labs LLC)</div>
-    <div>Public &middot; Updated 2026.11</div>
+    <div>Public &middot; Updated 2026.12</div>
     <div class="sheet-id">PXM-J-100 &middot; Build Journal</div>
   </footer>
 

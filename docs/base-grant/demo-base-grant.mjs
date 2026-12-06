@@ -32,7 +32,7 @@ const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const SPOOF_TOKEN = '0x1111111111111111111111111111111111111111';
 
 console.log('========================================================================');
-console.log(' PAXIOM (@paxiom/receipts v0.4.0) — BASE x402 AGENT SECURITY & PROOFS');
+console.log(' PAXIOM (@paxiom/receipts v0.5.0) — BASE x402 AGENT SECURITY & PROOFS');
 console.log('========================================================================\n');
 
 // ─── BEAT 1: Pre-Sign Buyer Policy Firewall (Gate 1) ─────────────────────
@@ -83,14 +83,14 @@ console.log('[2/3] ERC-8021 — Base Builder Code & x402 Calldata Attribution');
 const annotatedCalldata = appendErc8021Suffix('0x3009e3be', {
   appCode: builderCode,
   walletCode: 'coinbase-agentkit',
-  serviceCodes: ['paxiom-receipts-v0.4']
+  serviceCodes: ['paxiom-receipts-v0.5']
 });
 const decodedAttr = decodeErc8021Suffix(annotatedCalldata);
 console.log(`  ✓ Appended Schema 2 suffix (${annotatedCalldata.length / 2 - 1} bytes)`);
 console.log(`  ✓ Decoded backwards from 0x8021...8021:`, JSON.stringify(decodedAttr.attribution), '\n');
 
 // ─── BEAT 3: Offline Base Mainnet Receipt-Trie MPT Proof + Gate 2 Arbiter
-console.log('[3/3] v0.4.0 OFFLINE BASE MAINNET OP-STACK (0x7e/0x02) MPT SETTLEMENT PROOF');
+console.log('[3/3] v0.5.0 OFFLINE BASE MAINNET OP-STACK (0x7e/0x02) MPT SETTLEMENT PROOF');
 const sellerKp = await generateReceiptKeyPair({ keyId: 'base-seller-01' });
 const witnessKp = await generateReceiptKeyPair({ keyId: 'base-root-witness-01' });
 const payload = { chain: 'eip155:8453', block: fixture.blockNumber, bestBid: '3412.55', verified: true };

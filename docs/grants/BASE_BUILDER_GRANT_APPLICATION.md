@@ -1,4 +1,4 @@
-# Base Builder Grants Application — Paxiom (`@paxiom/receipts` v0.4.0)
+# Base Builder Grants Application — Paxiom (`@paxiom/receipts` v0.5.0)
 
 > **Portal:** Base Builder Grants (Cohort / Rolling Submission — Up to \$5,000 + Builder Stack Credits + Base GTM)  
 > **Primary Track:** AI Agents for Commerce, `x402` Protocol Implementations & Autonomous Trading  
@@ -24,7 +24,7 @@
 ---
 
 ## 3. Team Background
-Kyle Luecke is the founder and systems engineer behind **Driftbound Labs LLC**, building zero-dependency cryptographic verification infrastructure, EVM execution simulators (`revm`), and high-reliability protocol tooling on Base. Over the past two quarters, Kyle designed, audited (closing 181 security & conformance findings across four repos), and shipped the `paxiom.receipt.v0` (`v0.4.0`) specification, zero-dependency TypeScript/WebCrypto (`@paxiom/receipts`) and Python (`paxiom-receipts`) SDKs, an airgapped browser receipt inspector, an Official MCP Registry server, a live Base Mainnet `IntentAndHookSolver` (`ExecutorV3`), and upstream security/receipt PRs to `coinbase/agentkit` (`#1660`) and `x402-foundation/x402` (`#4289`).
+Kyle Luecke is the founder and systems engineer behind **Driftbound Labs LLC**, building zero-dependency cryptographic verification infrastructure, EVM execution simulators (`revm`), and high-reliability protocol tooling on Base. Over the past two quarters, Kyle designed, audited (closing 181 security & conformance findings across four repos), and shipped the `paxiom.receipt.v0` (`v0.5.0`) specification, zero-dependency TypeScript/WebCrypto (`@paxiom/receipts`) and Python (`paxiom-receipts`) SDKs, an airgapped browser receipt inspector, an Official MCP Registry server, a live Base Mainnet `IntentAndHookSolver` (`ExecutorV3`), and upstream security/receipt PRs to `coinbase/agentkit` (`#1660`) and `x402-foundation/x402` (`#4289`).
 
 ---
 
@@ -33,8 +33,8 @@ Kyle Luecke is the founder and systems engineer behind **Driftbound Labs LLC**, 
 - **Airgapped Local Browser Inspector:** `https://paxiom.org/verify.html`
 - **Live Base Mainnet Verifier & Remote MCP Server:** `https://api.paxiom.org` (`https://api.paxiom.org/version`, `https://api.paxiom.org/stats`)
 - **Cloud Audit Vault & Signed Base Pre-Flight API:** `https://paxiom.org/cloud.html`
-- **npm Package (`v0.4.0`, zero deps):** `https://www.npmjs.com/package/@paxiom/receipts`
-- **PyPI Package (`zero deps`):** `https://pypi.org/project/paxiom-receipts/`
+- **npm Package (`v0.5.0`, zero deps):** `https://www.npmjs.com/package/@paxiom/receipts`
+- **PyPI Package (`v0.5.0`, zero deps):** `https://pypi.org/project/paxiom-receipts/`
 - **Official MCP Registry:** `io.github.k-luecke/paxiom-receipts`
 - **Upstream Coinbase AgentKit PR:** `https://github.com/coinbase/agentkit/pull/1660`
 - **Upstream `x402` Foundation Docs PR:** `https://github.com/x402-foundation/x402/pull/4289`
@@ -108,7 +108,7 @@ We keep the `paxiom.receipt.v0` standard, SDKs, and public reference verifier **
 
 ## 11. Base Builder Code (`ERC-8021` Attribution)
 - **Builder Code:** *(paste your registered `bc_...` code from `base.dev`)*
-- **Native SDK Integration:** `@paxiom/receipts@0.4.0` (`@paxiom/receipts/proofs` and `paxiom_receipts.proofs`) ships zero-dependency **ERC-8021 Schema 2** calldata encoders and decoders (`encodeErc8021Suffix`, `appendErc8021Suffix`, `decodeErc8021Suffix`) that tag Base `x402` settlement transactions and `PaxiomRootRegistry.anchorBlockRoots` calls with `{ appCode, walletCode, serviceCodes: ['paxiom-receipts-v0.4'] }` ending in `0x80218021802180218021802180218021`.
+- **Native SDK Integration:** `@paxiom/receipts@0.5.0` (`@paxiom/receipts/proofs` and `paxiom_receipts.proofs`) ships zero-dependency **ERC-8021 Schema 2** calldata encoders and decoders (`encodeErc8021Suffix`, `appendErc8021Suffix`, `decodeErc8021Suffix`) that tag Base `x402` settlement transactions and `PaxiomRootRegistry.anchorBlockRoots` calls with `{ appCode, walletCode, serviceCodes: ['paxiom-receipts-v0.5'] }` ending in `0x80218021802180218021802180218021`.
 
 ---
 

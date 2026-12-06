@@ -3,7 +3,7 @@
 > **Program:** Circle Developer Grants (Arc & Circle Developer Platform — Tiered Non-Dilutive USDC)  
 > **Strategic Focus Area:** Agentic Economic Activity (Autonomous AI Agents, `x402`, Policy-Controlled USDC Wallets & Verifiable Settlement)  
 > **Proposed Grant Size:** `\$25,000 USDC` across 3 verifiable engineering & adoption milestones  
-> **Current Baseline:** `v0.4.0` already live in production (`npm`, `PyPI`, Official MCP Registry, `https://paxiom.org`, `https://api.paxiom.org`) with Circle **Arc (`eip155:5042` / `eip155:5042002`)** & **EIP-3009 USDC** primitives already shipped in open-source MIT code.
+> **Current Baseline:** `v0.5.0` already live in production (`npm`, `PyPI`, Official MCP Registry, `https://paxiom.org`, `https://api.paxiom.org`) with Circle **Arc (`eip155:5042` / `eip155:5042002`)** & **EIP-3009 USDC** primitives already shipped in open-source MIT code.
 
 ---
 
@@ -33,7 +33,7 @@ Autonomous AI agents are rapidly adopting **USDC** and **`x402`** to pay for API
 ## 3. Proven Shipping Track Record & Live Traction
 - **Entity & Lead:** Driftbound Labs LLC — Kyle W. Luecke (Systems & Cryptography Engineer).
 - **100% Shipped Code (Zero Slideware):**
-  - **Specification & Dual Zero-Dep SDKs (`v0.4.0`):** `https://paxiom.org` · `https://github.com/k-luecke/paxiom-static` · npm `@paxiom/receipts` · PyPI `paxiom-receipts`.
+  - **Specification & Dual Zero-Dep SDKs (`v0.5.0`):** `https://paxiom.org` · `https://github.com/k-luecke/paxiom-static` · npm `@paxiom/receipts` · PyPI `paxiom-receipts`.
   - **Airgapped WebCrypto Browser Verifier:** `https://paxiom.org/verify.html` (strict `connect-src 'none'` CSP verifying Ed25519 signatures and EVM MPT proofs entirely in-browser).
   - **Live Verifier & Official MCP Registry Server (`io.github.k-luecke/paxiom-receipts`):** `https://api.paxiom.org` (`1,792` 30-day npm downloads; `70` MCP tool executions, `35` HTTP offline verifications, and `19` live `x402` preflight scans separated transparently from `1,049` OpenAPI reads and `10,193` MCP JSON-RPC registry probes on `GET /stats`).
   - **Ecosystem Adoption:** Upstream PRs open in `coinbase/agentkit#1660` and `x402-foundation/x402#4289`, merged in `punkpeye/awesome-remote-mcp-servers#4800`, plus 6 open integration PRs across live `x402` APIs and MCP wallets.
@@ -55,7 +55,7 @@ Autonomous AI agents are rapidly adopting **USDC** and **`x402`** to pay for API
   1. Ship `@paxiom/receipts/circle` (Node/TS/Workers) and `paxiom_receipts.circle` (Python) drop-in adapters wrapping **Circle Programmable Wallets** (Developer-Controlled & User-Controlled agent wallets) with Paxiom's Gate 1 `evaluatePreSignPolicy` (per-call/rolling USDC caps, `payTo` origin pinning, counterfeit asset blocking) and Gate 2 `evaluateDeliveryArbiter`.
   2. Add first-class `circle-nanopayments` payment scheme verification to `paxiom.receipt.v0` so high-frequency micro-batched USDC API calls carry cryptographic per-response delivery receipts without per-call L1 gas overhead.
   3. Publish an end-to-end runnable reference template ("Autonomous Treasury-Guarded AI Agent on Arc + Circle Programmable Wallets + Paxiom Cloud Audit Vault").
-- **Acceptance Criteria:** Published `v0.5.0` npm + PyPI release, `100%` passing CI test vectors, and public developer tutorial + video walkthrough.
+- **Acceptance Criteria:** Published `v0.6.0` npm + PyPI release, `100%` passing CI test vectors, and public developer tutorial + video walkthrough.
 
 ### Milestone 3 — CCTP v2 Cross-Chain USDC Receipt Verification & Ecosystem Onboarding (`\$7,500 USDC` · Weeks 8–10)
 - **Deliverables:**

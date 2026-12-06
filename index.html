@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Paxiom — Open Delivery Receipt Standard for x402 &amp; Paid HTTP APIs</title>
-<meta name="description" content="paxiom.receipt.v0 (v0.4.0) binds HTTP requests, canonical JSON or raw binary response digests, signer identity, and on-chain settlement into an Ed25519-signed Payment-Receipt header. Free MIT TypeScript &amp; Python SDKs and public reference verifier.">
+<meta name="description" content="paxiom.receipt.v0 (v0.5.0) binds HTTP requests, canonical JSON or raw binary response digests, signer identity, and on-chain settlement into an Ed25519-signed Payment-Receipt header across x402 and MPP APIs. Free MIT TypeScript &amp; Python SDKs and public reference verifier.">
 <meta property="og:title" content="Paxiom — Open Delivery Receipt Standard for x402 &amp; Paid HTTP APIs">
 <meta property="og:description" content="Open MIT Ed25519 delivery receipt standard (paxiom.receipt.v0), zero-dependency Node/Python SDKs, MCP server, and free public Base Mainnet reference verifier.">
 <meta property="og:url" content="https://paxiom.org/">
@@ -341,7 +341,7 @@ curl -sX POST https://api.paxiom.org/v1/receipt/verify-live \
         <tr>
           <td><code>@paxiom/receipts</code><br><code>paxiom-receipts</code></td>
           <td>Free (MIT)</td>
-          <td>Zero-dependency Node &ge;18 and Python &ge;3.10 SDKs for <code>jcs-sha256</code> &amp; <code>raw-sha256</code> payload binding, Ed25519 signing, <code>x402</code> v2 header parsing, key discovery, and offline verification.</td>
+          <td>Zero-dependency Node &ge;18 and Python &ge;3.10 SDKs (<code>v0.5.0</code>) for <code>jcs-sha256</code> &amp; <code>raw-sha256</code> payload binding, Ed25519 signing, collision-free <code>x402</code> v2 + <code>MPP</code> (<code>WWW-Authenticate: Payment</code>, Stripe SPT &amp; Tempo <code>eip155:4217</code>) header parsing, buyer spend firewall (<code>/guard</code>), offline EVM MPT proofs (<code>/proofs</code>), <a href="/cloud.html">Cloud Audit Vault</a> sink (<code>paxiomCloud</code> / <code>paxiom_cloud</code>), key discovery, and offline verification.</td>
         </tr>
         <tr>
           <td><code>paxiom-receipt-mcp</code></td>
