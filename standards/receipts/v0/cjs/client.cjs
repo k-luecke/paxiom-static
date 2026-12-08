@@ -351,6 +351,9 @@ function verifyResponseReceipt(responseOrHeaders, options = {}) {
     if (options.expectedPayTo) {
       verifyOpts.expectedPayTo = options.expectedPayTo;
     }
+    if (options.expectedPayer) {
+      verifyOpts.expectedPayer = options.expectedPayer;
+    }
     const trusted = options.trustedVerifierPublicKeys || options.trustedPaxiomPublicKeys;
     verifyOpts.trustedVerifierPublicKeys = Array.isArray(trusted)
       ? trusted

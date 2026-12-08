@@ -11,4 +11,6 @@ COPY standards/receipts/v0/bin ./bin
 
 ENV NODE_ENV=production
 
+USER node
+
 CMD ["node", "/app/mcp/server.mjs"]

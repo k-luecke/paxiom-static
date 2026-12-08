@@ -9,6 +9,7 @@ import { generateReceiptKeyPair, issueReceipt } from '../../standards/receipts/v
 export const BASE_MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11';
 export const BASE_WETH_ADDRESS = '0x4200000000000000000000000000000000000006';
 export const BASE_USDC_ADDRESS = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
+export const BASE_DEPLOYED_SOLVER_V3 = '0x86917ddb7b3ee763d1f30c1e8c6355b819752e5b';
 
 const BASE_UNIV3_QUOTER_V2 = '0x3d4e44eb1374240ce5f1b871ab261cd16335b76a';
 const BASE_PCS_V3_QUOTER_V2 = '0xb048bbc1ee6b733fffcfb9e9cef7375518e25997';

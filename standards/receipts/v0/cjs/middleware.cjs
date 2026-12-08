@@ -117,7 +117,7 @@ function parseX402Headers(arg1 = {}, responseHeaders = null) {
 
   const payTo = (accepted && accepted.payTo) || (auth && auth.to) || null;
   const payer = (resObj && resObj.payer) || (auth && auth.from) || null;
-  const settlementFailed = Boolean(resObj && resObj.success === false);
+  const settlementFailed = Boolean(resObj && (resObj.success === false || Boolean(resObj.errorReason)));
 
   return {
     txHash,
@@ -564,7 +564,7 @@ function createReceiptMiddleware(options = {}) {
                   ...paymentDefaults,
                   ...(dynamicPayment || {}),
                   settlement: {
-                    status: (useMpp && parsedMpp.settlementFailed)
+                    status: (useMpp ? parsedMpp.settlementFailed : parsedX402.settlementFailed)
                       ? 'failed'
                       : (txHash
                         ? 'claimed_not_checked'

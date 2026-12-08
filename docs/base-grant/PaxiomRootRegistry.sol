@@ -15,7 +15,8 @@ contract PaxiomRootRegistry {
         uint8 finalityTier; // 1 = l2-sequencer-attested, 2 = l1-sync-finalized, 3 = bft-finalized
     }
 
-    address public immutable attester;
+    address public attester;
+    address public pendingAttester;
     uint256 public latestAnchoredBlock;
     mapping(uint256 => RootRecord) public rootsByBlock;
 
@@ -28,12 +29,34 @@ contract PaxiomRootRegistry {
         address attester
     );
 
+    event AttesterTransferStarted(address indexed previousAttester, address indexed newAttester);
+    event AttesterTransferred(address indexed previousAttester, address indexed newAttester);
+
     error UnauthorizedAttester();
     error ZeroRoot();
+    error FutureBlockNumber(uint256 blockNumber, uint256 currentBlock);
+    error InvalidFinalityTier(uint8 finalityTier);
+    error ConflictingRootOverwrite(uint256 blockNumber);
+    error FinalityTierNotMonotonic(uint8 existingTier, uint8 newTier);
 
     constructor(address initialAttester) {
         if (initialAttester == address(0)) revert UnauthorizedAttester();
         attester = initialAttester;
+    }
+
+    function transferAttester(address newAttester) external {
+        if (msg.sender != attester) revert UnauthorizedAttester();
+        if (newAttester == address(0)) revert UnauthorizedAttester();
+        pendingAttester = newAttester;
+        emit AttesterTransferStarted(attester, newAttester);
+    }
+
+    function acceptAttester() external {
+        if (msg.sender != pendingAttester) revert UnauthorizedAttester();
+        address previous = attester;
+        attester = pendingAttester;
+        pendingAttester = address(0);
+        emit AttesterTransferred(previous, msg.sender);
     }
 
     function anchorBlockRoots(
@@ -44,8 +67,24 @@ contract PaxiomRootRegistry {
         uint8 finalityTier
     ) external {
         if (msg.sender != attester) revert UnauthorizedAttester();
+        if (blockNumber > block.number) revert FutureBlockNumber(blockNumber, block.number);
+        if (finalityTier < 1 || finalityTier > 3) revert InvalidFinalityTier(finalityTier);
         if (blockHash == bytes32(0) || (stateRoot == bytes32(0) && receiptsRoot == bytes32(0))) {
             revert ZeroRoot();
+        }
+
+        RootRecord storage existing = rootsByBlock[blockNumber];
+        if (existing.blockHash != bytes32(0)) {
+            if (
+                existing.blockHash != blockHash ||
+                existing.stateRoot != stateRoot ||
+                existing.receiptsRoot != receiptsRoot
+            ) {
+                revert ConflictingRootOverwrite(blockNumber);
+            }
+            if (finalityTier <= existing.finalityTier) {
+                revert FinalityTierNotMonotonic(existing.finalityTier, finalityTier);
+            }
         }
 
         rootsByBlock[blockNumber] = RootRecord({

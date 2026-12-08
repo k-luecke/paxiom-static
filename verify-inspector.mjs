@@ -112,7 +112,7 @@ function byId(id) {
   return document.getElementById(id);
 }
 
-function parseReceiptInput(rawText) {
+export function parseReceiptInput(rawText) {
   const trimmed = String(rawText || '').trim();
   if (!trimmed) {
     throw new Error('Paste a Payment-Receipt / X-Paxiom-Receipt header value or a paxiom.receipt.v0 JSON object.');
@@ -159,6 +159,16 @@ function renderCheckPillClass(val) {
   return 'check-val neutral';
 }
 
+export function extractProofBundleVerifyOptions(proofBundle) {
+  const opts = {};
+  if (proofBundle && typeof proofBundle === 'object') {
+    if (proofBundle.settlementProof !== undefined) opts.settlementProof = proofBundle.settlementProof;
+    if (proofBundle.claimProof !== undefined) opts.claimProof = proofBundle.claimProof;
+    if (proofBundle.rootAttestation !== undefined) opts.rootAttestation = proofBundle.rootAttestation;
+  }
+  return opts;
+}
+
 async function runVerification() {
   const receiptInput = byId('receipt-input').value;
   const outputInput = byId('output-input').value;
@@ -191,16 +201,7 @@ async function runVerification() {
   }
 
   const { receipt, proofBundle, sourceFormat } = parsed;
-  const opts = {};
-  if (proofBundle) {
-    if (proofBundle.settlementProof !== undefined) opts.settlementProof = proofBundle.settlementProof;
-    if (proofBundle.claimProof !== undefined) opts.claimProof = proofBundle.claimProof;
-    if (proofBundle.rootAttestation !== undefined) opts.rootAttestation = proofBundle.rootAttestation;
-    if (proofBundle.trustedRoots !== undefined) opts.trustedRoots = proofBundle.trustedRoots;
-    if (Array.isArray(proofBundle.trustedRootPublicKeys)) {
-      opts.trustedRootPublicKeys = proofBundle.trustedRootPublicKeys;
-    }
-  }
+  const opts = extractProofBundleVerifyOptions(proofBundle);
 
   const trimmedOut = outputInput.trim();
   if (trimmedOut !== '') {
@@ -384,8 +385,10 @@ function init() {
   loadPreset('valid');
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', init);
-} else {
-  init();
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 }

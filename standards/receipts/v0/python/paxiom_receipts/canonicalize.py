@@ -4,9 +4,11 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from typing import Any
 
 MAX_DEPTH = 256
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 
 
 def _format_jcs_float(val: float) -> str:
@@ -14,18 +16,41 @@ def _format_jcs_float(val: float) -> str:
         raise TypeError("canonicalize: non-finite numbers (NaN, Infinity) are not representable")
     if val == 0.0:
         return "0"
-    # Match ECMAScript Number::toString / JSON.stringify for finite IEEE-754 doubles
-    if val.is_integer() and abs(val) < 1e21:
-        return str(int(val))
-    s = repr(val)
-    if "e" in s or "E" in s:
-        mant, exp_str = s.lower().split("e")
-        exp = int(exp_str)
-        if mant.endswith(".0"):
-            mant = mant[:-2]
-        sign = "+" if exp >= 0 else "-"
-        return f"{mant}e{sign}{abs(exp)}"
-    return s
+    # Match ECMAScript Number::toString (ECMA-262 §6.1.6.1.20) / RFC 8785 §3.2.2.3 across all finite IEEE-754 doubles
+    sign = "-" if val < 0.0 else ""
+    r = repr(abs(val)).lower()
+    if "e" in r:
+        mant, exp_part = r.split("e", 1)
+        exp10 = int(exp_part)
+    else:
+        mant, exp10 = r, 0
+
+    if "." in mant:
+        int_part, frac_part = mant.split(".", 1)
+        raw_digits = int_part + frac_part
+        dec_exp = exp10 - len(frac_part)
+    else:
+        raw_digits = mant
+        dec_exp = exp10
+
+    raw_digits = raw_digits.lstrip("0")
+    stripped = raw_digits.rstrip("0")
+    dec_exp += len(raw_digits) - len(stripped)
+    digits = stripped
+    k = len(digits)
+    n = dec_exp + k
+
+    if k <= n <= 21:
+        return f"{sign}{digits}{'0' * (n - k)}"
+    if 0 < n < k:
+        return f"{sign}{digits[:n]}.{digits[n:]}"
+    if -6 < n <= 0:
+        return f"{sign}0.{'0' * (-n)}{digits}"
+    exp = n - 1
+    exp_sign = "+" if exp >= 0 else "-"
+    if k == 1:
+        return f"{sign}{digits}e{exp_sign}{abs(exp)}"
+    return f"{sign}{digits[0]}.{digits[1:]}e{exp_sign}{abs(exp)}"
 
 
 def canonicalize(value: Any, depth: int = 0) -> str:
@@ -42,6 +67,8 @@ def canonicalize(value: Any, depth: int = 0) -> str:
     if isinstance(value, float):
         return _format_jcs_float(value)
     if isinstance(value, str):
+        if _SURROGATE_RE.search(value):
+            raise ValueError("canonicalize: lone UTF-16 surrogates are not representable in RFC 8785 JCS")
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     if hasattr(value, "isoformat") and callable(getattr(value, "isoformat")):
         return canonicalize(value.isoformat(), depth + 1)
@@ -51,6 +78,8 @@ def canonicalize(value: Any, depth: int = 0) -> str:
         for k in value.keys():
             if not isinstance(k, str):
                 raise TypeError("canonicalize: object keys must be strings")
+            if _SURROGATE_RE.search(k):
+                raise ValueError("canonicalize: lone UTF-16 surrogates are not representable in RFC 8785 JCS")
         # Sort by UTF-16BE code units to match JavaScript Array.prototype.sort() / RFC 8785 §3.2.3
         sorted_keys = sorted(value.keys(), key=lambda s: s.encode("utf-16-be"))
         parts = [

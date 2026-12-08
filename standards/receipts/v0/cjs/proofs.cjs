@@ -62,6 +62,19 @@ const ED25519_PKCS8_PREFIX = new Uint8Array([
   0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20
 ]);
 
+// RFC 8032 Ed25519 group order L = 2^252 + 27742317777372353535851937790883648493.
+const ED25519_L = 0x1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3edn;
+
+function isCanonicalEd25519Scalar(sig64) {
+  if (!(sig64 instanceof Uint8Array) || sig64.length !== 64) return false;
+  if ((sig64[63] & 0xe0) !== 0) return false;
+  let s = 0n;
+  for (let i = 63; i >= 32; i--) {
+    s = (s << 8n) | BigInt(sig64[i]);
+  }
+  return s < ED25519_L;
+}
+
 // ─── 1. Pure Keccak-256 (Keccak-f[1600], 24 rounds) ─────────────────────
 
 const KECCAK_ROTC = new Uint8Array([
@@ -2503,6 +2516,10 @@ async function verifyRootAttestation(
     return fail('invalid_signature', String((err && err.message) || err));
   }
 
+  if (!isCanonicalEd25519Scalar(sigBytes)) {
+    return fail('invalid_signature', 'Ed25519 signature scalar S is non-canonical (S >= L).');
+  }
+
   let sigOk = false;
   try {
     const pubKey = await webCrypto.subtle.importKey('raw', pubBytes, { name: 'Ed25519' }, false, ['verify']);
@@ -2671,27 +2688,55 @@ function evaluateReceiptOfflineProofsSync({
       };
     }
 
+    const cpNet = normalizeEvmNetworkId(cp.network || p.payment.network);
     let cpBlockNumber = null;
     if (cp.blockNumber !== undefined && cp.blockNumber !== null) {
       try {
         cpBlockNumber = parseFlexibleUint256(cp.blockNumber, 'claimProof.blockNumber').toString();
       } catch {
-        cpBlockNumber = null;
+        return {
+          outcome: 'fail',
+          trustState: 'proof_invalid',
+          checkProof: 'invalid',
+          summary: 'Offline EIP-1186 claimProof has invalid blockNumber.'
+        };
       }
     }
     const cpBlockHash = cp.blockHash ? String(cp.blockHash).toLowerCase() : null;
 
     let stateAnchored = Boolean(cp.allowUnanchoredRoot);
-    if (
-      verifiedRootAttestation &&
-      verifiedRootAttestation.ok &&
-      verifiedRootAttestation.payload.stateRoot &&
-      verifiedRootAttestation.payload.stateRoot.toLowerCase() === eipRes.stateRoot.toLowerCase()
-    ) {
-      stateAnchored = true;
+    if (verifiedRootAttestation && verifiedRootAttestation.ok) {
+      const attP = verifiedRootAttestation.payload;
+      if (cpNet && normalizeEvmNetworkId(attP.network) !== cpNet) {
+        return {
+          outcome: 'fail',
+          trustState: 'proof_invalid',
+          checkProof: 'invalid',
+          summary: `Offline EIP-1186 claimProof network (${cpNet}) does not match rootAttestation network (${attP.network}).`
+        };
+      }
+      if (cpBlockNumber !== null && String(attP.blockNumber) !== cpBlockNumber) {
+        return {
+          outcome: 'fail',
+          trustState: 'proof_invalid',
+          checkProof: 'invalid',
+          summary: `Offline EIP-1186 claimProof blockNumber (${cpBlockNumber}) != rootAttestation blockNumber (${attP.blockNumber}).`
+        };
+      }
+      if (cpBlockHash && attP.blockHash && String(attP.blockHash).toLowerCase() !== cpBlockHash) {
+        return {
+          outcome: 'fail',
+          trustState: 'proof_invalid',
+          checkProof: 'invalid',
+          summary: `Offline EIP-1186 claimProof blockHash (${cpBlockHash}) != rootAttestation blockHash (${attP.blockHash}).`
+        };
+      }
+      if (attP.stateRoot && attP.stateRoot.toLowerCase() === eipRes.stateRoot.toLowerCase()) {
+        stateAnchored = true;
+      }
     } else if (
       matchTrustedStateRoot(opts.trustedRoots, {
-        network: effNet,
+        network: cpNet || effNet,
         blockNumber: cpBlockNumber,
         blockHash: cpBlockHash,
         stateRoot: eipRes.stateRoot
@@ -2848,6 +2893,22 @@ const ERC8021_MARKER_BYTES = new Uint8Array([
 ]);
 const ERC8021_CODE_RE = /^[\x21-\x2b\x2d-\x7e]+$/; // printable non-whitespace, non-comma ASCII
 const MAX_CBOR_DEPTH = 16;
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function copySafePlainObject(val) {
+  if (Array.isArray(val)) {
+    return val.map(copySafePlainObject);
+  }
+  if (val && typeof val === 'object' && !(val instanceof Uint8Array)) {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (FORBIDDEN_PROTO_KEYS.has(k)) continue;
+      out[k] = copySafePlainObject(v);
+    }
+    return out;
+  }
+  return val;
+}
 
 function validateAttributionCode(code, label) {
   if (typeof code !== 'string' || !code || !ERC8021_CODE_RE.test(code)) {
@@ -2962,7 +3023,10 @@ function cborDecodeItem(data, offset, depth = 0) {
     for (let i = 0; i < arg; i++) {
       const k = cborDecodeItem(data, cur, depth + 1);
       const v = cborDecodeItem(data, k.next, depth + 1);
-      obj[String(k.value)] = v.value;
+      const keyStr = String(k.value);
+      if (!FORBIDDEN_PROTO_KEYS.has(keyStr)) {
+        obj[keyStr] = v.value;
+      }
       cur = v.next;
     }
     return { value: obj, next: cur };
@@ -3197,7 +3261,7 @@ function decodeErc8021Suffix(calldata) {
       if (registries.app || registries.wallet) attribution.registries = registries;
     }
     if (decoded.m && typeof decoded.m === 'object') {
-      attribution.metadata = Object.assign({}, decoded.m);
+      attribution.metadata = copySafePlainObject(decoded.m);
     }
 
     return {
@@ -3228,6 +3292,7 @@ exports.EMPTY_CODE_HASH_HEX = EMPTY_CODE_HASH_HEX;
 exports.ERC20_TRANSFER_TOPIC0 = ERC20_TRANSFER_TOPIC0;
 exports.ALLOWED_FINALITY_TIERS = ALLOWED_FINALITY_TIERS;
 exports.CANONICAL_USDC_BY_NETWORK = CANONICAL_USDC_BY_NETWORK;
+exports.isCanonicalEd25519Scalar = isCanonicalEd25519Scalar;
 exports.keccak256Bytes = keccak256Bytes;
 exports.keccak256Hex = keccak256Hex;
 exports.uintToMinimalBytes = uintToMinimalBytes;

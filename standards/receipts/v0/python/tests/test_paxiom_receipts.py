@@ -469,6 +469,200 @@ process.stdout.write(JSON.stringify({ nodeHeader: nodeIssued.receiptHeader, rece
         self.assertEqual(disc_did["publicKeys"], [kp["publicKey"]])
         self.assertEqual(disc_did["keys"][0]["keyId"], kp["keyId"])
 
+    def test_security_hardening_jcs_floats_surrogates_arbiter_expiry_and_expected_payer(self) -> None:
+        import subprocess
+        from paxiom_receipts.asgi import parse_x402_headers
+        from paxiom_receipts.guard import evaluate_delivery_arbiter
+        from paxiom_receipts.proofs import (
+            EMPTY_TRIE_ROOT_HEX,
+            issue_root_attestation,
+            verify_eip1186_proof,
+        )
+
+        # 1. [HIGH-05] RFC 8785 / ECMAScript Number::toString float parity with Node.js
+        float_vectors = [
+            0.0,
+            -0.0,
+            1e-5,
+            -1e-5,
+            1e-6,
+            9.999999999999999e-7,
+            1e-7,
+            1.5e-7,
+            1.2345678901234567e20,
+            -1.2345678901234567e20,
+            1e20,
+            1e21,
+            1.25e21,
+            3.141592653589793,
+            5e-324,
+            1.7976931348623157e308,
+        ]
+        self.assertEqual(canonicalize(1e-5), "0.00001")
+        self.assertEqual(canonicalize(1e-6), "0.000001")
+        self.assertEqual(canonicalize(1e-7), "1e-7")
+        self.assertEqual(canonicalize(1.2345678901234567e20), "123456789012345670000")
+        self.assertEqual(canonicalize(1e21), "1e+21")
+
+        node_script = (
+            "const vals = JSON.parse(process.argv[1]);"
+            "process.stdout.write(JSON.stringify(vals.map((v) => JSON.stringify(v))));"
+        )
+        proc = subprocess.run(
+            ["node", "-e", node_script, json.dumps(float_vectors)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        js_formatted = json.loads(proc.stdout)
+        for val, js_str in zip(float_vectors, js_formatted):
+            self.assertEqual(canonicalize(val), js_str, f"Mismatch for {val!r}")
+
+        # Lone UTF-16 surrogates rejected in canonicalize, caught cleanly in verify_receipt
+        self.assertEqual(canonicalize({"emoji": "🚀"}), '{"emoji":"🚀"}')
+        with self.assertRaises(ValueError):
+            canonicalize({"bad": "\ud800"})
+        with self.assertRaises(ValueError):
+            canonicalize({"\udfff": 1})
+
+        kp = generate_receipt_keypair("py-sec-k1")
+        payer = "0xAbCdEf0123456789012345678901234567890123"
+        pay_to = "0x1111111111111111111111111111111111111111"
+        other_addr = "0x9999999999999999999999999999999999999999"
+        out = {"ok": True}
+
+        issued = issue_receipt(
+            private_key=kp["privateKeyPem"],
+            issuer={"name": "Seller", "keyId": kp["keyId"], "payTo": pay_to},
+            service={"name": "Svc", "resource": "https://seller.example/v1/q", "method": "POST"},
+            request={"method": "POST", "resource": "https://seller.example/v1/q", "body": ""},
+            expires_at="2035-01-01T00:00:00Z",
+            payment={
+                "scheme": "exact",
+                "network": "eip155:8453",
+                "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                "amountAtomic": "5000",
+                "payer": payer,
+                "payTo": pay_to,
+                "settlement": {"status": "verify_only", "transactionHash": None},
+            },
+            output=out,
+        )
+        receipt = issued["receipt"]
+
+        bad_surrogate_rcpt = json.loads(json.dumps(receipt))
+        bad_surrogate_rcpt["payload"]["issuer"]["name"] = "Bad\ud800Name"
+        self.assertEqual(verify_receipt(bad_surrogate_rcpt, output=out)["trustState"], "error")
+
+        # 2. [HIGH-06] evaluate_delivery_arbiter accepts valid future expiresAt (epoch seconds vs ms fix) & dual-header MPP
+        now_ms = 1_800_000_000_000  # ~2027, well before 2035 expiresAt
+        arb_future = evaluate_delivery_arbiter(
+            {
+                "origin": "https://seller.example",
+                "request": {"url": "https://seller.example/v1/q", "method": "POST", "body": ""},
+                "response": {"status": 200, "headers": {"payment-receipt": issued["receiptHeader"]}},
+                "body": json.dumps(out),
+            },
+            expected_issuer_public_keys=[kp["publicKey"]],
+            now_ms=now_ms,
+        )
+        self.assertEqual(arb_future["action"], "CAPTURE")
+
+        # Past expiresAt is still rejected
+        arb_expired = evaluate_delivery_arbiter(
+            {
+                "origin": "https://seller.example",
+                "request": {"url": "https://seller.example/v1/q", "method": "POST", "body": ""},
+                "response": {"status": 200, "headers": {"payment-receipt": issued["receiptHeader"]}},
+                "body": json.dumps(out),
+            },
+            expected_issuer_public_keys=[kp["publicKey"]],
+            now_ms=2_200_000_000_000,  # ~2039 > 2035
+        )
+        self.assertEqual(arb_expired["action"], "VOID")
+        self.assertEqual(arb_expired["reasonCode"], "receipt_expired")
+
+        # Dual-header MPP response falls back to X-Paxiom-Receipt
+        mpp_hdr = base64.urlsafe_b64encode(
+            json.dumps({"method": "stripe", "reference": "pi_1", "status": "success"}).encode("utf-8")
+        ).rstrip(b"=").decode("ascii")
+        arb_mpp = evaluate_delivery_arbiter(
+            {
+                "origin": "https://seller.example",
+                "request": {"url": "https://seller.example/v1/q", "method": "POST", "body": ""},
+                "response": {
+                    "status": 200,
+                    "headers": {
+                        "payment-receipt": mpp_hdr,
+                        "x-paxiom-receipt": issued["receiptHeader"],
+                    },
+                },
+                "body": json.dumps(out),
+            },
+            expected_issuer_public_keys=[kp["publicKey"]],
+            now_ms=now_ms,
+        )
+        self.assertEqual(arb_mpp["action"], "CAPTURE")
+
+        # ASGI parse_x402_headers detects settlementFailed on success=False or errorReason
+        failed_res_b64 = base64.b64encode(json.dumps({"success": False, "errorReason": "revert"}).encode("utf-8")).decode("ascii")
+        parsed_x402 = parse_x402_headers(payment_response=failed_res_b64)
+        self.assertTrue(parsed_x402["settlementFailed"])
+
+        # 3. [HIGH-07] expected_payer enforcement & conflicting payment.payTo vs issuer.payTo rejection
+        self.assertEqual(
+            verify_receipt(receipt, output=out, expected_payer=payer.lower(), now=now_ms / 1000.0)["trustState"],
+            "verified",
+        )
+        mismatch_payer = verify_receipt(receipt, output=out, expected_payer=other_addr, now=now_ms / 1000.0)
+        self.assertFalse(mismatch_payer["valid"])
+        self.assertEqual(mismatch_payer["trustState"], "unauthorized_issuer")
+        self.assertEqual(mismatch_payer["checks"]["paymentBinding"], "fail")
+
+        conflict_rcpt = issue_receipt(
+            private_key=kp["privateKeyPem"],
+            issuer={"name": "Seller", "keyId": kp["keyId"], "payTo": other_addr},
+            service={"name": "Svc", "resource": "https://seller.example/v1/q", "method": "POST"},
+            payment={"amountAtomic": "5000", "payTo": pay_to, "settlement": {"status": "verify_only", "transactionHash": None}},
+            output=out,
+        )["receipt"]
+        self.assertEqual(verify_receipt(conflict_rcpt, output=out)["trustState"], "unauthorized_issuer")
+
+        # 4. [MED-02] proofs.py rejects non-existent EIP-1186 account with non-zero storageProof & claimProof blockNumber mismatch
+        bad_absent_storage = verify_eip1186_proof(
+            state_root=EMPTY_TRIE_ROOT_HEX,
+            proof={
+                "address": pay_to,
+                "accountProof": [],
+                "storageProof": [{"key": "0x0", "value": "0x1", "proof": []}],
+            },
+        )
+        self.assertFalse(bad_absent_storage["ok"])
+        self.assertEqual(bad_absent_storage["code"], "storage_value_mismatch")
+
+        root_att = issue_root_attestation(
+            private_key=kp["privateKeyPem"],
+            network="eip155:8453",
+            block_number=100,
+            block_hash="0x" + "11" * 32,
+            state_root=EMPTY_TRIE_ROOT_HEX,
+            attester={"name": "Witness", "keyId": kp["keyId"]},
+        )
+        bad_claim_bn = verify_receipt(
+            receipt,
+            output=out,
+            trusted_root_public_keys=[kp["publicKey"]],
+            root_attestation=root_att,
+            claim_proof={
+                "network": "eip155:8453",
+                "blockNumber": "999",
+                "stateRoot": EMPTY_TRIE_ROOT_HEX,
+                "proof": {"address": pay_to, "accountProof": []},
+            },
+            now=now_ms / 1000.0,
+        )
+        self.assertEqual(bad_claim_bn["trustState"], "proof_invalid")
+
 
 if __name__ == "__main__":
     unittest.main()

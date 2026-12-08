@@ -78,6 +78,20 @@ def _extract_hdr(hdrs: Any, name: str) -> str:
     return ""
 
 
+def _extract_x402_settlement(res_obj: dict[str, Any] | None) -> tuple[str | None, bool]:
+    if not isinstance(res_obj, dict):
+        return None, False
+    tx_hash: str | None = None
+    raw_tx = res_obj.get("transaction") or res_obj.get("txHash") or res_obj.get("transactionHash")
+    if isinstance(raw_tx, str) and raw_tx.strip():
+        try:
+            tx_hash = normalize_transaction_id(raw_tx.strip())
+        except Exception:
+            tx_hash = None
+    settlement_failed = bool(res_obj.get("success") is False or res_obj.get("errorReason"))
+    return tx_hash, settlement_failed
+
+
 def parse_x402_headers(
     request_headers: Any = None,
     response_headers: Any = None,
@@ -85,7 +99,7 @@ def parse_x402_headers(
     payment_signature: str = "",
     payment_response: str = "",
     payment_required: str = "",
-) -> dict[str, str | None]:
+) -> dict[str, Any]:
     if request_headers is not None or response_headers is not None:
         payment_signature = payment_signature or _extract_hdr(request_headers, "payment-signature") or _extract_hdr(request_headers, "x-payment")
         payment_required = payment_required or _extract_hdr(request_headers, "payment-required") or _extract_hdr(response_headers, "payment-required")
@@ -108,14 +122,7 @@ def parse_x402_headers(
         if isinstance(maybe_auth, dict):
             auth = maybe_auth
 
-    tx_hash: str | None = None
-    if res_obj:
-        raw_tx = res_obj.get("transaction") or res_obj.get("txHash") or res_obj.get("transactionHash")
-        if isinstance(raw_tx, str) and raw_tx.strip():
-            try:
-                tx_hash = normalize_transaction_id(raw_tx.strip())
-            except Exception:
-                tx_hash = None
+    tx_hash, settlement_failed = _extract_x402_settlement(res_obj)
 
     raw_net = (
         (res_obj and (res_obj.get("network") or res_obj.get("networkId")))
@@ -139,6 +146,7 @@ def parse_x402_headers(
     return {
         "txHash": tx_hash,
         "transactionHash": tx_hash,
+        "settlementFailed": settlement_failed,
         "network": network,
         "scheme": str(scheme) if isinstance(scheme, str) and scheme else None,
         "asset": str(asset) if isinstance(asset, str) and asset else None,
@@ -380,7 +388,7 @@ class PaxiomReceiptMiddleware:
                         payment_cfg.update(self.payment_defaults)
                         settle_status = (
                             "failed"
-                            if (use_mpp and parsed_mpp["settlementFailed"])
+                            if (parsed_mpp["settlementFailed"] if use_mpp else parsed_x402.get("settlementFailed"))
                             else (
                                 "claimed_not_checked"
                                 if tx_hash
