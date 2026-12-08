@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.k-luecke/paxiom-receipts",
   "title": "Paxiom Receipts MCP",
-  "description": "Verify, issue, and explain Ed25519 delivery receipts (paxiom.receipt.v0) for x402 APIs.",
+  "description": "Verify, issue, and explain Ed25519 delivery receipts (paxiom.receipt.v0) and preflight x402 APIs.",
   "websiteUrl": "https://paxiom.org/receipts.html",
   "repository": {
     "url": "https://github.com/k-luecke/paxiom-static",
@@ -10,6 +10,16 @@
     "subfolder": "standards/receipts/v0"
   },
   "version": "0.5.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@paxiom/receipts",
+      "version": "0.5.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ],
   "remotes": [
     {
       "type": "streamable-http",

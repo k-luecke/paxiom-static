@@ -338,6 +338,7 @@ def verify_receipt(
     has_output = output is not _SENTINEL
     has_expected_keys = expected_issuer_public_keys is not None
     has_expected_pay_to = bool(expected_pay_to is not None and str(expected_pay_to).strip())
+    has_expected_payer = bool(expected_payer is not None and str(expected_payer).strip())
     checks: dict[str, str] = {
         "schema": "not_checked",
         "signature": "not_checked",
@@ -369,8 +370,11 @@ def verify_receipt(
         return done("schema_invalid", f"Receipt does not conform to {RECEIPT_VERSION} schema: {schema_errs[0]}.")
     checks["schema"] = "pass"
 
-    msg_bytes = signing_input(receipt)
-    receipt_hash = sha256_hex(msg_bytes)
+    try:
+        msg_bytes = signing_input(receipt)
+        receipt_hash = sha256_hex(msg_bytes)
+    except Exception as err:
+        return done("error", f"Failed to canonicalize signing input: {err}.")
 
     issuer_kid = receipt["payload"]["issuer"]["keyId"]
     sig_kid = receipt["signature"]["keyId"]
@@ -392,6 +396,14 @@ def verify_receipt(
     checks["signature"] = "pass"
 
     p = receipt["payload"]
+
+    if p["payment"].get("payTo") and p["issuer"].get("payTo"):
+        if _normalize_pay_to(str(p["payment"]["payTo"])) != _normalize_pay_to(str(p["issuer"]["payTo"])):
+            checks["issuerAuthorization"] = "fail"
+            return done(
+                "unauthorized_issuer",
+                f"Receipt payload.payment.payTo ({p['payment']['payTo']}) conflicts with payload.issuer.payTo ({p['issuer']['payTo']}).",
+            )
 
     if has_expected_keys:
         allowed_keys = set(expected_issuer_public_keys or ())
@@ -416,6 +428,18 @@ def verify_receipt(
 
     if has_expected_keys or has_expected_pay_to:
         checks["issuerAuthorization"] = "pass"
+
+    if has_expected_payer:
+        want_payer = _normalize_pay_to(str(expected_payer))
+        rcpt_payer = p["payment"].get("payer")
+        if not rcpt_payer or _normalize_pay_to(str(rcpt_payer)) != want_payer:
+            checks["paymentBinding"] = "fail"
+            return done(
+                "unauthorized_issuer",
+                f"Receipt payment.payer ({rcpt_payer}) does not match expected_payer ({expected_payer})."
+                if rcpt_payer
+                else f"Caller pinned expected_payer ({expected_payer}), but receipt does not bind payment.payer.",
+            )
 
     if "expiresAt" in p and p["expiresAt"]:
         exp_ts = _parse_iso_epoch_seconds(p["expiresAt"])

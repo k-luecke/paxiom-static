@@ -1,7 +1,16 @@
 .git
 .github
+.env*
+*.pem
+*.key
+*secret*
+*credential*
+*.log
 *.html
 docs
 fonts
 runtime
 node_modules
+standards/receipts/v0/test
+standards/receipts/v0/python
+__pycache__

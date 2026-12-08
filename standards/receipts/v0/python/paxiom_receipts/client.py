@@ -275,6 +275,7 @@ def verify_response_receipt(
     output: Any = _SENTINEL,
     expected_issuer_public_keys: list[str] | tuple[str, ...] | set[str] | None = None,
     expected_pay_to: str | None = None,
+    expected_payer: str | None = None,
     trusted_verifier_public_keys: list[str] | tuple[str, ...] | set[str] | None = None,
     trusted_paxiom_public_keys: list[str] | tuple[str, ...] | set[str] | None = None,
 ) -> dict[str, Any]:
@@ -361,6 +362,7 @@ def verify_response_receipt(
     kwargs: dict[str, Any] = {
         "expected_issuer_public_keys": expected_issuer_public_keys,
         "expected_pay_to": expected_pay_to,
+        "expected_payer": expected_payer,
         "trusted_verifier_public_keys": trusted,
     }
     if output is not _SENTINEL:

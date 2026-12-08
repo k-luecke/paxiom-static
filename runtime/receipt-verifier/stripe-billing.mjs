@@ -406,7 +406,8 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
         body: encodeFormBody([
           ['metadata[paxiom_key_digest]', record.keyDigest],
           ['metadata[paxiom_key_prefix]', record.keyPrefix],
-          ['metadata[paxiom_tenant_id]', record.tenantId]
+          ['metadata[paxiom_tenant_id]', record.tenantId],
+          ['metadata[paxiom_redeemed]', 'true']
         ]),
         redirect: 'error',
         signal: controller.signal
@@ -1499,6 +1500,18 @@ export async function createStripePortalSession(
         portalUrl: parsed.url
       }
     };
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      body: {
+        ok: false,
+        error: {
+          code: 'stripe_unreachable',
+          message: 'Upstream Stripe API request failed or timed out.'
+        }
+      }
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -1661,6 +1674,18 @@ export async function createStripeCheckoutSession(
         checkoutUrl: parsed.url
       }
     };
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      body: {
+        ok: false,
+        error: {
+          code: 'stripe_unreachable',
+          message: 'Upstream Stripe API request failed or timed out.'
+        }
+      }
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -1768,6 +1793,16 @@ export async function handleMppCreditPackPurchase(
 
   const stripeApiBase = String(env.STRIPE_API_BASE_URL || DEFAULT_STRIPE_API_BASE).replace(/\/+$/, '');
   const idempotencyKey = `mpp_spt_${sha256Hex(`${pack.id}:${spt}`).slice(0, 40)}`;
+  const deterministicKeyHex = crypto
+    .createHmac('sha256', stripeSecret)
+    .update(`paxiom_mpp_api_key_v1:${pack.id}:${spt}`, 'utf8')
+    .digest('hex')
+    .slice(0, 48);
+  const candidateApiKey = `pxm_live_${deterministicKeyHex}`;
+  const candidateKeyDigest = sha256Hex(candidateApiKey);
+  const candidateKeyPrefix = `${candidateApiKey.slice(0, 13)}...`;
+  const candidateTenantId = `tnt_${candidateKeyDigest.slice(0, 24)}`;
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   let piJson = null;
@@ -1786,7 +1821,10 @@ export async function handleMppCreditPackPurchase(
         ['shared_payment_granted_token', spt],
         ['description', `${pack.name} (MPP)`],
         ['metadata[paxiom_pack]', pack.id],
-        ['metadata[paxiom_protocol]', 'mpp']
+        ['metadata[paxiom_protocol]', 'mpp'],
+        ['metadata[paxiom_key_digest]', candidateKeyDigest],
+        ['metadata[paxiom_key_prefix]', candidateKeyPrefix],
+        ['metadata[paxiom_tenant_id]', candidateTenantId]
       ]),
       redirect: 'error',
       signal: controller.signal
@@ -1799,6 +1837,7 @@ export async function handleMppCreditPackPurchase(
     }
     if (piRes.status < 200 || piRes.status >= 300 || !piJson || piJson.status !== 'succeeded') {
       return {
+        ok: false,
         status: 402,
         headers: {},
         body: {
@@ -1810,19 +1849,37 @@ export async function handleMppCreditPackPurchase(
         }
       };
     }
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      headers: {},
+      body: {
+        ok: false,
+        error: {
+          code: 'stripe_unreachable',
+          message: 'Upstream Stripe API request failed or timed out.'
+        }
+      }
+    };
   } finally {
     clearTimeout(timer);
   }
 
   const piId = typeof piJson.id === 'string' ? piJson.id : '';
+  const existingStripeDigest = piJson.metadata && typeof piJson.metadata.paxiom_key_digest === 'string'
+    ? piJson.metadata.paxiom_key_digest.trim().toLowerCase()
+    : '';
   const alreadyHasStripeDigest = Boolean(
-    piJson.metadata && typeof piJson.metadata.paxiom_key_digest === 'string' && piJson.metadata.paxiom_key_digest
+    (piJson.metadata && piJson.metadata.paxiom_redeemed === 'true') ||
+    (existingStripeDigest && existingStripeDigest !== candidateKeyDigest)
   );
   if (
     alreadyHasStripeDigest ||
     (piId && keyStore && typeof keyStore.hasPaymentIntentBeenRedeemed === 'function' && keyStore.hasPaymentIntentBeenRedeemed(piId))
   ) {
     return {
+      ok: false,
       status: 409,
       headers: {},
       body: {
@@ -1838,7 +1895,9 @@ export async function handleMppCreditPackPurchase(
   const provisioned = keyStore.provisionApiKey({
     plan: pack.id,
     customerId: typeof piJson.customer === 'string' ? piJson.customer : `mpp_${piId}`,
-    paymentIntentId: piId || null
+    paymentIntentId: piId || null,
+    pregeneratedApiKey: candidateApiKey,
+    tenantIdOverride: candidateTenantId
   });
   if (!provisioned.apiKey) {
     return {

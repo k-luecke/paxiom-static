@@ -1,0 +1,11 @@
+{
+  "version": "x402-keys.v1",
+  "issuer": "Paxiom Receipt Verifier",
+  "keys": [
+    {
+      "keyId": "paxiom-live-verifier-key-1",
+      "algorithm": "ed25519",
+      "publicKey": "hsRfDKd2AWxv0KwTs3gsDLMY7nPtVGky1Tc6NWgSxIY="
+    }
+  ]
+}

@@ -124,6 +124,7 @@ export async function verifyOnchainUsdcSettlement(receipt, {
   env = process.env,
   fetchImpl = globalThis.fetch,
   expectedPayTo = null,
+  expectedPayer = null,
   minConfirmations = 1,
   includeSettlementProof = false
 } = {}) {
@@ -144,6 +145,16 @@ export async function verifyOnchainUsdcSettlement(receipt, {
       settled: false,
       reason: 'invalid_expected_pay_to',
       detail: 'expectedPayTo must be a 0x-prefixed 20-byte EVM hex address.'
+    };
+  }
+
+  if (expectedPayer !== null && expectedPayer !== undefined && expectedPayer !== '' &&
+      !EVM_ADDRESS_RE.test(String(expectedPayer))) {
+    return {
+      checked: false,
+      settled: false,
+      reason: 'invalid_expected_payer',
+      detail: 'expectedPayer must be a 0x-prefixed 20-byte EVM hex address.'
     };
   }
 
@@ -238,7 +249,19 @@ export async function verifyOnchainUsdcSettlement(receipt, {
   }
 
   const requiredAmount = BigInt(payment.amountAtomic);
-  const wantTo = expectedPayTo ? String(expectedPayTo).toLowerCase() : null;
+  const explicitWantTo = expectedPayTo ? String(expectedPayTo).toLowerCase() : null;
+  const rawReceiptPayTo = payment.payTo || (receipt.payload && receipt.payload.issuer && receipt.payload.issuer.payTo) || null;
+  const receiptBoundWantTo = typeof rawReceiptPayTo === 'string' && EVM_ADDRESS_RE.test(rawReceiptPayTo.trim())
+    ? rawReceiptPayTo.trim().toLowerCase()
+    : null;
+  const effectiveWantTo = explicitWantTo || receiptBoundWantTo;
+
+  const explicitWantFrom = expectedPayer ? String(expectedPayer).toLowerCase() : null;
+  const receiptBoundWantFrom = typeof payment.payer === 'string' && EVM_ADDRESS_RE.test(payment.payer.trim())
+    ? payment.payer.trim().toLowerCase()
+    : null;
+  const effectiveWantFrom = explicitWantFrom || receiptBoundWantFrom;
+
   const logs = Array.isArray(txReceipt.logs) ? txReceipt.logs : [];
 
   const matchingTransfers = [];
@@ -253,7 +276,10 @@ export async function verifyOnchainUsdcSettlement(receipt, {
     if (!HEX_UINT_RE.test(rawData)) continue;
     const value = BigInt(rawData);
     if (value < requiredAmount) continue;
-    if (wantTo && to !== wantTo) continue;
+    if (explicitWantTo && to !== explicitWantTo) continue;
+    if (receiptBoundWantTo && to !== receiptBoundWantTo) continue;
+    if (explicitWantFrom && from !== explicitWantFrom) continue;
+    if (receiptBoundWantFrom && from !== receiptBoundWantFrom) continue;
     matchingTransfers.push({ from, to, amountAtomic: value.toString() });
   }
 
@@ -263,8 +289,8 @@ export async function verifyOnchainUsdcSettlement(receipt, {
       settled: false,
       reason: 'matching_usdc_transfer_not_found',
       confirmations,
-      recipientChecked: Boolean(wantTo),
-      detail: `Transaction ${txHash} succeeded, but no canonical USDC Transfer >= ${payment.amountAtomic}${wantTo ? ` to ${wantTo}` : ''} was emitted.`
+      recipientChecked: Boolean(explicitWantTo),
+      detail: `Transaction ${txHash} succeeded, but no canonical USDC Transfer >= ${payment.amountAtomic}${effectiveWantTo ? ` to ${effectiveWantTo}` : ''}${effectiveWantFrom ? ` from ${effectiveWantFrom}` : ''} was emitted.`
     };
   }
 
@@ -307,7 +333,8 @@ export async function verifyOnchainUsdcSettlement(receipt, {
           const mptCheck = verifyUsdcSettlementProofSync({
             settlementProof: candidateProof,
             network: netCfg.caip2,
-            expectedPayTo: wantTo || matchingTransfers[0].to,
+            expectedPayTo: effectiveWantTo || matchingTransfers[0].to,
+            ...(effectiveWantFrom ? { expectedPayer: effectiveWantFrom } : {}),
             minAmountAtomic: requiredAmount,
             expectedTransactionHash: txHash,
             allowUnanchoredRoot: true
@@ -330,7 +357,7 @@ export async function verifyOnchainUsdcSettlement(receipt, {
     transactionHash: txHash,
     blockNumber: txBlock.toString(),
     confirmations,
-    recipientChecked: Boolean(wantTo),
+    recipientChecked: Boolean(explicitWantTo),
     matchedTransfer: matchingTransfers[0],
     cryptographicProofVerified,
     ...(settlementProof ? { settlementProof } : {})

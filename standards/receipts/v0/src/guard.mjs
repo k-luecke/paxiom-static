@@ -827,12 +827,14 @@ export function evaluatePreSignPolicy(input = {}, policy = {}, ledger = null) {
 
   // Prefer auth-capture over exact when multiple accepts exist and amount exceeds microcap
   const ordered = [...candidates].sort((a, b) => {
-    const aEscrow = a.scheme === 'auth-capture' ? 0 : 1;
-    const bEscrow = b.scheme === 'auth-capture' ? 0 : 1;
-    if (caps.maxUnescrowedExactAtomic !== null && a.amountAtomic !== null && a.amountAtomic > caps.maxUnescrowedExactAtomic) {
-      return aEscrow - bEscrow;
+    if (caps.maxUnescrowedExactAtomic !== null) {
+      const aEscrow = (a.amountAtomic !== null && a.amountAtomic > caps.maxUnescrowedExactAtomic && a.scheme === 'auth-capture') ? 0 : 1;
+      const bEscrow = (b.amountAtomic !== null && b.amountAtomic > caps.maxUnescrowedExactAtomic && b.scheme === 'auth-capture') ? 0 : 1;
+      if (aEscrow !== bEscrow) return aEscrow - bEscrow;
     }
-    return 0;
+    const aa = a.amountAtomic;
+    const bb = b.amountAtomic;
+    return (aa !== null && bb !== null) ? (aa < bb ? -1 : aa > bb ? 1 : 0) : (aa !== null ? -1 : bb !== null ? 1 : 0);
   });
 
   let selected = null;
@@ -1000,6 +1002,19 @@ function verifyPaymentBinding(receipt, expectedChallenge) {
     }
   }
 
+  if (expectedChallenge.asset && pay.asset) {
+    const wantAsset = String(expectedChallenge.asset).trim();
+    const gotAsset = String(pay.asset).trim();
+    if (EVM_ADDRESS_RE.test(wantAsset) && EVM_ADDRESS_RE.test(gotAsset)) {
+      if (wantAsset.toLowerCase() !== gotAsset.toLowerCase()) {
+        return {
+          ok: false,
+          reason: `Receipt payment.asset (${pay.asset}) does not match expected challenge asset (${expectedChallenge.asset}).`
+        };
+      }
+    }
+  }
+
   if (expectedChallenge.payTo) {
     const receiptPayTo = pay.payTo || (receipt.payload.issuer && receipt.payload.issuer.payTo) || null;
     if (!receiptPayTo || normalizePayToId(receiptPayTo) !== normalizePayToId(expectedChallenge.payTo)) {
@@ -1146,21 +1161,55 @@ export async function evaluateDeliveryArbiter(input = {}, options = {}) {
     return settleVoid('response_too_large', `Response body (${rawBodyBytes.byteLength} bytes) exceeds maxResponseBytes (${maxResponseBytes}).`);
   }
 
-  // (2) Receipt extraction
-  const rawReceiptHeader = extractHeader(response, STANDARD_RECEIPT_HEADER_NAME) ||
-    (safeOpts.strictStandardHeaderOnly ? undefined : extractHeader(response, RECEIPT_HEADER_NAME)) ||
-    input.receiptHeader;
+  // (2) Receipt extraction (falling back to X-Paxiom-Receipt when Payment-Receipt carries an IETF MPP receipt)
+  const stdReceiptHeader = extractHeader(response, STANDARD_RECEIPT_HEADER_NAME);
+  const paxReceiptHeader = safeOpts.strictStandardHeaderOnly ? undefined : extractHeader(response, RECEIPT_HEADER_NAME);
+  let rawReceiptHeader = stdReceiptHeader || paxReceiptHeader || input.receiptHeader;
 
   let receipt = input.receipt || null;
   if (!receipt && rawReceiptHeader) {
     try {
-      receipt = decodeReceiptHeader(rawReceiptHeader);
+      const decodedPrimary = decodeReceiptHeader(rawReceiptHeader);
+      if (
+        decodedPrimary &&
+        typeof decodedPrimary === 'object' &&
+        !decodedPrimary.receiptVersion &&
+        paxReceiptHeader &&
+        rawReceiptHeader !== paxReceiptHeader
+      ) {
+        rawReceiptHeader = paxReceiptHeader;
+        receipt = decodeReceiptHeader(paxReceiptHeader);
+      } else if (
+        decodedPrimary &&
+        typeof decodedPrimary === 'object' &&
+        !decodedPrimary.receiptVersion &&
+        !paxReceiptHeader &&
+        typeof decodedPrimary.status === 'string' &&
+        (typeof decodedPrimary.method === 'string' || typeof decodedPrimary.reference === 'string')
+      ) {
+        receipt = null;
+      } else {
+        receipt = decodedPrimary;
+      }
     } catch (err) {
-      return settleVoid(
-        'malformed_receipt_header',
-        `Malformed Payment-Receipt header: ${(err && err.message) || err}`,
-        { rawReceiptHeader }
-      );
+      if (paxReceiptHeader && rawReceiptHeader !== paxReceiptHeader) {
+        try {
+          rawReceiptHeader = paxReceiptHeader;
+          receipt = decodeReceiptHeader(paxReceiptHeader);
+        } catch (err2) {
+          return settleVoid(
+            'malformed_receipt_header',
+            `Malformed Payment-Receipt header: ${(err2 && err2.message) || err2}`,
+            { rawReceiptHeader }
+          );
+        }
+      } else {
+        return settleVoid(
+          'malformed_receipt_header',
+          `Malformed Payment-Receipt header: ${(err && err.message) || err}`,
+          { rawReceiptHeader }
+        );
+      }
     }
   }
 

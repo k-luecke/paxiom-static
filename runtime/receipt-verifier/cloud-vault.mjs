@@ -50,16 +50,21 @@ const ANOMALY_GUARD_ACTIONS = new Set([
 
 function safeSlug(str, maxLen = 64) {
   if (typeof str !== 'string') return '';
-  return str.trim().replace(/[\r\n\t]/g, ' ').slice(0, maxLen);
+  return str
+    .slice(0, Math.max(256, maxLen * 4))
+    .replace(/[\r\n]+/g, '')
+    .replace(/\t+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
 }
 
 /**
- * Neutralizes spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) and formats RFC 4180 CSV cell.
+ * Neutralizes spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`) and formats RFC 4180 CSV cell.
  */
 export function formatSafeCsvCell(rawValue) {
   if (rawValue === null || rawValue === undefined) return '';
   let text = String(rawValue);
-  if (/^[=+\-@\t\r]/.test(text)) {
+  if (/^[=+\-@\t\r\n]/.test(text)) {
     text = `'${text}`;
   }
   if (/[",\r\n]/.test(text)) {
@@ -76,9 +81,12 @@ export function computeVaultEntryHash(entryCore) {
     tenantId: entryCore.tenantId,
     kind: entryCore.kind,
     trustState: entryCore.trustState,
+    valid: Boolean(entryCore.valid),
+    settlementUpgraded: Boolean(entryCore.settlementUpgraded),
     subjectHash: entryCore.subjectHash,
     project: entryCore.project,
-    environment: entryCore.environment
+    environment: entryCore.environment,
+    summary: entryCore.summary || {}
   });
 }
 
@@ -212,6 +220,7 @@ export function createCloudAuditVault({
   maxEntriesPerTenant = DEFAULT_MAX_ENTRIES_PER_TENANT
 } = {}) {
   const tenants = new Map();
+  const tenantIngestLocks = new Map();
   const stateDir = typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim()
     ? env.PAXIOM_STATE_DIR.trim()
     : null;
@@ -225,6 +234,7 @@ export function createCloudAuditVault({
     const safeTenantFile = tenantId.replace(/[^a-zA-Z0-9_-]/g, '_');
     const filePath = stateDir ? join(stateDir, `vault-${safeTenantFile}.jsonl`) : null;
     const entries = [];
+    const settledTxHashes = new Set();
     let lastSeq = 0;
     let chainHeadHash = GENESIS_CHAIN_HASH;
 
@@ -238,6 +248,13 @@ export function createCloudAuditVault({
               entries.push(parsed);
               lastSeq = parsed.seq;
               chainHeadHash = parsed.entryHash;
+              if (parsed.settlementUpgraded && parsed.summary && parsed.summary.transactionHash) {
+                const netCfg = getSupportedNetworkConfig(String(parsed.summary.network || ''));
+                const netKey = netCfg ? netCfg.caip2 : String(parsed.summary.network || '').toLowerCase();
+                if (netKey) {
+                  settledTxHashes.add(`${netKey}:${String(parsed.summary.transactionHash).toLowerCase()}`);
+                }
+              }
             }
           } catch {
             // ignore partial line
@@ -251,7 +268,7 @@ export function createCloudAuditVault({
       }
     }
 
-    const state = { tenantId, entries, lastSeq, chainHeadHash, filePath };
+    const state = { tenantId, entries, settledTxHashes, lastSeq, chainHeadHash, filePath };
     tenants.set(tenantId, state);
     return state;
   }
@@ -273,7 +290,7 @@ export function createCloudAuditVault({
     }
   }
 
-  async function ingest(
+  async function ingestUnlocked(
     body,
     {
       tenantId,
@@ -321,6 +338,9 @@ export function createCloudAuditVault({
           : {}),
         ...(typeof body.expectedPayTo === 'string' && body.expectedPayTo.trim()
           ? { expectedPayTo: body.expectedPayTo.trim() }
+          : {}),
+        ...(typeof body.expectedPayer === 'string' && body.expectedPayer.trim()
+          ? { expectedPayer: body.expectedPayer.trim() }
           : {})
       };
       const verified = verifyReceipt(body.receipt, verifyOpts);
@@ -334,9 +354,21 @@ export function createCloudAuditVault({
       const service = p.service || {};
       let settlementStatus = settle.status || 'unknown';
       let onchainEvidence = null;
+      let duplicateSettlementTx = false;
+
+      const netCfg = getSupportedNetworkConfig(pay.network);
+      const txHash = typeof settle.transactionHash === 'string' && settle.transactionHash.trim()
+        ? settle.transactionHash.trim()
+        : null;
+      const settledTxKey = netCfg && txHash ? `${netCfg.caip2}:${txHash.toLowerCase()}` : null;
+
+      if (settledTxKey && tenantState.settledTxHashes.has(settledTxKey)) {
+        duplicateSettlementTx = true;
+      }
 
       // Automatic Base / Base Sepolia USDC settlement upgrade on `vault_pro`
       const shouldAutoSettle = Boolean(
+        !duplicateSettlementTx &&
         planConfig &&
         planConfig.autoSettleCheck &&
         body.autoSettleCheck !== false &&
@@ -346,11 +378,10 @@ export function createCloudAuditVault({
       );
 
       if (shouldAutoSettle) {
-        const netCfg = getSupportedNetworkConfig(pay.network);
-        const txHash = settle.transactionHash;
+        // Require explicit buyer-pinned expectedPayTo (never trust seller's pay.payTo alone for auto-upgrade)
         const payTo = typeof body.expectedPayTo === 'string' && EVM_ADDRESS_RE.test(body.expectedPayTo.trim())
           ? body.expectedPayTo.trim()
-          : (typeof pay.payTo === 'string' && EVM_ADDRESS_RE.test(pay.payTo.trim()) ? pay.payTo.trim() : null);
+          : null;
 
         if (netCfg && txHash && payTo && typeof pay.amountAtomic === 'string') {
           try {
@@ -360,6 +391,9 @@ export function createCloudAuditVault({
               expectedPayTo: payTo
             });
             if (onchain && onchain.settled) {
+              if (settledTxKey) {
+                tenantState.settledTxHashes.add(settledTxKey);
+              }
               settlementStatus = 'verified_settled';
               trustState = hasOutput ? 'verified' : 'valid_signature_only';
               valid = trustState === 'verified';
@@ -379,7 +413,7 @@ export function createCloudAuditVault({
         }
       }
 
-      isAnomaly = ANOMALY_TRUST_STATES.has(trustState);
+      isAnomaly = ANOMALY_TRUST_STATES.has(trustState) || duplicateSettlementTx;
       summary = {
         receiptId: safeSlug(p.receiptId || '', 96),
         issuerName: safeSlug(p.issuer && p.issuer.name, 96),
@@ -394,6 +428,7 @@ export function createCloudAuditVault({
         settlementStatus,
         transactionHash: safeSlug(settle.transactionHash || '', 128),
         outputHash: safeSlug(p.delivery && p.delivery.outputHash, 80),
+        ...(duplicateSettlementTx ? { duplicateSettlementTx: true } : {}),
         ...(onchainEvidence ? { onchainEvidence } : {})
       };
     } else {
@@ -406,9 +441,12 @@ export function createCloudAuditVault({
       }
       const ev = body.event;
       subjectHash = hashCanonical(ev);
-      const rawAction = String(
-        ev.action || (ev.allow === true ? 'allow' : ev.allow === false ? 'deny' : ev.verdict || 'unknown')
-      ).trim();
+      const rawAction = safeSlug(
+        String(
+          ev.action || (ev.allow === true ? 'allow' : ev.allow === false ? 'deny' : ev.verdict || 'unknown')
+        ),
+        64
+      ) || 'unknown';
       const actionLower = rawAction.toLowerCase();
       const codeStr = safeSlug(ev.code || ev.reasonCode || '', 80);
       trustState = codeStr ? `${actionLower}:${codeStr}` : actionLower;
@@ -487,6 +525,26 @@ export function createCloudAuditVault({
         ...(webhookAlert ? { webhookAlert } : {})
       }
     };
+  }
+
+  async function ingest(body, opts = {}) {
+    const lockKey = String((opts && opts.tenantId) || '__default__');
+    const prev = tenantIngestLocks.get(lockKey) || Promise.resolve();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const chained = prev.then(() => gate);
+    tenantIngestLocks.set(lockKey, chained);
+    await prev;
+    try {
+      return await ingestUnlocked(body, opts);
+    } finally {
+      release();
+      if (tenantIngestLocks.get(lockKey) === chained) {
+        tenantIngestLocks.delete(lockKey);
+      }
+    }
   }
 
   function queryEntries(tenantId, filters = {}) {

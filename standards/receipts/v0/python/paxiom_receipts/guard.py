@@ -866,17 +866,40 @@ def evaluate_delivery_arbiter(
     if len(raw_bytes) > max_response_bytes:
         return settle_void("response_too_large", "Response body exceeds max_response_bytes.")
 
-    raw_hdr = (
-        _extract_header(resp, STANDARD_RECEIPT_HEADER_NAME)
-        or _extract_header(resp, RECEIPT_HEADER_NAME)
-        or input_data.get("receiptHeader")
-    )
+    std_hdr = _extract_header(resp, STANDARD_RECEIPT_HEADER_NAME)
+    pax_hdr = _extract_header(resp, RECEIPT_HEADER_NAME)
+    raw_hdr = std_hdr or pax_hdr or input_data.get("receiptHeader")
     receipt = input_data.get("receipt")
     if receipt is None and raw_hdr:
         try:
-            receipt = decode_receipt_header(raw_hdr)
+            decoded_primary = decode_receipt_header(raw_hdr)
+            if (
+                isinstance(decoded_primary, dict)
+                and not decoded_primary.get("receiptVersion")
+                and pax_hdr
+                and raw_hdr != pax_hdr
+            ):
+                raw_hdr = pax_hdr
+                receipt = decode_receipt_header(pax_hdr)
+            elif (
+                isinstance(decoded_primary, dict)
+                and not decoded_primary.get("receiptVersion")
+                and not pax_hdr
+                and isinstance(decoded_primary.get("status"), str)
+                and (isinstance(decoded_primary.get("method"), str) or isinstance(decoded_primary.get("reference"), str))
+            ):
+                receipt = None
+            else:
+                receipt = decoded_primary
         except Exception as exc:
-            return settle_void("malformed_receipt_header", f"Malformed Payment-Receipt: {exc}", raw_header=raw_hdr)
+            if pax_hdr and raw_hdr != pax_hdr:
+                try:
+                    raw_hdr = pax_hdr
+                    receipt = decode_receipt_header(pax_hdr)
+                except Exception as exc2:
+                    return settle_void("malformed_receipt_header", f"Malformed Payment-Receipt: {exc2}", raw_header=raw_hdr)
+            else:
+                return settle_void("malformed_receipt_header", f"Malformed Payment-Receipt: {exc}", raw_header=raw_hdr)
 
     if receipt is None and require_receipt:
         return settle_void("missing_delivery_receipt", "Seller omitted required Payment-Receipt header.")
@@ -919,7 +942,7 @@ def evaluate_delivery_arbiter(
             settlement_proof=eff_sp,
             claim_proof=eff_cp,
             root_attestation=eff_att,
-            now=t_ms,
+            now=t_ms / 1000.0,
         )
         ts = verification.get("trustState")
         checks = verification.get("checks") or {}
@@ -997,6 +1020,12 @@ def evaluate_delivery_arbiter(
                 got_net = normalize_caip2_network_id(pay_blk.get("network"))
                 if want_net and got_net != want_net:
                     return settle_void("payment_binding_mismatch", "Receipt network mismatch.", receipt=receipt, verification=verification, raw_header=raw_hdr, parsed_out=parsed_output)
+            if challenge.get("asset") and pay_blk.get("asset"):
+                want_asset = str(challenge["asset"]).strip()
+                got_asset = str(pay_blk["asset"]).strip()
+                if _EVM_ADDR_RE.match(want_asset) and _EVM_ADDR_RE.match(got_asset):
+                    if want_asset.lower() != got_asset.lower():
+                        return settle_void("payment_binding_mismatch", "Receipt asset mismatch.", receipt=receipt, verification=verification, raw_header=raw_hdr, parsed_out=parsed_output)
             if challenge.get("payTo"):
                 got_pt = pay_blk.get("payTo") or ((receipt.get("payload") or {}).get("issuer") or {}).get("payTo")
                 if not got_pt or _normalize_pay_to(str(got_pt)) != _normalize_pay_to(str(challenge["payTo"])):

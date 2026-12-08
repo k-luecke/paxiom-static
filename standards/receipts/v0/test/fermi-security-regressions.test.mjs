@@ -194,3 +194,230 @@ test('FERMI-PAX-07: CLI keygen --out with missing path exits 2 without printing 
   assert.equal(explained.result.isError, false);
   assert.match(explained.result.content[0].text, /✓ VERIFIED/);
 });
+
+test('[HIGH-05..07 & MED-02] Lone surrogates, expectedPayer, conflicting payTo, dual-header MPP guard, x402 failed middleware, and proof scalar/CBOR/claimProof hardening', async () => {
+  const cryptoMod = await import('node:crypto');
+  if (!globalThis.crypto) globalThis.crypto = cryptoMod.webcrypto;
+
+  const { canonicalize } = await import('../src/canonicalize.mjs');
+  const { createReceiptMiddleware } = await import('../src/middleware.mjs');
+  const { evaluatePreSignPolicy, evaluateDeliveryArbiter } = await import('../src/guard.mjs');
+  const webSdk = await import('../src/web.mjs');
+  const proofs = await import('../src/proofs.mjs');
+  const { bytesToBase64, strictDecodeBase64Bytes } = await import('../src/bytes.mjs');
+
+  // 1. [HIGH-05] Lone UTF-16 surrogates rejected, valid surrogate pair emoji allowed
+  assert.equal(canonicalize({ emoji: '🚀' }), '{"emoji":"🚀"}');
+  assert.throws(() => canonicalize({ bad: '\uD800' }), TypeError);
+  assert.throws(() => canonicalize({ bad: '\uDFFF' }), TypeError);
+  assert.throws(() => canonicalize({ '\uD800key': 1 }), TypeError);
+
+  const kp = generateReceiptKeyPair({ keyId: 'sec-reg-k1' });
+  const payer = '0xAbCdEf0123456789012345678901234567890123';
+  const payTo = '0x1111111111111111111111111111111111111111';
+  const otherAddr = '0x9999999999999999999999999999999999999999';
+  const out = { ok: true };
+
+  const { receipt, receiptHeader } = issueReceipt({
+    privateKey: kp.privateKeyPem,
+    issuer: { name: 'Seller', keyId: kp.keyId, payTo },
+    service: { name: 'Svc', resource: 'https://seller.example/v1/item', method: 'POST' },
+    request: { method: 'POST', resource: 'https://seller.example/v1/item', body: '' },
+    payment: {
+      scheme: 'exact',
+      network: 'eip155:8453',
+      asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      amountAtomic: '5000',
+      payer,
+      payTo,
+      settlement: { status: 'verify_only', transactionHash: null }
+    },
+    output: out
+  });
+
+  // Lone surrogate injected into receipt returns structured trustState="error" without throwing
+  const surrogateReceipt = structuredClone(receipt);
+  surrogateReceipt.payload.issuer.name = 'Bad\uD800Name';
+  assert.equal(verifyReceipt(surrogateReceipt, { output: out }).trustState, 'error');
+  assert.equal((await webSdk.verifyReceipt(surrogateReceipt, { output: out })).trustState, 'error');
+
+  // 2. [HIGH-07] expectedPayer case-insensitive match passes; mismatch or missing payer fails with unauthorized_issuer
+  assert.equal(verifyReceipt(receipt, { output: out, expectedPayer: payer.toLowerCase() }).trustState, 'verified');
+  assert.equal((await webSdk.verifyReceipt(receipt, { output: out, expectedPayer: payer.toLowerCase() })).trustState, 'verified');
+
+  const wrongPayerNode = verifyReceipt(receipt, { output: out, expectedPayer: otherAddr });
+  assert.equal(wrongPayerNode.valid, false);
+  assert.equal(wrongPayerNode.trustState, 'unauthorized_issuer');
+  assert.equal(wrongPayerNode.checks.paymentBinding, 'fail');
+
+  const wrongPayerWeb = await webSdk.verifyReceipt(receipt, { output: out, expectedPayer: otherAddr });
+  assert.equal(wrongPayerWeb.trustState, 'unauthorized_issuer');
+  assert.equal(wrongPayerWeb.checks.paymentBinding, 'fail');
+
+  // Conflicting payload.payment.payTo vs payload.issuer.payTo rejected with unauthorized_issuer
+  const conflictingPayTo = issueReceipt({
+    privateKey: kp.privateKeyPem,
+    issuer: { name: 'Seller', keyId: kp.keyId, payTo: otherAddr },
+    service: { name: 'Svc', resource: 'https://seller.example/v1/item', method: 'POST' },
+    payment: { amountAtomic: '5000', payTo, settlement: { status: 'verify_only', transactionHash: null } },
+    output: out
+  }).receipt;
+  assert.equal(verifyReceipt(conflictingPayTo, { output: out }).trustState, 'unauthorized_issuer');
+  assert.equal((await webSdk.verifyReceipt(conflictingPayTo, { output: out })).trustState, 'unauthorized_issuer');
+
+  // 3. [HIGH-06] Dual-header MPP response in evaluateDeliveryArbiter falls back from IETF MPP Payment-Receipt to X-Paxiom-Receipt
+  const mppHeader = Buffer.from(
+    JSON.stringify({ method: 'stripe', reference: 'pi_123', status: 'success', timestamp: '2026-12-01T00:00:00Z' }),
+    'utf8'
+  ).toString('base64url');
+  const mppArb = await evaluateDeliveryArbiter(
+    {
+      origin: 'https://seller.example',
+      request: { url: 'https://seller.example/v1/item', method: 'POST', body: '' },
+      response: {
+        status: 200,
+        headers: {
+          'payment-receipt': mppHeader,
+          'x-paxiom-receipt': receiptHeader
+        }
+      },
+      body: JSON.stringify(out)
+    },
+    { expectedIssuerPublicKeys: [kp.publicKey] }
+  );
+  assert.equal(mppArb.action, 'CAPTURE');
+
+  // Mismatched 0x EVM asset between challenge and receipt rejected in verifyPaymentBinding
+  const wrongAssetArb = await evaluateDeliveryArbiter(
+    {
+      origin: 'https://seller.example',
+      challenge: {
+        scheme: 'exact',
+        network: 'eip155:8453',
+        asset: '0xdeaddeaddeaddeaddeaddeaddeaddeaddeaddead',
+        amountAtomic: 5000n,
+        payTo
+      },
+      request: { url: 'https://seller.example/v1/item', method: 'POST', body: '' },
+      response: { status: 200, headers: { 'payment-receipt': receiptHeader } },
+      body: JSON.stringify(out)
+    },
+    { expectedIssuerPublicKeys: [kp.publicKey] }
+  );
+  assert.equal(wrongAssetArb.action, 'VOID');
+  assert.equal(wrongAssetArb.reasonCode, 'payment_binding_mismatch');
+
+  // Symmetric candidates.sort prefers auth-capture regardless of candidate ordering
+  const nowSec = Math.floor(Date.now() / 1000);
+  const preSorted = evaluatePreSignPolicy(
+    {
+      url: 'https://seller.example/v1/item',
+      challenge: {
+        accepts: [
+          { scheme: 'exact', network: 'eip155:8453', amount: '5000', payTo },
+          {
+            scheme: 'auth-capture',
+            network: 'eip155:8453',
+            amount: '50000',
+            payTo,
+            extra: { operator: otherAddr, minFeeBps: 0, maxFeeBps: 50, authorizationExpiry: nowSec + 600 }
+          }
+        ]
+      }
+    },
+    {
+      maxPerCallAtomic: 100_000n,
+      maxUnescrowedExactAtomic: 10_000n,
+      trustedOperators: [otherAddr]
+    }
+  );
+  assert.equal(preSorted.allow, true);
+  assert.equal(preSorted.challenge.scheme, 'auth-capture');
+
+  // Express/Node createReceiptMiddleware marks settlement.status = "failed" on failed x402 PAYMENT-RESPONSE
+  const mw = createReceiptMiddleware({
+    privateKey: kp.privateKeyPem,
+    issuer: { name: 'Seller', keyId: kp.keyId }
+  });
+  let issuedByMw = null;
+  const mwCapture = createReceiptMiddleware({
+    privateKey: kp.privateKeyPem,
+    issuer: { name: 'Seller', keyId: kp.keyId },
+    onReceipt: (r) => { issuedByMw = r; }
+  });
+  void mw;
+  const resHeaders = {
+    'content-type': 'application/json',
+    'payment-response': Buffer.from(JSON.stringify({ success: false, errorReason: 'insufficient_funds' }), 'utf8').toString('base64')
+  };
+  const fakeReq = { method: 'GET', url: '/v1/item', headers: { host: 'seller.example' }, on: () => {} };
+  const fakeRes = {
+    statusCode: 200,
+    headersSent: false,
+    getHeader: (k) => resHeaders[k.toLowerCase()],
+    setHeader: (k, v) => { resHeaders[k.toLowerCase()] = v; },
+    write: () => true,
+    end: () => {}
+  };
+  mwCapture(fakeReq, fakeRes, () => {});
+  fakeRes.end(JSON.stringify({ ok: true }));
+  assert.equal(issuedByMw.payload.payment.settlement.status, 'failed');
+
+  // 4. [MED-02] verifyRootAttestation rejects non-canonical S >= L Ed25519 scalar
+  const rootAtt = await proofs.issueRootAttestation({
+    privateKey: kp.privateKeyPem,
+    network: 'eip155:8453',
+    blockNumber: '100',
+    blockHash: '0x' + '11'.repeat(32),
+    stateRoot: proofs.EMPTY_TRIE_ROOT_HEX,
+    attester: { name: 'Witness', keyId: kp.keyId }
+  });
+  const origSigBytes = strictDecodeBase64Bytes(rootAtt.signature.value, 64, 'sig');
+  const ED25519_L = 0x1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3edn;
+  let sScalar = 0n;
+  for (let i = 63; i >= 32; i--) sScalar = (sScalar << 8n) | BigInt(origSigBytes[i]);
+  let sPlusL = sScalar + ED25519_L;
+  const nonCanonBytes = new Uint8Array(origSigBytes);
+  for (let i = 32; i < 64; i++) {
+    nonCanonBytes[i] = Number(sPlusL & 0xffn);
+    sPlusL >>= 8n;
+  }
+  const malleableAtt = structuredClone(rootAtt);
+  malleableAtt.signature.value = bytesToBase64(nonCanonBytes);
+  const attVer = await proofs.verifyRootAttestation(malleableAtt, { trustedRootPublicKeys: [kp.publicKey] });
+  assert.equal(attVer.ok, false);
+  assert.equal(attVer.code, 'invalid_signature');
+
+  // claimProof rejects rootAttestation from wrong blockNumber
+  const claimMismatch = verifyReceipt(receipt, {
+    output: out,
+    trustedRootPublicKeys: [kp.publicKey],
+    rootAttestation: rootAtt,
+    claimProof: {
+      network: 'eip155:8453',
+      blockNumber: '999',
+      stateRoot: proofs.EMPTY_TRIE_ROOT_HEX,
+      proof: {
+        address: payTo,
+        accountProof: []
+      }
+    }
+  });
+  assert.equal(claimMismatch.trustState, 'proof_invalid');
+
+  // ERC-8021 Schema 2 CBOR metadata strips __proto__, constructor, and prototype keys
+  const protoMeta = Object.create(null);
+  protoMeta.safe = 'ok';
+  protoMeta.__proto__ = { polluted: true };
+  protoMeta.constructor = 'bad';
+  protoMeta.prototype = 'bad';
+  const cborCalldata = proofs.appendErc8021Suffix('0x12345678', {
+    appCode: 'bc_paxiom',
+    metadata: protoMeta
+  });
+  const decCbor = proofs.decodeErc8021Suffix(cborCalldata);
+  assert.equal(decCbor.ok, true);
+  assert.deepEqual(decCbor.attribution.metadata, { safe: 'ok' });
+  assert.equal(decCbor.attribution.metadata.polluted, undefined);
+});
+

@@ -554,6 +554,7 @@ export async function verifyReceipt(receipt, opts = {}) {
   const hasOutput = Object.prototype.hasOwnProperty.call(safeOpts, 'output') && safeOpts.output !== undefined;
   const hasExpectedKeys = Array.isArray(safeOpts.expectedIssuerPublicKeys) || safeOpts.expectedIssuerPublicKeys instanceof Set;
   const hasExpectedPayTo = typeof safeOpts.expectedPayTo === 'string' && safeOpts.expectedPayTo.trim() !== '';
+  const hasExpectedPayer = typeof safeOpts.expectedPayer === 'string' && safeOpts.expectedPayer.trim() !== '';
 
   const checks = {
     schema: CHECK.SKIP,
@@ -642,6 +643,13 @@ export async function verifyReceipt(receipt, opts = {}) {
   const p = receipt.payload;
 
   // (4) signer authorization
+  if (p.payment.payTo && p.issuer.payTo && normalizePayToId(p.payment.payTo) !== normalizePayToId(p.issuer.payTo)) {
+    checks.issuerAuthorization = CHECK.FAIL;
+    return done(
+      'unauthorized_issuer',
+      `Receipt payload.payment.payTo (${p.payment.payTo}) conflicts with payload.issuer.payTo (${p.issuer.payTo}).`
+    );
+  }
   if (hasExpectedKeys) {
     const allowedSet = new Set(safeOpts.expectedIssuerPublicKeys);
     if (!allowedSet.has(receipt.signature.publicKey)) {
@@ -667,6 +675,19 @@ export async function verifyReceipt(receipt, opts = {}) {
   }
   if (hasExpectedKeys || hasExpectedPayTo) {
     checks.issuerAuthorization = CHECK.PASS;
+  }
+  if (hasExpectedPayer) {
+    const wantPayer = normalizePayToId(safeOpts.expectedPayer);
+    const receiptPayer = p.payment.payer || null;
+    if (!receiptPayer || normalizePayToId(receiptPayer) !== wantPayer) {
+      checks.paymentBinding = CHECK.FAIL;
+      return done(
+        'unauthorized_issuer',
+        receiptPayer
+          ? `Receipt payment.payer (${receiptPayer}) does not match expectedPayer (${safeOpts.expectedPayer}).`
+          : `Caller pinned expectedPayer (${safeOpts.expectedPayer}), but receipt does not bind payment.payer.`
+      );
+    }
   }
 
   // (5) expiry
@@ -964,7 +985,7 @@ export function parseX402Headers(arg1 = {}, responseHeaders = null) {
 
   const payTo = (accepted && accepted.payTo) || (auth && auth.to) || null;
   const payer = (resObj && resObj.payer) || (auth && auth.from) || null;
-  const settlementFailed = Boolean(resObj && resObj.success === false);
+  const settlementFailed = Boolean(resObj && (resObj.success === false || Boolean(resObj.errorReason)));
 
   return {
     txHash,
@@ -1549,6 +1570,9 @@ export async function verifyResponseReceipt(responseOrHeaders, options = {}) {
     }
     if (options.expectedPayTo) {
       verifyOpts.expectedPayTo = options.expectedPayTo;
+    }
+    if (options.expectedPayer) {
+      verifyOpts.expectedPayer = options.expectedPayer;
     }
     if (options.crypto) {
       verifyOpts.crypto = options.crypto;

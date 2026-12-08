@@ -1099,6 +1099,27 @@ def verify_eip1186_proof(
         }
 
     if not acct_res["exists"]:
+        if isinstance(raw_sps, list) and len(raw_sps) > 0:
+            for i, sp in enumerate(raw_sps):
+                if not isinstance(sp, dict):
+                    return {
+                        "ok": False,
+                        "verified": False,
+                        "code": "invalid_eip1186_proof",
+                        "reason": f"storageProof[{i}] must be a dict.",
+                    }
+                try:
+                    raw_sp_val = sp.get("value", 0)
+                    v = _parse_uint256(raw_sp_val if raw_sp_val is not None else 0, f"storageProof[{i}].value")
+                except Exception as exc:
+                    return {"ok": False, "verified": False, "code": "invalid_storage_value", "reason": str(exc)}
+                if v != 0:
+                    return {
+                        "ok": False,
+                        "verified": False,
+                        "code": "storage_value_mismatch",
+                        "reason": f"Non-existent account {acct_res['address']} cannot hold non-zero storage value in storageProof[{i}].",
+                    }
         if expected_storage:
             return {
                 "ok": False,
@@ -1966,16 +1987,45 @@ def evaluate_receipt_offline_proofs(
         if not eip_res["ok"]:
             return {"outcome": "fail", "trustState": "proof_invalid", "checkProof": "invalid", "summary": f"Offline EIP-1186 claimProof failed: {eip_res['reason']}"}
 
-        cp_bn = str(_parse_uint256(claim_proof["blockNumber"], "blockNumber")) if claim_proof.get("blockNumber") is not None else None
+        cp_net = normalize_evm_network_id(claim_proof.get("network") or p["payment"]["network"])
+        cp_bn: str | None = None
+        if claim_proof.get("blockNumber") is not None:
+            try:
+                cp_bn = str(_parse_uint256(claim_proof["blockNumber"], "blockNumber"))
+            except Exception as exc:
+                return {"outcome": "fail", "trustState": "proof_invalid", "checkProof": "invalid", "summary": f"Offline EIP-1186 claimProof invalid blockNumber: {exc}"}
         cp_bh = str(claim_proof["blockHash"]).lower() if claim_proof.get("blockHash") else None
         sr_anchored = bool(claim_proof.get("allowUnanchoredRoot"))
-        if verified_att and verified_att.get("ok") and str(verified_att["payload"].get("stateRoot", "")).lower() == eip_res["stateRoot"].lower():
-            sr_anchored = True
+        if verified_att and verified_att.get("ok"):
+            att_p = verified_att["payload"]
+            if cp_net and normalize_evm_network_id(att_p["network"]) != cp_net:
+                return {
+                    "outcome": "fail",
+                    "trustState": "proof_invalid",
+                    "checkProof": "invalid",
+                    "summary": f"Offline EIP-1186 claimProof network ({cp_net}) does not match rootAttestation network ({att_p['network']}).",
+                }
+            if cp_bn is not None and str(att_p["blockNumber"]) != cp_bn:
+                return {
+                    "outcome": "fail",
+                    "trustState": "proof_invalid",
+                    "checkProof": "invalid",
+                    "summary": f"Offline EIP-1186 claimProof blockNumber ({cp_bn}) != rootAttestation blockNumber ({att_p['blockNumber']}).",
+                }
+            if cp_bh and att_p.get("blockHash") and str(att_p["blockHash"]).lower() != cp_bh:
+                return {
+                    "outcome": "fail",
+                    "trustState": "proof_invalid",
+                    "checkProof": "invalid",
+                    "summary": f"Offline EIP-1186 claimProof blockHash ({cp_bh}) != rootAttestation blockHash ({att_p['blockHash']}).",
+                }
+            if str(att_p.get("stateRoot", "")).lower() == eip_res["stateRoot"].lower():
+                sr_anchored = True
         elif _match_trusted_root(
             trusted_roots,
             root_field="stateRoot",
             alt_field="state_root",
-            network=eff_net,
+            network=cp_net or eff_net,
             block_number=cp_bn,
             block_hash=cp_bh,
             target_root=eip_res["stateRoot"],
@@ -2336,7 +2386,9 @@ def decode_erc8021_suffix(calldata: Any) -> dict[str, Any]:
             if regs:
                 attr["registries"] = regs
         if isinstance(dec.get("m"), dict):
-            attr["metadata"] = dict(dec["m"])
+            attr["metadata"] = {
+                k: v for k, v in dec["m"].items() if k not in ("__proto__", "constructor", "prototype")
+            }
         return {
             "ok": True,
             "present": True,

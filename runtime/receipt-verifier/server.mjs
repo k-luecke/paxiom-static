@@ -118,15 +118,23 @@ export function createBoundedRateLimiter({
   };
 }
 
-function resolveClientIp(req, env) {
-  const trustProxy = isFlagEnabled(env.RENDER) || isFlagEnabled(env.TRUST_PROXY);
-  if (trustProxy && req && req.headers) {
-    const cfIp = String(req.headers['cf-connecting-ip'] || req.headers['true-client-ip'] || '').trim();
-    if (cfIp) return cfIp.slice(0, 64);
-    const xff = String(req.headers['x-forwarded-for'] || '').trim();
-    if (xff) {
-      const first = xff.split(',')[0].trim();
-      if (first) return first.slice(0, 64);
+export function resolveClientIp(req, env) {
+  if (req && req.headers) {
+    if (isFlagEnabled(env.TRUST_CLOUDFLARE)) {
+      const cfIp = String(req.headers['cf-connecting-ip'] || '').trim();
+      if (cfIp) return cfIp.slice(0, 64);
+    }
+    const trustProxy = isFlagEnabled(env.RENDER) || isFlagEnabled(env.TRUST_PROXY);
+    if (trustProxy) {
+      const xff = String(req.headers['x-forwarded-for'] || '').trim();
+      if (xff) {
+        const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+        if (parts.length > 0) {
+          const hops = Math.max(1, Number(env.TRUSTED_PROXY_HOPS) || 1);
+          const idx = Math.max(0, parts.length - hops);
+          return parts[idx].slice(0, 64);
+        }
+      }
     }
   }
   return String((req && req.socket && req.socket.remoteAddress) || 'local').slice(0, 64);
@@ -577,8 +585,8 @@ async function handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimi
     return send(res, 405, errBody('method_not_allowed', 'Send a JSON POST request with { receipt, output?, expectedPayTo? } to /v1/receipt/verify-live.'), { allow: 'POST, OPTIONS' });
   }
 
-  // Enforce per-IP burst rate limit on unmetered public endpoints
-  if (!isFlagEnabled(env.X402_ENABLED) && !checkApiKey(req, env).authorized && checkRateLimit) {
+  // Enforce per-IP burst rate limit on unauthenticated requests (even when X402_ENABLED=true)
+  if (!checkApiKey(req, env).authorized && checkRateLimit) {
     const ip = resolveClientIp(req, env);
     const limit = parseRateLimit(env.RATE_LIMIT_VERIFY_LIVE_PER_MIN, 60);
     const rl = checkRateLimit(`verify-live:${ip}`, limit);
@@ -644,13 +652,22 @@ async function handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimi
   }
   const normalizedExpectedPayTo = rawExpectedPayTo ? String(rawExpectedPayTo).toLowerCase() : null;
 
+  const rawExpectedPayer = Object.hasOwn(parsed, 'expectedPayer') ? parsed.expectedPayer : null;
+  if (rawExpectedPayer !== null && rawExpectedPayer !== undefined && rawExpectedPayer !== '' &&
+      (typeof rawExpectedPayer !== 'string' || !EVM_ADDRESS_RE.test(rawExpectedPayer))) {
+    return send(res, 400, errBody('invalid_expected_payer', 'expectedPayer must be a 0x-prefixed 20-byte EVM hex address.'));
+  }
+  const normalizedExpectedPayer = rawExpectedPayer ? String(rawExpectedPayer).toLowerCase() : null;
+
   const hasOutput = Object.prototype.hasOwnProperty.call(parsed, 'output') && parsed.output !== undefined;
   const paxiomKey = getConfiguredPaxiomKey(env);
   const rcptBoundPayTo = parsed.receipt?.payload?.payment?.payTo || parsed.receipt?.payload?.issuer?.payTo || null;
+  const rcptBoundPayer = parsed.receipt?.payload?.payment?.payer || null;
   const verifyOpts = {
     ...(hasOutput ? { output: parsed.output } : {}),
     ...(Array.isArray(parsed.expectedIssuerPublicKeys) ? { expectedIssuerPublicKeys: parsed.expectedIssuerPublicKeys } : {}),
     ...(normalizedExpectedPayTo && rcptBoundPayTo ? { expectedPayTo: normalizedExpectedPayTo } : {}),
+    ...(normalizedExpectedPayer && rcptBoundPayer ? { expectedPayer: normalizedExpectedPayer } : {}),
     ...(paxiomKey ? { trustedVerifierPublicKeys: [paxiomKey.publicKey] } : {})
   };
 
@@ -708,6 +725,7 @@ async function handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimi
       env,
       fetchImpl,
       expectedPayTo: normalizedExpectedPayTo,
+      expectedPayer: normalizedExpectedPayer,
       minConfirmations: Number(env.MIN_CONFIRMATIONS) || 1,
       includeSettlementProof: Boolean(parsed.includeSettlementProof)
     });
@@ -779,8 +797,8 @@ async function handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimi
       request: orig.request,
       payment: {
         ...orig.payment,
-        payTo: orig.payment.payTo || onchain.matchedTransfer.to,
-        payer: orig.payment.payer || onchain.matchedTransfer.from,
+        payTo: onchain.matchedTransfer.to,
+        payer: onchain.matchedTransfer.from,
         settlement: {
           status: 'verified_settled',
           transactionHash: onchain.transactionHash,
@@ -855,8 +873,8 @@ async function handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats
     return send(res, 405, errBody('method_not_allowed', 'Send a JSON POST request with { url, method?, maxBudgetAtomic?, expectedNetwork? } to /v1/x402/preflight.'), { allow: 'POST, OPTIONS' });
   }
 
-  // Enforce per-IP burst rate limit on unmetered public endpoints
-  if (!isFlagEnabled(env.X402_ENABLED) && !checkApiKey(req, env).authorized && checkRateLimit) {
+  // Enforce per-IP burst rate limit on unauthenticated requests (even when X402_ENABLED=true)
+  if (!checkApiKey(req, env).authorized && checkRateLimit) {
     const ip = resolveClientIp(req, env);
     const limit = parseRateLimit(env.RATE_LIMIT_PREFLIGHT_PER_MIN, 30);
     const rl = checkRateLimit(`preflight:${ip}`, limit);
@@ -1067,7 +1085,7 @@ export function createHandler({
     }
   };
 
-  return async function handleRequest(req, res) {
+  async function innerHandleRequest(req, res) {
     const { method } = req;
     const path = (req.url || '').split('?')[0];
 
@@ -1168,16 +1186,48 @@ export function createHandler({
       return send(res, 200, buildX402PaymentRequirements(env, { route: 'discovery' }));
     }
     if (method === 'POST' && path === '/v1/receipt/verify') {
-      return handleOfflineVerify(req, res, env, stats);
+      const ip = resolveClientIp(req, env);
+      const limit = parseRateLimit(env.RATE_LIMIT_VERIFY_PER_MIN, 300);
+      const rl = checkRateLimit(`verify:${ip}`, limit);
+      if (!rl.allowed) {
+        return send(res, 429, errBody(
+          'rate_limit_exceeded',
+          `Rate limit exceeded (${rl.limit} requests/min per IP). Retry after ${rl.retryAfterSeconds}s.`
+        ), {
+          'Retry-After': String(rl.retryAfterSeconds),
+          'X-RateLimit-Limit': String(rl.limit),
+          'X-RateLimit-Remaining': '0'
+        });
+      }
+      return await handleOfflineVerify(req, res, env, stats);
     }
     if ((method === 'POST' || method === 'GET') && path === '/v1/receipt/verify-live') {
-      return handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimit });
+      return await handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimit });
     }
     if ((method === 'POST' || method === 'GET') && path === '/v1/x402/preflight') {
-      return handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats, checkRateLimit });
+      return await handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats, checkRateLimit });
     }
     if (path === '/mcp') {
-      return handleMcpHttpRequest(req, res, { env, readBody, corsHeaders: CORS, onMcpEvent });
+      if (method === 'POST') {
+        const ip = resolveClientIp(req, env);
+        const limit = parseRateLimit(env.RATE_LIMIT_MCP_PER_MIN, 120);
+        const rl = checkRateLimit(`mcp:${ip}`, limit);
+        if (!rl.allowed) {
+          return send(res, 429, {
+            jsonrpc: '2.0',
+            id: null,
+            error: {
+              code: -32000,
+              message: `Rate limit exceeded (${rl.limit} requests/min per IP). Retry after ${rl.retryAfterSeconds}s.`
+            }
+          }, {
+            'Retry-After': String(rl.retryAfterSeconds),
+            'X-RateLimit-Limit': String(rl.limit),
+            'X-RateLimit-Remaining': '0'
+          });
+        }
+      }
+      return await handleMcpHttpRequest(req, res, { env, readBody, corsHeaders: CORS, onMcpEvent });
     }
 
     // ─── Commercial Stripe Billing & Key Provisioning Routes ──────────────────
@@ -1560,6 +1610,18 @@ export function createHandler({
       return send(res, 200, queried);
     }
     if (isRead && path === '/v1/vault/export') {
+      const ip = resolveClientIp(req, env);
+      const limit = parseRateLimit(env.RATE_LIMIT_VAULT_EXPORT_PER_MIN, 20);
+      const rl = checkRateLimit(`vault_export:${ip}`, limit);
+      if (!rl.allowed) {
+        return send(res, 429, {
+          ok: false,
+          error: {
+            code: 'rate_limit_exceeded',
+            message: `Too many vault export requests (${rl.limit}/min); retry after ${rl.retryAfterSeconds}s.`
+          }
+        }, { 'Retry-After': String(rl.retryAfterSeconds) });
+      }
       const auth = await keyStore.authorizeProductRequestAsync(req, 'cloud_vault', { consume: 0, fetchImpl });
       if (!auth.authorized) {
         return send(res, auth.status, { ok: false, error: auth.error });
@@ -1678,6 +1740,23 @@ export function createHandler({
     }
 
     return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
+  }
+
+  return async function handleRequest(req, res) {
+    try {
+      return await innerHandleRequest(req, res);
+    } catch {
+      if (!res.headersSent) {
+        return send(res, 500, {
+          ok: false,
+          error: {
+            code: 'internal_error',
+            message: 'Internal server error'
+          }
+        });
+      }
+      res.destroy();
+    }
   };
 }
 

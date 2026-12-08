@@ -16,6 +16,7 @@ import {
 } from './bytes.mjs';
 import {
   ALLOWED_FINALITY_TIERS,
+  isCanonicalEd25519Scalar,
   validateRootAttestationStructure,
   rootAttestationSigningBytes,
   evaluateReceiptOfflineProofsSync
@@ -41,8 +42,10 @@ function verifyRootAttestationSync(attestation, { trustedRootPublicKeys, allowed
   try {
     const pubKeyObj = ed25519PublicKey(attestation.signature.publicKey);
     const sigBuf = strictDecodeBase64Bytes(attestation.signature.value, 64, 'rootAttestation signature.value');
-    const msgBuf = rootAttestationSigningBytes(attestation.payload);
-    sigOk = crypto.verify(null, msgBuf, pubKeyObj, sigBuf);
+    if (isCanonicalEd25519Scalar(sigBuf)) {
+      const msgBuf = rootAttestationSigningBytes(attestation.payload);
+      sigOk = crypto.verify(null, msgBuf, pubKeyObj, sigBuf);
+    }
   } catch {
     sigOk = false;
   }
@@ -92,6 +95,7 @@ export function verifyReceipt(receipt, opts = {}) {
   const hasOutput = Object.prototype.hasOwnProperty.call(safeOpts, 'output') && safeOpts.output !== undefined;
   const hasExpectedKeys = Array.isArray(safeOpts.expectedIssuerPublicKeys) || safeOpts.expectedIssuerPublicKeys instanceof Set;
   const hasExpectedPayTo = typeof safeOpts.expectedPayTo === 'string' && safeOpts.expectedPayTo.trim() !== '';
+  const hasExpectedPayer = typeof safeOpts.expectedPayer === 'string' && safeOpts.expectedPayer.trim() !== '';
 
   const checks = {
     schema: CHECK.SKIP,
@@ -127,8 +131,13 @@ export function verifyReceipt(receipt, opts = {}) {
   }
   checks.schema = CHECK.PASS;
 
-  const input = signingInput(receipt);
-  receiptHash = sha256Hex(input);
+  let input;
+  try {
+    input = signingInput(receipt);
+    receiptHash = sha256Hex(input);
+  } catch (err) {
+    return done('error', `Failed to canonicalize signing input: ${(err && err.message) || err}.`);
+  }
 
   // (3) signature + keyId consistency
   if (receipt.payload.issuer.keyId !== receipt.signature.keyId) {
@@ -152,7 +161,12 @@ export function verifyReceipt(receipt, opts = {}) {
 
   const p = receipt.payload;
 
-  // (4) signer authorization (when caller pins expected seller public keys and/or payTo)
+  // (4) signer authorization (when caller pins expected seller public keys, payTo, and/or payer)
+  if (p.payment.payTo && p.issuer.payTo && normalizePayToId(p.payment.payTo) !== normalizePayToId(p.issuer.payTo)) {
+    checks.issuerAuthorization = CHECK.FAIL;
+    return done('unauthorized_issuer',
+      `Receipt payload.payment.payTo (${p.payment.payTo}) conflicts with payload.issuer.payTo (${p.issuer.payTo}).`);
+  }
   if (hasExpectedKeys) {
     const allowedSet = new Set(safeOpts.expectedIssuerPublicKeys);
     if (!allowedSet.has(receipt.signature.publicKey)) {
@@ -174,6 +188,17 @@ export function verifyReceipt(receipt, opts = {}) {
   }
   if (hasExpectedKeys || hasExpectedPayTo) {
     checks.issuerAuthorization = CHECK.PASS;
+  }
+  if (hasExpectedPayer) {
+    const wantPayer = normalizePayToId(safeOpts.expectedPayer);
+    const receiptPayer = p.payment.payer || null;
+    if (!receiptPayer || normalizePayToId(receiptPayer) !== wantPayer) {
+      checks.paymentBinding = CHECK.FAIL;
+      return done('unauthorized_issuer',
+        receiptPayer
+          ? `Receipt payment.payer (${receiptPayer}) does not match expectedPayer (${safeOpts.expectedPayer}).`
+          : `Caller pinned expectedPayer (${safeOpts.expectedPayer}), but receipt does not bind payment.payer.`);
+    }
   }
 
   // (5) expiry
