@@ -194,9 +194,8 @@ function createFunnelStats() {
       vaultIngests: 0,
       vaultQueries: 0,
       vaultExports: 0,
-      quantDemoReads: 0,
-      quantPreflightCalls: 0,
-      quantDislocationCalls: 0
+      evmDemoReads: 0,
+      evmPreflightCalls: 0
     }
   };
 }
@@ -271,10 +270,7 @@ function buildRootServiceIndex(env = process.env) {
       vaultEntries: 'GET /v1/vault/entries',
       vaultExport: 'GET /v1/vault/export',
       evmDemo: 'GET /v1/evm/demo',
-      evmPreflight: 'POST /v1/evm/preflight',
-      quantDemo: 'GET /v1/quant/demo',
-      quantBasePreflight: 'POST /v1/quant/base-preflight',
-      quantHyperliquidDislocations: 'GET /v1/quant/hl-dislocations'
+      evmPreflight: 'POST /v1/evm/preflight'
     }
   };
 }
@@ -384,10 +380,7 @@ function buildVersionPayload(env = process.env) {
       vaultEntries: 'GET /v1/vault/entries',
       vaultExport: 'GET /v1/vault/export',
       evmDemo: 'GET /v1/evm/demo',
-      evmPreflight: 'POST /v1/evm/preflight',
-      quantDemo: 'GET /v1/quant/demo',
-      quantBasePreflight: 'POST /v1/quant/base-preflight',
-      quantHyperliquidDislocations: 'GET /v1/quant/hl-dislocations'
+      evmPreflight: 'POST /v1/evm/preflight'
     },
     x402Enabled,
     note: liveEnabled
@@ -1594,9 +1587,9 @@ export function createHandler({
     }
 
     // ─── Track D: Customer #1 Paxiom-Signed EVM Pre-Flight & Reference API ───
-    if (isRead && (path === '/v1/quant/demo' || path === '/v1/evm/demo')) {
+    if (isRead && path === '/v1/evm/demo') {
       const ip = resolveClientIp(req, env);
-      const rl = checkRateLimit(`quant_demo:${ip}`, 30);
+      const rl = checkRateLimit(`evm_demo:${ip}`, 30);
       if (!rl.allowed) {
         return send(res, 429, errBody('rate_limit_exceeded', 'Rate limit exceeded on showcase endpoint.'), { 'Retry-After': String(rl.retryAfterSeconds) });
       }
@@ -1610,10 +1603,10 @@ export function createHandler({
         planId: 'showcase-demo',
         output: payload
       });
-      if (method === 'GET') stats.commercial.quantDemoReads += 1;
+      if (method === 'GET') stats.commercial.evmDemoReads += 1;
       return send(res, 200, payload, signed.headers);
     }
-    if (method === 'POST' && (path === '/v1/quant/base-preflight' || path === '/v1/evm/preflight')) {
+    if (method === 'POST' && path === '/v1/evm/preflight') {
       const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', {
         consume: 1,
         fetchImpl
@@ -1664,7 +1657,7 @@ export function createHandler({
           });
         }
         succeeded = true;
-        stats.commercial.quantPreflightCalls += 1;
+        stats.commercial.evmPreflightCalls += 1;
         const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
         const signed = quant.signQuantResponse({
           signingKey,
@@ -1681,49 +1674,6 @@ export function createHandler({
         });
       } finally {
         if (!succeeded) refundOnce();
-      }
-    }
-    if (isRead && path === '/v1/quant/hl-dislocations') {
-      const auth = await keyStore.authorizeProductRequestAsync(req, 'quant_api', {
-        consume: 1,
-        fetchImpl
-      });
-      if (!auth.authorized) {
-        return send(res, auth.status, { ok: false, error: auth.error });
-      }
-      let succeeded = false;
-      try {
-        const urlObj = new URL(req.url || '/v1/quant/hl-dislocations', 'https://api.paxiom.org');
-        const hlRes = await quant.fetchHyperliquidDislocations({
-          planConfig: auth.planConfig,
-          limitParam: urlObj.searchParams.get('limit'),
-          fetchImpl
-        });
-        if (!hlRes.ok) {
-          const rem = keyStore.refundKeyQuota(auth.keyRecord.keyDigest, 1);
-          succeeded = true; // handled refund explicitly
-          return send(res, hlRes.status, hlRes.body, {
-            'X-Quota-Remaining': String(rem)
-          });
-        }
-        succeeded = true;
-        if (method === 'GET') stats.commercial.quantDislocationCalls += 1;
-        const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
-        const fullResource = `https://api.paxiom.org/v1/quant/hl-dislocations${urlObj.search || ''}`;
-        const signed = quant.signQuantResponse({
-          signingKey,
-          serviceName: 'Paxiom Hyperliquid Cross-Sectional Dislocation Feed',
-          method: 'GET',
-          resourceUrl: fullResource,
-          planId: auth.planConfig.id,
-          output: hlRes.body
-        });
-        return send(res, 200, hlRes.body, {
-          ...signed.headers,
-          'X-Quota-Remaining': String(auth.remainingQuota)
-        });
-      } finally {
-        if (!succeeded) keyStore.refundKeyQuota(auth.keyRecord.keyDigest, 1);
       }
     }
 

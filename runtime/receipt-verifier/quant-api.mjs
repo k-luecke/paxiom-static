@@ -1,14 +1,12 @@
-// Customer #1 Commercial Showcase API (`$29/$79/mo` Stripe B2B SaaS):
-//   - `GET  /v1/quant/demo` (Free showcase returning a live Ed25519 Payment-Receipt)
-//   - `POST /v1/quant/base-preflight` (Base Mainnet Multicall3 / revm swap & calldata pre-flight)
-//   - `GET  /v1/quant/hl-dislocations` (Hyperliquid cross-sectional perp basis & cascade telemetry)
+// Paxiom Signed EVM Pre-Flight API (`$29/$79/mo` Stripe B2B SaaS):
+//   - `GET  /v1/evm/demo` (Free showcase returning a live Ed25519 Payment-Receipt)
+//   - `POST /v1/evm/preflight` (Base Mainnet Multicall3 swap & calldata revert pre-flight)
 //
 // Every 200 response emits `Payment-Receipt` + `X-Paxiom-Receipt` (`paxiom.receipt.v0`).
 
 import { generateReceiptKeyPair, issueReceipt } from '../../standards/receipts/v0/src/issue.mjs';
 
 export const BASE_MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11';
-export const BASE_DEPLOYED_SOLVER_V3 = '0x1c98b5991ef89c2bd1415080dee763404a3e7623';
 export const BASE_WETH_ADDRESS = '0x4200000000000000000000000000000000000006';
 export const BASE_USDC_ADDRESS = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
 
@@ -30,8 +28,6 @@ const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 const HEX_BYTES_RE = /^0x(?:[0-9a-fA-F]{2})*$/;
 const DEC_UINT_RE = /^[0-9]+$/;
 const MAX_UINT128 = (1n << 128n) - 1n;
-const DEFAULT_HL_INFO_URL = 'https://api.hyperliquid.xyz/info';
-const HL_CACHE_TTL_MS = 5000;
 
 export function padAddressWord(addr) {
   if (typeof addr !== 'string' || !EVM_ADDR_RE.test(addr.trim())) {
@@ -167,8 +163,7 @@ async function callBaseJsonRpcWithFailover(rpcUrls, method, params, { fetchImpl 
 }
 
 export function createQuantApiService({ env = process.env } = {}) {
-  const fallbackShowcaseKey = generateReceiptKeyPair({ keyId: 'paxiom-quant-showcase-key-1' });
-  let hlCache = { expiresAt: 0, snapshot: null };
+  const fallbackShowcaseKey = generateReceiptKeyPair({ keyId: 'paxiom-evm-showcase-key-1' });
 
   function resolveSigningIdentity(configuredPaxiomKey) {
     if (configuredPaxiomKey && configuredPaxiomKey.privateKeyPem) {
@@ -199,7 +194,7 @@ export function createQuantApiService({ env = process.env } = {}) {
     const issued = issueReceipt({
       privateKey: signingKey.privateKeyPem,
       issuer: {
-        name: env.PAXIOM_ISSUER_NAME || 'Paxiom Quant & Simulation Engine',
+        name: env.PAXIOM_ISSUER_NAME || 'Paxiom Signed EVM Pre-Flight Engine',
         uri: env.PAXIOM_ISSUER_URI || 'https://paxiom.org',
         keyId: signingKey.keyId,
         keysUri: signingKey.keysUri
@@ -243,8 +238,8 @@ export function createQuantApiService({ env = process.env } = {}) {
     return {
       ok: true,
       showcase: true,
-      service: 'paxiom-quant-api',
-      solverContractBase: BASE_DEPLOYED_SOLVER_V3,
+      service: 'paxiom-evm-preflight',
+      multicall3ContractBase: BASE_MULTICALL3_ADDRESS,
       issuerPublicKey: signingKey.publicKey,
       issuerKeyId: signingKey.keyId,
       sampleBasePreflight: {
@@ -252,34 +247,12 @@ export function createQuantApiService({ env = process.env } = {}) {
         tokenIn: BASE_WETH_ADDRESS,
         tokenOut: BASE_USDC_ADDRESS,
         amountInAtomic: '1000000000000000000',
-        winningRoute: 'SolverSplit[50%Float256(6pip_B) + 50%PCS_V3(1bps)]',
+        winningRoute: 'ConvexSplit[50%Float256(6pip_B) + 50%PCS_V3(1bps)]',
         bestAmountOutAtomic: '2814620000',
         uniV3BenchmarkOutAtomic: '2813950000',
         edgeOverUniV3Bps: 2.38,
         revertCheck: 'pass'
       },
-      sampleHyperliquidDislocations: [
-        {
-          coin: 'ETH',
-          markPx: '2814.90',
-          oraclePx: '2814.10',
-          basisBps: 2.84,
-          fundingAprPct: 14.6,
-          openInterestUsd: 842000000,
-          basisZScore: 0.71,
-          regime: 'normal'
-        },
-        {
-          coin: 'SOL',
-          markPx: '188.40',
-          oraclePx: '187.55',
-          basisBps: 45.32,
-          fundingAprPct: 68.2,
-          openInterestUsd: 495000000,
-          basisZScore: 2.64,
-          regime: 'crowded_long_premium'
-        }
-      ],
       subscribeUrl: 'https://paxiom.org/cloud.html'
     };
   }
@@ -592,12 +565,12 @@ export function createQuantApiService({ env = process.env } = {}) {
       if (leg1 > 0n && leg2 > 0n) {
         const combined = leg1 + leg2;
         venueQuotes.push({
-          venue: 'SolverSplit[50%Float256(6pip_B) + 50%PCS_V3(1bps)]',
+          venue: 'ConvexSplit[50%Float256(6pip_B) + 50%PCS_V3(1bps)]',
           amountOutAtomic: combined.toString()
         });
         if (combined > bestOut) {
           bestOut = combined;
-          winningRoute = 'SolverSplit[50%Float256(6pip_B) + 50%PCS_V3(1bps)]';
+          winningRoute = 'ConvexSplit[50%Float256(6pip_B) + 50%PCS_V3(1bps)]';
         }
       }
     }
@@ -643,7 +616,7 @@ export function createQuantApiService({ env = process.env } = {}) {
         ok: true,
         engine: multiVenueEnabled ? 'base-multicall3-hidden-graph-pro' : 'base-multicall3-v3-builder',
         network: 'eip155:8453',
-        solverContract: BASE_DEPLOYED_SOLVER_V3,
+        multicall3Contract: BASE_MULTICALL3_ADDRESS,
         tokenIn,
         tokenOut,
         amountInAtomic: amountStr,
@@ -658,146 +631,10 @@ export function createQuantApiService({ env = process.env } = {}) {
     };
   }
 
-  async function fetchHyperliquidDislocations({
-    planConfig,
-    limitParam,
-    fetchImpl = globalThis.fetch,
-    nowMs = Date.now()
-  }) {
-    const maxAllowed = planConfig && planConfig.multiVenueSplit ? 120 : 25;
-    const rawLimit = Number(limitParam);
-    const limit = Number.isFinite(rawLimit) && rawLimit > 0
-      ? Math.min(maxAllowed, Math.floor(rawLimit))
-      : maxAllowed;
-
-    let rawPayload = null;
-    if (hlCache.snapshot && hlCache.expiresAt > nowMs) {
-      rawPayload = hlCache.snapshot;
-    } else {
-      const hlUrl = String(env.HYPERLIQUID_INFO_URL || DEFAULT_HL_INFO_URL).trim();
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      try {
-        const res = await fetchImpl(hlUrl, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ type: 'metaAndAssetCtxs' }),
-          redirect: 'error',
-          signal: controller.signal
-        });
-        if (res.status < 200 || res.status >= 300) {
-          return {
-            ok: false,
-            status: 502,
-            body: {
-              ok: false,
-              error: { code: 'hyperliquid_upstream_error', message: `Hyperliquid info returned HTTP ${res.status}` }
-            }
-          };
-        }
-        rawPayload = await res.json();
-        hlCache = { expiresAt: nowMs + HL_CACHE_TTL_MS, snapshot: rawPayload };
-      } catch (err) {
-        return {
-          ok: false,
-          status: 502,
-          body: {
-            ok: false,
-            error: {
-              code: 'hyperliquid_unreachable',
-              message: err && err.message ? String(err.message) : 'Failed to reach Hyperliquid info API'
-            }
-          }
-        };
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    if (!Array.isArray(rawPayload) || rawPayload.length < 2 || !rawPayload[0] || !Array.isArray(rawPayload[0].universe) || !Array.isArray(rawPayload[1])) {
-      return {
-        ok: false,
-        status: 502,
-        body: {
-          ok: false,
-          error: { code: 'unexpected_hyperliquid_schema', message: 'Unexpected metaAndAssetCtxs payload structure.' }
-        }
-      };
-    }
-
-    const universe = rawPayload[0].universe;
-    const assetCtxs = rawPayload[1];
-    const rows = [];
-
-    for (let i = 0; i < Math.min(universe.length, assetCtxs.length); i += 1) {
-      const meta = universe[i];
-      const ctx = assetCtxs[i];
-      if (!meta || !ctx || meta.isDelisted) continue;
-      const markPx = Number(ctx.markPx);
-      const oraclePx = Number(ctx.oraclePx);
-      const fundingHourly = Number(ctx.funding || 0);
-      const oiCoins = Number(ctx.openInterest || 0);
-      const dayNtlVlm = Number(ctx.dayNtlVlm || 0);
-      if (!Number.isFinite(markPx) || !Number.isFinite(oraclePx) || oraclePx <= 0) continue;
-
-      const openInterestUsd = oiCoins * oraclePx;
-      if (openInterestUsd < 50_000 && dayNtlVlm < 50_000) continue;
-
-      const basisBps = ((markPx - oraclePx) / oraclePx) * 10_000;
-      const fundingAprPct = fundingHourly * 24 * 365 * 100;
-      rows.push({
-        coin: String(meta.name || `ASSET_${i}`),
-        markPx: String(ctx.markPx),
-        oraclePx: String(ctx.oraclePx),
-        basisBps: Number(basisBps.toFixed(2)),
-        fundingAprPct: Number(fundingAprPct.toFixed(2)),
-        openInterestUsd: Math.round(openInterestUsd),
-        dayVolumeUsd: Math.round(dayNtlVlm)
-      });
-    }
-
-    const n = rows.length;
-    const meanBasis = n > 0 ? rows.reduce((acc, r) => acc + r.basisBps, 0) / n : 0;
-    const variance = n > 1
-      ? rows.reduce((acc, r) => acc + (r.basisBps - meanBasis) ** 2, 0) / n
-      : 1;
-    const stdBasis = Math.max(1e-6, Math.sqrt(variance));
-
-    const enriched = rows.map((r) => {
-      const z = Number(((r.basisBps - meanBasis) / stdBasis).toFixed(2));
-      let regime = 'normal';
-      if (z >= 2.0 && r.fundingAprPct >= 35) regime = 'crowded_long_premium';
-      else if (z <= -2.0 && r.fundingAprPct <= -35) regime = 'crowded_short_discount';
-      else if (Math.abs(r.fundingAprPct) >= 75) regime = 'extreme_funding_divergence';
-      return {
-        ...r,
-        basisZScore: z,
-        regime
-      };
-    });
-
-    enriched.sort((a, b) => Math.abs(b.basisZScore) - Math.abs(a.basisZScore));
-
-    return {
-      ok: true,
-      status: 200,
-      body: {
-        ok: true,
-        capturedAt: new Date(nowMs).toISOString(),
-        universeCount: n,
-        crossSectionalMeanBasisBps: Number(meanBasis.toFixed(2)),
-        crossSectionalStdBasisBps: Number(stdBasis.toFixed(2)),
-        returned: Math.min(limit, enriched.length),
-        dislocations: enriched.slice(0, limit)
-      }
-    };
-  }
-
   return {
     resolveSigningIdentity,
     signQuantResponse,
     buildDemoPayload,
-    runBasePreflight,
-    fetchHyperliquidDislocations
+    runBasePreflight
   };
 }
