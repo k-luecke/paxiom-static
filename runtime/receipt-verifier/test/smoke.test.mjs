@@ -82,6 +82,17 @@ test('GET /.well-known/did.json returns W3C did:web document', async () => {
   assert.ok(Array.isArray(j.verificationMethod));
 });
 
+test('public service index, /version, /stats, and /v1/evm/demo expose pure Paxiom endpoints with zero trading/solver leakage', async () => {
+  for (const p of ['/', '/version', '/stats', '/v1/evm/demo']) {
+    const res = await fetch(base + p);
+    assert.equal(res.status, 200);
+    const raw = await res.text();
+    assert.doesNotMatch(raw, /hyperliquid|hl-dislocations|0x1c98|quantDemo|quantBasePreflight|quantHyperliquidDislocations/i);
+  }
+  const hlGone = await fetch(base + '/v1/quant/hl-dislocations');
+  assert.equal(hlGone.status, 404);
+});
+
 test('unknown path -> 404', async () => {
   const res = await fetch(base + '/nope');
   assert.equal(res.status, 404);

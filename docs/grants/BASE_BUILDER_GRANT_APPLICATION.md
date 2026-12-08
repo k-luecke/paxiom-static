@@ -1,7 +1,7 @@
 # Base Builder Grants Application — Paxiom (`@paxiom/receipts` v0.5.0)
 
 > **Portal:** Base Builder Grants (Cohort / Rolling Submission — Up to \$5,000 + Builder Stack Credits + Base GTM)  
-> **Primary Track:** AI Agents for Commerce, `x402` Protocol Implementations & Autonomous Trading  
+> **Primary Track:** AI Agents for Commerce & `x402` Protocol Implementations  
 > **Status:** 100% Shipped on Base Mainnet (`eip155:8453`) · Ready to Paste & Submit
 
 ---
@@ -24,7 +24,7 @@
 ---
 
 ## 3. Team Background
-Kyle Luecke is the founder and systems engineer behind **Driftbound Labs LLC**, building zero-dependency cryptographic verification infrastructure, EVM execution simulators (`revm`), and high-reliability protocol tooling on Base. Over the past two quarters, Kyle designed, audited (closing 181 security & conformance findings across four repos), and shipped the `paxiom.receipt.v0` (`v0.5.0`) specification, zero-dependency TypeScript/WebCrypto (`@paxiom/receipts`) and Python (`paxiom-receipts`) SDKs, an airgapped browser receipt inspector, an Official MCP Registry server, a live Base Mainnet `IntentAndHookSolver` (`ExecutorV3`), and upstream security/receipt PRs to `coinbase/agentkit` (`#1660`) and `x402-foundation/x402` (`#4289`).
+Kyle Luecke is the founder and systems engineer behind **Driftbound Labs LLC**, building zero-dependency cryptographic verification infrastructure, deterministic Base `Multicall3` pre-flight tooling, and payment guardrails on Base. Over the past two quarters, Kyle designed, audited (closing 181 security & conformance findings across four repos), and shipped the `paxiom.receipt.v0` (`v0.5.0`) specification, zero-dependency TypeScript/WebCrypto (`@paxiom/receipts`) and Python (`paxiom-receipts`) SDKs, an airgapped browser receipt inspector, an Official MCP Registry server, `PaxiomRootRegistry.sol`, and upstream security/receipt PRs to `coinbase/agentkit` (`#1660`) and `x402-foundation/x402` (`#4289`).
 
 ---
 
@@ -54,24 +54,22 @@ node docs/base-grant/demo-base-grant.mjs bc_YOUR_BASE_BUILDER_CODE
 ---
 
 ## 6. Base Mainnet Smart Contracts & On-Chain Artifacts
-1. **Live Deployed Base Mainnet Execution / Pre-Flight Contract (`eip155:8453`):**
-   - `IntentAndHookSolver` (`ExecutorV3`): `0x1c98b5991ef89c2bd1415080dee763404a3e7623`
-2. **Base Root Anchor Contract (`PaxiomRootRegistry.sol` in `docs/base-grant/PaxiomRootRegistry.sol`):**
+1. **Base Root Anchor Contract (`PaxiomRootRegistry.sol` in `docs/base-grant/PaxiomRootRegistry.sol`):**
    - Immutable, ownerless/adminless Base Mainnet block-root registry (`anchorBlockRoots`) with native **ERC-8021** trailing Builder Code calldata compatibility.
-   - *(Optional 1-command Base Mainnet deploy before form submission — costs `< \$0.01` Base gas; replace address in form once deployed):*
+   - *(1-command Base Mainnet deploy before form submission — costs `< \$0.01` Base gas; replace address in form once deployed):*
      ```bash
      forge create docs/base-grant/PaxiomRootRegistry.sol:PaxiomRootRegistry \
        --rpc-url https://mainnet.base.org \
        --constructor-args <YOUR_ATTESTER_ADDRESS> \
-       --Interactive
+       --interactive
      ```
-3. **Canonical Base USDC Pinning (`eip155:8453`):**
+2. **Canonical Base USDC Pinning (`eip155:8453`):**
    - `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` (enforced in `@paxiom/receipts/guard`, `@paxiom/receipts/proofs`, and `https://api.paxiom.org/v1/x402/preflight`).
 
 ---
 
 ## 7. Track Selection
-**AI Agents for Commerce, `x402` Protocol Implementations, and Autonomous Trading**
+**AI Agents for Commerce & `x402` Protocol Implementations**
 
 ---
 
@@ -114,7 +112,7 @@ We keep the `paxiom.receipt.v0` standard, SDKs, and public reference verifier **
 
 ## 12. Current Bottlenecks
 1. **Upstream Review Bandwidth:** Getting maintainer eyes on external security/standards PRs (`coinbase/agentkit#1660` and `x402-foundation/x402#4289`) so agent wallets verify `Payment-Receipt` headers automatically alongside seller adoption.
-2. **Dedicated Base Archive & High-Throughput RPC Quota:** Scaling `POST /v1/receipt/verify-live` (which reconstructs full Base block `eth_getBlockReceipts` Modified Merkle-Patricia Tries for offline `evm_receipt_trie_v0` proofs) and `POST /v1/quant/base-preflight` beyond public RPC rate limits as MCP traffic (`10k+` JSON-RPC calls) grows.
+2. **Dedicated Base Archive & High-Throughput RPC Quota:** Scaling `POST /v1/receipt/verify-live` (which reconstructs full Base block `eth_getBlockReceipts` Modified Merkle-Patricia Tries for offline `evm_receipt_trie_v0` proofs) and `POST /v1/evm/preflight` beyond public RPC rate limits as MCP traffic (`10k+` JSON-RPC calls) grows.
 
 ---
 
