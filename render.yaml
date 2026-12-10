@@ -1,0 +1,28 @@
+# Render Blueprint — Paxiom Receipt Verifier & Cloud Audit Vault (`https://api.paxiom.org`)
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: paxiom-receipt-verifier
+    runtime: node
+    plan: starter
+    rootDir: runtime/receipt-verifier
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: paxiom-vault-state
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PAXIOM_STATE_DIR
+        value: /var/data/paxiom
+      - key: PAXIOM_PUBLIC_API_URL
+        value: https://api.paxiom.org
+      - key: TRUST_CLOUDFLARE
+        value: "true"
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: PAXIOM_SIGNING_PRIVATE_KEY_PEM
+        sync: false
