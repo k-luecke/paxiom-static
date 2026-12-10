@@ -1141,3 +1141,211 @@ test('Auto-discovers/enables Stripe Billing Portal via STRIPE_SECRET_KEY, skips 
     await close();
   }
 });
+
+
+test('Ed25519 Cold-Iron Vault Replica fsyncs to local disk, flips durableVaultStorage=true on stateless Render, rejects spoofed/replayed auth, and rehydrates unbroken SHA-256 chain after container wipe', async () => {
+  const replicaKp = crypto.generateKeyPairSync('ed25519');
+  const replicaPrivPem = replicaKp.privateKey.export({ format: 'pem', type: 'pkcs8' });
+  const spki = replicaKp.publicKey.export({ format: 'der', type: 'spki' });
+  const replicaPubBase64 = spki.subarray(spki.length - 32).toString('base64');
+
+  const { createLocalReplicaDiskStore, runVaultReplicaSyncStep } = await import('../replica-daemon.mjs');
+  const { signReplicaRequestHeaders } = await import('../vault-replica.mjs');
+
+  const replicaDir = mkdtempSync(join(tmpdir(), 'paxiom-cold-iron-d-drive-'));
+  const diskStore = createLocalReplicaDiskStore(replicaDir);
+  const webhookSecret = 'whsec_replica_test_01';
+
+  // 1. Boot Stateless Cloud Container #1 (NO PAXIOM_STATE_DIR — simulates Render Free!)
+  const cloud1 = await startTestServer({
+    env: {
+      STRIPE_WEBHOOK_SECRET: webhookSecret,
+      PAXIOM_VAULT_REPLICA_PUBLIC_KEY: replicaPubBase64
+    }
+  });
+
+  let rawVaultKey = '';
+  let firstEntryHash = '';
+  try {
+    // Before replica connects, durableVaultStorage MUST be false
+    const plansBefore = await (await fetch(`${cloud1.baseUrl}/v1/billing/plans`)).json();
+    assert.equal(plansBefore.durableVaultStorage, false);
+
+    // Unauthenticated or replayed replica requests MUST fail 401
+    const unauthRes = await fetch(`${cloud1.baseUrl}/v1/internal/vault-replica/poll`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(unauthRes.status, 401);
+
+    // Run initial replica sync step -> hydrates empty disk & flips durableVaultStorage = true!
+    const initStep = await runVaultReplicaSyncStep({
+      apiBaseUrl: cloud1.baseUrl,
+      privateKeyPem: replicaPrivPem,
+      diskStore,
+      waitMs: 0
+    });
+    assert.equal(initStep.hydrated, true);
+
+    const plansAfter = await (await fetch(`${cloud1.baseUrl}/v1/billing/plans`)).json();
+    assert.equal(plansAfter.durableVaultStorage, true);
+
+    // Replay protection check: exact same signed headers + body sent twice MUST return 401 replay_detected!
+    const replayBody = JSON.stringify({ bootId: initStep.bootId, ackedSeq: 0, waitMs: 0 });
+    const replayHeaders = {
+      'content-type': 'application/json',
+      ...signReplicaRequestHeaders({
+        method: 'POST',
+        path: '/v1/internal/vault-replica/poll',
+        rawBody: replayBody,
+        privateKeyPem: replicaPrivPem
+      })
+    };
+    const firstSigned = await fetch(`${cloud1.baseUrl}/v1/internal/vault-replica/poll`, {
+      method: 'POST',
+      headers: replayHeaders,
+      body: replayBody
+    });
+    assert.equal(firstSigned.status, 200);
+    const secondReplayed = await fetch(`${cloud1.baseUrl}/v1/internal/vault-replica/poll`, {
+      method: 'POST',
+      headers: replayHeaders,
+      body: replayBody
+    });
+    assert.equal(secondReplayed.status, 401);
+
+    // Provision a customer vault_starter key via Stripe webhook & claim it on /welcome
+    const whPayload = JSON.stringify({
+      id: 'evt_replica_sub_01',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_replica_01',
+          payment_status: 'paid',
+          customer: 'cus_replica_01',
+          subscription: 'sub_replica_01',
+          metadata: { paxiom_plan: 'vault_starter' }
+        }
+      }
+    });
+    const whRes = await fetch(`${cloud1.baseUrl}/v1/billing/webhook`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'stripe-signature': signStripeWebhook(whPayload, webhookSecret)
+      },
+      body: whPayload
+    });
+    assert.equal(whRes.status, 200);
+
+    const welcomeHtml = await (await fetch(`${cloud1.baseUrl}/v1/billing/welcome?session_id=cs_test_replica_01`)).text();
+    rawVaultKey = welcomeHtml.match(/pxm_live_[0-9a-f]{48}/)[0];
+
+    // Run continuous replica sync loop (identical to startVaultReplicaDaemon) during live ingest!
+    let loop1 = true;
+    const pump1 = (async () => {
+      while (loop1) {
+        await runVaultReplicaSyncStep({
+          apiBaseUrl: cloud1.baseUrl,
+          privateKeyPem: replicaPrivPem,
+          diskStore,
+          waitMs: 150
+        });
+      }
+    })();
+
+    const t0 = Date.now();
+    const ingest1 = await fetch(`${cloud1.baseUrl}/v1/vault/ingest`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${rawVaultKey}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        kind: 'guard_event',
+        project: 'cold-iron-demo',
+        event: { action: 'allow', code: 'ok', amountAtomic: '1000' }
+      })
+    });
+    const commitLatencyMs = Date.now() - t0;
+    assert.equal(ingest1.status, 201);
+    assert.ok(commitLatencyMs < 500, `Expected real-time replica commit <500ms, got ${commitLatencyMs}ms`);
+    const ingest1Body = await ingest1.json();
+    assert.equal(ingest1Body.entry.seq, 1);
+    firstEntryHash = ingest1Body.entry.entryHash;
+
+    loop1 = false;
+    await pump1;
+  } finally {
+    await cloud1.close();
+  }
+
+  // 2. SIMULATE TOTAL RENDER CONTAINER WIPE / REDEPLOY (Fresh Stateless Process #2, ZERO PAXIOM_STATE_DIR!)
+  const cloud2 = await startTestServer({
+    env: {
+      STRIPE_WEBHOOK_SECRET: webhookSecret,
+      PAXIOM_VAULT_REPLICA_PUBLIC_KEY: replicaPubBase64
+    }
+  });
+
+  try {
+    // Replica daemon automatically detects Cloud #2's new bootId and hydrates billing keys + vault hash chain from local disk!
+    const rehydrateStep = await runVaultReplicaSyncStep({
+      apiBaseUrl: cloud2.baseUrl,
+      privateKeyPem: replicaPrivPem,
+      diskStore,
+      waitMs: 0
+    });
+    assert.equal(rehydrateStep.hydrated, true);
+
+    const plansCloud2 = await (await fetch(`${cloud2.baseUrl}/v1/billing/plans`)).json();
+    assert.equal(plansCloud2.durableVaultStorage, true);
+
+    // Customer's existing key STILL WORKS and retains used quota (24,999 remaining of 25,000) without even calling Stripe API!
+    const keyStatus2 = await (await fetch(`${cloud2.baseUrl}/v1/billing/key-status`, {
+      headers: { authorization: `Bearer ${rawVaultKey}` }
+    })).json();
+    assert.equal(keyStatus2.plan, 'vault_starter');
+    assert.equal(keyStatus2.remainingQuota, 24999);
+
+    // Customer ingests Entry #2 on Cloud #2 -> MUST chain cleanly onto seq=1 (`prevChainHash === firstEntryHash`)!
+    let loop2 = true;
+    const pump2 = (async () => {
+      while (loop2) {
+        await runVaultReplicaSyncStep({
+          apiBaseUrl: cloud2.baseUrl,
+          privateKeyPem: replicaPrivPem,
+          diskStore,
+          waitMs: 150
+        });
+      }
+    })();
+    const ingest2 = await (await fetch(`${cloud2.baseUrl}/v1/vault/ingest`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${rawVaultKey}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        kind: 'guard_event',
+        project: 'cold-iron-demo',
+        event: { action: 'capture', code: 'verified', amountAtomic: '1000' }
+      })
+    })).json();
+    assert.equal(ingest2.entry.seq, 2);
+    assert.equal(ingest2.entry.prevChainHash, firstEntryHash);
+    loop2 = false;
+    await pump2;
+
+    // Export full audit bundle from Cloud #2 -> 2 entries, integrityValid === true!
+    const exported = await (await fetch(`${cloud2.baseUrl}/v1/vault/export?format=json`, {
+      headers: { authorization: `Bearer ${rawVaultKey}` }
+    })).json();
+    assert.equal(exported.totalStored, 2);
+    assert.equal(exported.integrityValid, true);
+  } finally {
+    await cloud2.close();
+    rmSync(replicaDir, { recursive: true, force: true });
+  }
+});
