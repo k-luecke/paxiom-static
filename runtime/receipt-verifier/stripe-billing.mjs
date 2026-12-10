@@ -329,7 +329,7 @@ function decodeMppPaymentAuthCredential(req) {
  * and prepaid `credits_5` / `credits_25`), durable JSONL usage & webhook state, and race-proof
  * Stripe session key claiming (even when the browser lands on `/welcome` before the webhook).
  */
-export function createCommercialKeyStore({ env = process.env } = {}) {
+export function createCommercialKeyStore({ env = process.env, onLedgerMutation = null } = {}) {
   const recordsByDigest = new Map();
   const digestBySubscriptionId = new Map();
   const pendingSessionClaims = new Map();
@@ -348,6 +348,13 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
   const keysLedgerPath = stateDir ? join(stateDir, 'commercial-keys.jsonl') : null;
 
   function persistMutation(eventRecord) {
+    if (typeof onLedgerMutation === 'function') {
+      try {
+        onLedgerMutation(eventRecord);
+      } catch {
+        // never fail key mutation on replica hook error
+      }
+    }
     if (!keysLedgerPath) return;
     try {
       mkdirSync(stateDir, { recursive: true });
@@ -355,6 +362,16 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     } catch {
       // keep in-memory store authoritative even if disk is read-only
     }
+  }
+
+  function hydrateLedgerEvents(events) {
+    if (!Array.isArray(events)) return 0;
+    let count = 0;
+    for (const ev of events) {
+      applyLedgerEvent(ev);
+      count += 1;
+    }
+    return count;
   }
 
   async function syncSubscriptionKeyMetadata(subscriptionId, record, { fetchImpl = globalThis.fetch } = {}) {
@@ -1394,6 +1411,7 @@ export function createCommercialKeyStore({ env = process.env } = {}) {
     syncActiveRecordsFromStripe,
     rotateApiKey,
     handleStripeEvent,
+    hydrateLedgerEvents,
     countActiveKeys: () => Array.from(recordsByDigest.values()).filter((r) => r.active).length
   };
 }
@@ -1517,7 +1535,7 @@ export function createStripePortalLoginResolver({
   };
 }
 
-export function buildBillingPlansCatalog(env = process.env, { portalLoginUrl = '' } = {}) {
+export function buildBillingPlansCatalog(env = process.env, { portalLoginUrl = '', replicaDurable = false } = {}) {
   const stripeCheckoutLive = Boolean(
     (typeof env.STRIPE_SECRET_KEY === 'string' && env.STRIPE_SECRET_KEY.trim()) ||
     env.STRIPE_LINK_VAULT_STARTER ||
@@ -1526,7 +1544,10 @@ export function buildBillingPlansCatalog(env = process.env, { portalLoginUrl = '
     env.STRIPE_LINK_QUANT_PRO
   );
   const portalLive = isTrustedStripePortalLoginUrl(portalLoginUrl || env.STRIPE_PORTAL_LOGIN_URL);
-  const durableVaultStorage = Boolean(typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim());
+  const durableVaultStorage = Boolean(
+    (typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim()) ||
+    replicaDurable
+  );
   return {
     ok: true,
     merchant: 'Driftbound Labs LLC',

@@ -217,7 +217,9 @@ export async function dispatchSafeAlertWebhook(
 
 export function createCloudAuditVault({
   env = process.env,
-  maxEntriesPerTenant = DEFAULT_MAX_ENTRIES_PER_TENANT
+  maxEntriesPerTenant = DEFAULT_MAX_ENTRIES_PER_TENANT,
+  onEntryAppended = null,
+  beforeFirstIngest = null
 } = {}) {
   const tenants = new Map();
   const tenantIngestLocks = new Map();
@@ -288,6 +290,67 @@ export function createCloudAuditVault({
         // in-memory state stays authoritative
       }
     }
+    if (typeof onEntryAppended === 'function') {
+      try {
+        onEntryAppended(tenantState.tenantId, entry);
+      } catch {
+        // never fail customer ingest on replica hook error
+      }
+    }
+  }
+
+  function hydrateTenant(tenantId, { entries = [], settledTxHashes = [] } = {}) {
+    if (!tenantId || typeof tenantId !== 'string') {
+      return { ok: false, reason: 'invalid_tenant_id' };
+    }
+    const tenantState = getOrLoadTenant(tenantId);
+    if (Array.isArray(settledTxHashes)) {
+      for (const txKey of settledTxHashes) {
+        if (typeof txKey === 'string' && txKey.includes(':')) {
+          const [rawNet, rawTx] = txKey.split(':', 2);
+          const netCfg = getSupportedNetworkConfig(rawNet);
+          const netKey = netCfg ? netCfg.caip2 : rawNet.toLowerCase();
+          if (netKey && rawTx) {
+            tenantState.settledTxHashes.add(`${netKey}:${rawTx.toLowerCase()}`);
+          }
+        }
+      }
+    }
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return { ok: true, hydratedCount: 0, lastSeq: tenantState.lastSeq };
+    }
+    const candidateEntries = entries.filter((e) => e && typeof e.seq === 'number' && e.seq > tenantState.lastSeq);
+    if (candidateEntries.length === 0) {
+      return { ok: true, hydratedCount: 0, lastSeq: tenantState.lastSeq };
+    }
+    const combinedCheck = tenantState.entries.length > 0
+      ? [tenantState.entries[tenantState.entries.length - 1], ...candidateEntries]
+      : (candidateEntries[0].seq === 1 && candidateEntries[0].prevChainHash !== GENESIS_CHAIN_HASH
+          ? null
+          : candidateEntries);
+    if (!combinedCheck) {
+      return { ok: false, reason: 'genesis_prev_hash_mismatch' };
+    }
+    const integrity = verifyVaultChainIntegrity(combinedCheck);
+    if (!integrity.valid) {
+      return { ok: false, reason: 'chain_integrity_failed', brokenAtSeq: integrity.brokenAtSeq };
+    }
+    for (const parsed of candidateEntries) {
+      if (tenantState.entries.length >= maxEntriesPerTenant) {
+        tenantState.entries.shift();
+      }
+      tenantState.entries.push(parsed);
+      tenantState.lastSeq = parsed.seq;
+      tenantState.chainHeadHash = parsed.entryHash;
+      if (parsed.settlementUpgraded && parsed.summary && parsed.summary.transactionHash) {
+        const netCfg = getSupportedNetworkConfig(String(parsed.summary.network || ''));
+        const netKey = netCfg ? netCfg.caip2 : String(parsed.summary.network || '').toLowerCase();
+        if (netKey) {
+          tenantState.settledTxHashes.add(`${netKey}:${String(parsed.summary.transactionHash).toLowerCase()}`);
+        }
+      }
+    }
+    return { ok: true, hydratedCount: candidateEntries.length, lastSeq: tenantState.lastSeq };
   }
 
   async function ingestUnlocked(
@@ -528,6 +591,11 @@ export function createCloudAuditVault({
   }
 
   async function ingest(body, opts = {}) {
+    if (!stateDir && typeof beforeFirstIngest === 'function') {
+      try {
+        await beforeFirstIngest();
+      } catch {}
+    }
     const lockKey = String((opts && opts.tenantId) || '__default__');
     const prev = tenantIngestLocks.get(lockKey) || Promise.resolve();
     let release;
@@ -714,6 +782,7 @@ export function createCloudAuditVault({
   return {
     ingest,
     queryEntries,
-    exportAudit
+    exportAudit,
+    hydrateTenant
   };
 }

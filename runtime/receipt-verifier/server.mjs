@@ -42,6 +42,7 @@ import {
   renderBillingWelcomeHtml
 } from './stripe-billing.mjs';
 import { createCloudAuditVault } from './cloud-vault.mjs';
+import { createVaultReplicaHub } from './vault-replica.mjs';
 import { createQuantApiService } from './quant-api.mjs';
 
 export const RUNTIME_VERSION = '0.5.0';
@@ -211,7 +212,7 @@ function createFunnelStats() {
   };
 }
 
-function snapshotFunnelStats(stats) {
+function snapshotFunnelStats(stats, replicaSnapshot = null) {
   return {
     ok: true,
     service: 'paxiom-receipt-verifier',
@@ -226,7 +227,11 @@ function snapshotFunnelStats(stats) {
     offlineVerify: { ...stats.offlineVerify },
     verifyLive: { ...stats.verifyLive },
     x402Preflight: { ...stats.x402Preflight },
-    commercial: { ...stats.commercial }
+    commercial: {
+      ...stats.commercial,
+      checkoutsByPlan: { ...stats.commercial.checkoutsByPlan },
+      ...(replicaSnapshot ? { vaultReplica: replicaSnapshot } : {})
+    }
   };
 }
 
@@ -1074,9 +1079,20 @@ export function createHandler({
   const checkRateLimit = createBoundedRateLimiter({
     windowMs: Math.max(1000, Number(env.RATE_LIMIT_WINDOW_MS) || 60_000)
   });
-  const keyStore = explicitKeyStore || createCommercialKeyStore({ env });
+  const replicaHub = createVaultReplicaHub({ env });
+  let lastVaultJournalSeq = 0;
+  const keyStore = explicitKeyStore || createCommercialKeyStore({
+    env,
+    onLedgerMutation: (ev) => replicaHub.recordBillingEvent(ev)
+  });
   const portalLoginResolver = createStripePortalLoginResolver({ env, fetchImpl });
-  const vault = explicitVault || createCloudAuditVault({ env });
+  const vault = explicitVault || createCloudAuditVault({
+    env,
+    onEntryAppended: (tenantId, entry) => {
+      lastVaultJournalSeq = replicaHub.recordVaultEntry(tenantId, entry);
+    },
+    beforeFirstIngest: () => replicaHub.waitForInitialHydration(2500)
+  });
   const quant = explicitQuant || createQuantApiService({ env });
   const onMcpEvent = (ev) => {
     if (!ev) return;
@@ -1120,7 +1136,7 @@ export function createHandler({
       return send(res, 200, buildMcpServerCard(env));
     }
     if (isRead && path === '/stats') {
-      return send(res, 200, snapshotFunnelStats(stats));
+      return send(res, 200, snapshotFunnelStats(stats, replicaHub.snapshot()));
     }
     if (isRead && path === '/health') {
       return send(res, 200, { ok: true, service: 'paxiom-receipt-verifier', version: RUNTIME_VERSION, receiptVersion: RECEIPT_VERSION });
@@ -1238,7 +1254,10 @@ export function createHandler({
     if (isRead && path === '/v1/billing/plans') {
       if (method === 'GET') stats.commercial.billingPlansReads += 1;
       const portalLoginUrl = portalLoginResolver.peek() || await portalLoginResolver.resolve();
-      return send(res, 200, buildBillingPlansCatalog(env, { portalLoginUrl }));
+      return send(res, 200, buildBillingPlansCatalog(env, {
+        portalLoginUrl,
+        replicaDurable: replicaHub.isDurable()
+      }));
     }
     if ((method === 'GET' || method === 'POST') && path === '/v1/billing/checkout-redirect') {
       const ua = String((req.headers && req.headers['user-agent']) || '');
@@ -1576,6 +1595,71 @@ export function createHandler({
       }, { 'cache-control': 'no-store' });
     }
 
+    // ─── Ed25519-Signed Cold-Iron Vault Replica Sync Routes ───────────────────
+    if (method === 'POST' && (path === '/v1/internal/vault-replica/poll' || path === '/v1/internal/vault-replica/hydrate')) {
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req);
+      } catch (err) {
+        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        return send(res, 400, errBody('read_error', 'Failed to read request body'));
+      }
+      const verified = replicaHub.verifyRequest(req, path, rawBodyText);
+      if (!verified.ok) {
+        return send(res, verified.status, { ok: false, error: { code: verified.code, message: verified.message } });
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBodyText || '{}');
+      } catch {
+        return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
+      }
+      if (path === '/v1/internal/vault-replica/poll') {
+        const pollOut = await replicaHub.handlePoll({ body: parsed, req });
+        return send(res, 200, pollOut, { 'cache-control': 'no-store' });
+      }
+      // /v1/internal/vault-replica/hydrate
+      if (!parsed || parsed.bootId !== replicaHub.bootId) {
+        return send(res, 409, {
+          ok: false,
+          bootId: replicaHub.bootId,
+          error: { code: 'boot_id_mismatch', message: 'Hydration target bootId does not match current process bootId.' }
+        });
+      }
+      let hydratedBilling = 0;
+      if (Array.isArray(parsed.billingEvents) && typeof keyStore.hydrateLedgerEvents === 'function') {
+        hydratedBilling = keyStore.hydrateLedgerEvents(parsed.billingEvents);
+      }
+      let hydratedVaultEntries = 0;
+      if (parsed.tenants && typeof parsed.tenants === 'object' && !Array.isArray(parsed.tenants) && typeof vault.hydrateTenant === 'function') {
+        for (const [tenantId, tenantPayload] of Object.entries(parsed.tenants)) {
+          const payloadObj = Array.isArray(tenantPayload)
+            ? { entries: tenantPayload, settledTxHashes: [] }
+            : (tenantPayload || {});
+          const hydRes = vault.hydrateTenant(tenantId, payloadObj);
+          if (!hydRes.ok) {
+            return send(res, 400, {
+              ok: false,
+              error: { code: hydRes.reason || 'hydrate_failed', message: `Failed to hydrate tenant ${tenantId}: ${hydRes.reason}` }
+            });
+          }
+          hydratedVaultEntries += hydRes.hydratedCount || 0;
+        }
+      }
+      if (parsed.done === true) {
+        replicaHub.markHydrated();
+      }
+      const snap = replicaHub.snapshot();
+      return send(res, 200, {
+        ok: true,
+        bootId: replicaHub.bootId,
+        hydrated: snap.hydrated,
+        currentSeq: snap.currentJournalSeq,
+        hydratedBilling,
+        hydratedVaultEntries
+      }, { 'cache-control': 'no-store' });
+    }
+
     // ─── Track C: Paxiom Cloud Audit Vault Routes ─────────────────────────────
     if (method === 'POST' && path === '/v1/vault/ingest') {
       const auth = await keyStore.authorizeProductRequestAsync(req, 'cloud_vault', {
@@ -1635,6 +1719,9 @@ export function createHandler({
         }
         committed = true;
         stats.commercial.vaultIngests += 1;
+        if (lastVaultJournalSeq > 0) {
+          await replicaHub.waitForCommit(lastVaultJournalSeq, 1200);
+        }
         return send(res, result.status, result.body, {
           'X-Quota-Remaining': String(auth.remainingQuota)
         });
