@@ -1029,3 +1029,115 @@ test('Pass 2 Audit Regressions: blocks 10x parallel-burst quota overdraw, coales
     rmSync(stateDir, { recursive: true, force: true });
   }
 });
+
+
+test('Auto-discovers/enables Stripe Billing Portal via STRIPE_SECRET_KEY, skips crawler GET checkout sessions, and supports 1-click POST $5 credit-pack checkout', async () => {
+  const stripeSecret = 'sk_test_auto_portal_pack';
+  let syncedPaymentIntentMeta = null;
+  let portalEnableCalls = 0;
+  let checkoutCreateCalls = 0;
+
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes('/v1/billing_portal/configurations?')) {
+      return new Response(
+        JSON.stringify({
+          data: [{ id: 'bpc_default_01', is_default: true, active: true, login_page: { enabled: false, url: null } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.endsWith('/v1/billing_portal/configurations/bpc_default_01') && init.method === 'POST') {
+      portalEnableCalls += 1;
+      return new Response(
+        JSON.stringify({
+          id: 'bpc_default_01',
+          login_page: { enabled: true, url: 'https://billing.stripe.com/p/login/auto_enabled_live_01' }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.endsWith('/v1/checkout/sessions') && init.method === 'POST') {
+      checkoutCreateCalls += 1;
+      const params = new URLSearchParams(String(init.body || ''));
+      assert.equal(params.get('mode'), 'payment');
+      assert.equal(params.get('metadata[paxiom_pack]'), 'credits_5');
+      return new Response(
+        JSON.stringify({ id: 'cs_test_pack5_01', url: 'https://checkout.stripe.com/c/pay/cs_test_pack5_01' }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.endsWith('/v1/checkout/sessions/cs_test_pack5_01') && init.method === 'GET') {
+      return new Response(
+        JSON.stringify({
+          id: 'cs_test_pack5_01',
+          status: 'complete',
+          payment_status: 'paid',
+          payment_intent: 'pi_pack5_01',
+          customer: 'cus_pack5_01',
+          metadata: { paxiom_plan: 'credits_5', paxiom_pack: 'credits_5', paxiom_product: 'universal' }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.endsWith('/v1/payment_intents/pi_pack5_01') && init.method === 'POST') {
+      const params = new URLSearchParams(String(init.body || ''));
+      syncedPaymentIntentMeta = Object.fromEntries(params.entries());
+      return new Response(JSON.stringify({ id: 'pi_pack5_01' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error(`Unexpected fetch URL: ${u}`);
+  };
+
+  const { baseUrl, close } = await startTestServer({
+    env: { STRIPE_SECRET_KEY: stripeSecret },
+    fetchImpl: mockFetch
+  });
+
+  try {
+    // 1. Without STRIPE_PORTAL_LOGIN_URL set, /v1/billing/plans auto-enables & caches Stripe Portal link!
+    const plansBody = await (await fetch(`${baseUrl}/v1/billing/plans`)).json();
+    assert.equal(plansBody.portalConfigured, true);
+    assert.equal(portalEnableCalls, 1);
+
+    const portalRedir = await fetch(`${baseUrl}/v1/billing/portal-redirect`, { redirect: 'manual' });
+    assert.equal(portalRedir.status, 303);
+    assert.equal(portalRedir.headers.get('location'), 'https://billing.stripe.com/p/login/auto_enabled_live_01');
+    assert.equal(portalEnableCalls, 1); // Served from in-memory cache!
+
+    // 2. Automated crawler GET /v1/billing/checkout-redirect does NOT mint an empty Stripe session
+    const botRedir = await fetch(`${baseUrl}/v1/billing/checkout-redirect?plan=vault_starter`, {
+      redirect: 'manual',
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)' }
+    });
+    assert.equal(botRedir.status, 303);
+    assert.equal(botRedir.headers.get('location'), 'https://paxiom.org/cloud.html');
+    assert.equal(checkoutCreateCalls, 0);
+
+    // 3. Human form POST /v1/billing/checkout-redirect with plan=credits_5 creates 1-time $5 Checkout Session
+    const postRedir = await fetch(`${baseUrl}/v1/billing/checkout-redirect`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'plan=credits_5'
+    });
+    assert.equal(postRedir.status, 303);
+    assert.equal(postRedir.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_test_pack5_01');
+    assert.equal(checkoutCreateCalls, 1);
+
+    // 4. Browser lands on /v1/billing/welcome -> claims 5,000-credit universal pxm_live_... key & syncs PI metadata
+    const welcomeRes = await fetch(`${baseUrl}/v1/billing/welcome?session_id=cs_test_pack5_01`);
+    assert.equal(welcomeRes.status, 200);
+    const welcomeHtml = await welcomeRes.text();
+    assert.ok(welcomeHtml.includes('Prepaid Credit Pack active (credits_5)'));
+    const keyMatch = welcomeHtml.match(/pxm_live_[0-9a-f]{48}/);
+    assert.ok(keyMatch, 'Expected pxm_live_... key in welcome HTML');
+    assert.equal(syncedPaymentIntentMeta['metadata[paxiom_pack]'], 'credits_5');
+
+    const statsBody = await (await fetch(`${baseUrl}/stats`)).json();
+    assert.equal(statsBody.commercial.crawlerCheckoutRedirectsSkipped, 1);
+    assert.equal(statsBody.commercial.checkoutSessionsCreated, 1);
+    assert.equal(statsBody.commercial.checkoutsByPlan.credits_5, 1);
+  } finally {
+    await close();
+  }
+});

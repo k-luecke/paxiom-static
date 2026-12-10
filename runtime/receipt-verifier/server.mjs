@@ -36,6 +36,7 @@ import {
   buildBillingPlansCatalog,
   createStripeCheckoutSession,
   createStripePortalSession,
+  createStripePortalLoginResolver,
   isTrustedStripePortalLoginUrl,
   handleMppCreditPackPurchase,
   renderBillingWelcomeHtml
@@ -198,6 +199,8 @@ function createFunnelStats() {
     commercial: {
       billingPlansReads: 0,
       checkoutSessionsCreated: 0,
+      crawlerCheckoutRedirectsSkipped: 0,
+      checkoutsByPlan: {},
       stripeWebhooksProcessed: 0,
       vaultIngests: 0,
       vaultQueries: 0,
@@ -267,7 +270,7 @@ function buildRootServiceIndex(env = process.env) {
         : {}),
       billingPlans: 'GET /v1/billing/plans',
       billingCheckout: 'POST /v1/billing/checkout',
-      billingCheckoutRedirect: 'GET /v1/billing/checkout-redirect?plan=vault_starter',
+      billingCheckoutRedirect: 'POST /v1/billing/checkout-redirect',
       billingWelcome: 'GET /v1/billing/welcome?session_id={CHECKOUT_SESSION_ID}',
       billingPortalRedirect: 'GET /v1/billing/portal-redirect',
       billingPortal: 'POST /v1/billing/portal',
@@ -377,7 +380,7 @@ function buildVersionPayload(env = process.env) {
       } : {}),
       billingPlans: 'GET /v1/billing/plans',
       billingCheckout: 'POST /v1/billing/checkout',
-      billingCheckoutRedirect: 'GET /v1/billing/checkout-redirect?plan=vault_starter',
+      billingCheckoutRedirect: 'POST /v1/billing/checkout-redirect',
       billingWelcome: 'GET /v1/billing/welcome?session_id={CHECKOUT_SESSION_ID}',
       billingPortalRedirect: 'GET /v1/billing/portal-redirect',
       billingPortal: 'POST /v1/billing/portal',
@@ -1072,6 +1075,7 @@ export function createHandler({
     windowMs: Math.max(1000, Number(env.RATE_LIMIT_WINDOW_MS) || 60_000)
   });
   const keyStore = explicitKeyStore || createCommercialKeyStore({ env });
+  const portalLoginResolver = createStripePortalLoginResolver({ env, fetchImpl });
   const vault = explicitVault || createCloudAuditVault({ env });
   const quant = explicitQuant || createQuantApiService({ env });
   const onMcpEvent = (ev) => {
@@ -1233,21 +1237,60 @@ export function createHandler({
     // ─── Commercial Stripe Billing & Key Provisioning Routes ──────────────────
     if (isRead && path === '/v1/billing/plans') {
       if (method === 'GET') stats.commercial.billingPlansReads += 1;
-      return send(res, 200, buildBillingPlansCatalog(env));
+      const portalLoginUrl = portalLoginResolver.peek() || await portalLoginResolver.resolve();
+      return send(res, 200, buildBillingPlansCatalog(env, { portalLoginUrl }));
     }
-    if (method === 'GET' && path === '/v1/billing/checkout-redirect') {
+    if ((method === 'GET' || method === 'POST') && path === '/v1/billing/checkout-redirect') {
+      const ua = String((req.headers && req.headers['user-agent']) || '');
+      if (
+        method === 'GET' &&
+        /\b(?:bot|crawl|spider|slurp|gptbot|oai-searchbot|chatgpt-user|claudebot|anthropic-ai|perplexitybot|bytespider|ccbot|googleother|bingpreview|facebookexternalhit|twitterbot|linkedinbot|discordbot|slackbot)\b/i.test(ua)
+      ) {
+        stats.commercial.crawlerCheckoutRedirectsSkipped += 1;
+        res.writeHead(303, {
+          location: 'https://paxiom.org/cloud.html',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff'
+        });
+        return res.end();
+      }
       const ip = resolveClientIp(req, env);
       const rl = checkRateLimit(`billing_checkout:${ip}`, 20);
       if (!rl.allowed) {
         return send(res, 429, { ok: false, error: { code: 'rate_limit_exceeded', message: 'Too many checkout attempts; retry shortly.' } }, { 'Retry-After': String(rl.retryAfterSeconds) });
       }
       const urlObj = new URL(req.url || '/v1/billing/checkout-redirect', 'https://api.paxiom.org');
-      const plan = urlObj.searchParams.get('plan') || '';
+      let plan = urlObj.searchParams.get('plan') || urlObj.searchParams.get('pack') || '';
+      if (method === 'POST' && !plan) {
+        let rawBodyText = '';
+        try {
+          rawBodyText = await readBody(req);
+        } catch (err) {
+          if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+          return send(res, 400, errBody('read_error', 'Failed to read request body'));
+        }
+        const ct = String((req.headers && req.headers['content-type']) || '').toLowerCase();
+        if (ct.includes('application/json')) {
+          try {
+            const j = JSON.parse(rawBodyText || '{}');
+            plan = String((j && (j.plan || j.pack)) || '').trim();
+          } catch {
+            return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
+          }
+        } else {
+          const formParams = new URLSearchParams(rawBodyText || '');
+          plan = String(formParams.get('plan') || formParams.get('pack') || '').trim();
+        }
+      }
       const sessionRes = await createStripeCheckoutSession({ plan }, { env, fetchImpl });
       if (!sessionRes.ok || !sessionRes.body || !sessionRes.body.checkoutUrl) {
         return send(res, sessionRes.status, sessionRes.body);
       }
       stats.commercial.checkoutSessionsCreated += 1;
+      const resolvedPlan = sessionRes.body.plan || plan;
+      if (resolvedPlan) {
+        stats.commercial.checkoutsByPlan[resolvedPlan] = (stats.commercial.checkoutsByPlan[resolvedPlan] || 0) + 1;
+      }
       res.writeHead(303, {
         location: sessionRes.body.checkoutUrl,
         'cache-control': 'no-store',
@@ -1295,7 +1338,13 @@ export function createHandler({
         return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON.' } });
       }
       const sessionRes = await createStripeCheckoutSession(parsed, { env, fetchImpl });
-      if (sessionRes.ok) stats.commercial.checkoutSessionsCreated += 1;
+      if (sessionRes.ok) {
+        stats.commercial.checkoutSessionsCreated += 1;
+        const resolvedPlan = sessionRes.body && sessionRes.body.plan;
+        if (resolvedPlan) {
+          stats.commercial.checkoutsByPlan[resolvedPlan] = (stats.commercial.checkoutsByPlan[resolvedPlan] || 0) + 1;
+        }
+      }
       return send(res, sessionRes.status, sessionRes.body);
     }
     if (method === 'POST' && path === '/v1/billing/mpp-credit-pack') {
@@ -1396,7 +1445,7 @@ export function createHandler({
       return send(res, 200, handled);
     }
     if (method === 'GET' && path === '/v1/billing/portal-redirect') {
-      const portalUrl = String(env.STRIPE_PORTAL_LOGIN_URL || '').trim();
+      const portalUrl = portalLoginResolver.peek() || await portalLoginResolver.resolve();
       if (!isTrustedStripePortalLoginUrl(portalUrl)) {
         return send(res, 503, {
           ok: false,

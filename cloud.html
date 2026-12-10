@@ -199,16 +199,25 @@ code {
 }
 .tier-card li { margin-bottom: 6px; }
 
+.subscribe-form {
+  margin: 0;
+  width: 100%;
+}
 .subscribe-btn {
   display: inline-block;
+  width: 100%;
+  box-sizing: border-box;
   text-align: center;
   background: var(--ink);
   color: #FFFFFF;
   text-decoration: none;
+  font-family: inherit;
   font-weight: 600;
   font-size: 14.5px;
   padding: 11px 16px;
+  border: none;
   border-radius: 4px;
+  cursor: pointer;
   transition: opacity 0.15s ease;
 }
 .subscribe-btn:hover {
@@ -329,7 +338,7 @@ footer a { color: var(--muted); }
           <li>1-click CSV (formula-safe) &amp; JSON export for accounting</li>
           <li>SSRF-hardened webhook alerts on tamper or <code>VOID</code></li>
         </ul>
-        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=vault_starter">Subscribe via Stripe &mdash; $49/mo &rarr;</a>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="vault_starter"><button type="submit" class="subscribe-btn">Subscribe via Stripe &mdash; $49/mo &rarr;</button></form>
       </div>
 
       <div class="tier-card">
@@ -343,7 +352,7 @@ footer a { color: var(--muted); }
           <li>Paxiom Ed25519-signed JSON compliance bundles</li>
           <li>Real-time Slack/HTTPS alerts on <code>output_hash_mismatch</code> &amp; spoofed tokens</li>
         </ul>
-        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=vault_pro">Subscribe via Stripe &mdash; $199/mo &rarr;</a>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="vault_pro"><button type="submit" class="subscribe-btn">Subscribe via Stripe &mdash; $199/mo &rarr;</button></form>
       </div>
     </div>
 
@@ -396,7 +405,7 @@ app.add_middleware(
           <li>Cryptographic <code>jcs-sha256</code> output digest bound on every call</li>
           <li>Verifiable offline via <code>verifyResponseReceipt</code></li>
         </ul>
-        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=quant_starter">Subscribe via Stripe &mdash; $29/mo &rarr;</a>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="quant_starter"><button type="submit" class="subscribe-btn">Subscribe via Stripe &mdash; $29/mo &rarr;</button></form>
       </div>
 
       <div class="tier-card">
@@ -409,14 +418,38 @@ app.add_middleware(
           <li>Optional target + calldata static execution audit</li>
           <li>Every response signed with <code>Payment-Receipt</code> &amp; <code>X-Paxiom-Receipt</code></li>
         </ul>
-        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=quant_pro">Subscribe via Stripe &mdash; $79/mo &rarr;</a>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="quant_pro"><button type="submit" class="subscribe-btn">Subscribe via Stripe &mdash; $79/mo &rarr;</button></form>
       </div>
     </div>
   </section>
 
   <section class="sec" id="mpp">
-    <h2>3. Programmatic Agent Provisioning (MPP Prepaid Packs &amp; CLI)</h2>
-    <p>Autonomous agents using Machine Payments Protocol (<code>WWW-Authenticate: Payment method="stripe"</code>) can mint prepaid universal <code>pxm_live_...</code> credit packs (<code>$5.00</code> for 5,000 credits or <code>$25.00</code> for 30,000 credits) directly via Stripe Shared Payment Tokens (<code>spt_...</code>), receiving both an MPP <code>Payment-Receipt</code> and an Ed25519 <code>X-Paxiom-Receipt</code>. For scoped 5-day integration sprints or enterprise invoicing, contact <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
+    <h2>3. One-Time Prepaid Credit Packs (1-Click Stripe Checkout &amp; Agent MPP)</h2>
+    <p>Prefer pay-as-you-go with zero recurring subscription? Mint a universal <code>pxm_live_...</code> credit key (<code>$5.00</code> for 5,000 credits or <code>$25.00</code> for 30,000 credits, valid across both Cloud Audit Vault and Signed EVM Pre-Flight) either via 1-click Stripe Card / Apple Pay below or programmatically via Machine Payments Protocol (<code>WWW-Authenticate: Payment method="stripe"</code> / <code>spt_...</code>). For scoped 5-day integration sprints or enterprise invoicing, contact <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
+
+    <div class="tier-grid" style="margin-bottom:24px;">
+      <div class="tier-card">
+        <div class="tier-tag">Pack ID: credits_5</div>
+        <div class="tier-title">Universal Starter Pack &mdash; 5,000 Credits</div>
+        <div class="tier-price">$5 <span>one-time (Card / Apple Pay / Link)</span></div>
+        <ul>
+          <li><strong>5,000</strong> universal credits across Cloud Audit Vault &amp; Signed EVM Pre-Flight</li>
+          <li>Instant single-read <code>pxm_live_...</code> key reveal &mdash; zero monthly commitment</li>
+        </ul>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_5"><button type="submit" class="subscribe-btn">Buy Starter Pack &mdash; $5 one-time &rarr;</button></form>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Pack ID: credits_25</div>
+        <div class="tier-title">Universal Builder Pack &mdash; 30,000 Credits</div>
+        <div class="tier-price">$25 <span>one-time (Card / Apple Pay / Link)</span></div>
+        <ul>
+          <li><strong>30,000</strong> universal credits (20% volume bonus) across Vault &amp; EVM Pre-Flight</li>
+          <li>Instant single-read <code>pxm_live_...</code> key reveal &mdash; zero monthly commitment</li>
+        </ul>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_25"><button type="submit" class="subscribe-btn">Buy Builder Pack &mdash; $25 one-time &rarr;</button></form>
+      </div>
+    </div>
 
     <div class="two-col">
       <div class="col-block">
@@ -453,9 +486,9 @@ curl -sH "Authorization: Bearer $PAXIOM_KEY" \
       </thead>
       <tbody>
         <tr>
-          <td><code>GET /v1/billing/checkout-redirect</code></td>
+          <td><code>POST /v1/billing/checkout-redirect</code></td>
           <td>Public</td>
-          <td><code>303</code> browser redirect to Stripe Checkout for <code>?plan=vault_starter|vault_pro|quant_starter|quant_pro</code>.</td>
+          <td><code>303</code> browser redirect to Stripe Checkout for <code>plan=vault_starter|vault_pro|quant_starter|quant_pro|credits_5|credits_25</code> (<code>GET</code> also supported for human browsers).</td>
         </tr>
         <tr>
           <td><code>GET /v1/billing/welcome</code></td>
