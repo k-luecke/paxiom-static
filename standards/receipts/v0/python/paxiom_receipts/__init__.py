@@ -1,5 +1,29 @@
-"""Zero-dependency Python Reference SDK for paxiom.receipt.v0."""
-from .asgi import PaxiomReceiptMiddleware, decode_mpp_receipt_header, parse_mpp_headers, parse_x402_headers
+"""Zero-dependency Python Reference SDK for paxiom.receipt.v0 & paxiom.attestation.v0."""
+from .asgi import (
+    AutoAttestationClient,
+    PaxiomReceiptMiddleware,
+    attach_paxiom_mcp_badge,
+    decode_mpp_receipt_header,
+    inject_attestation_into_402_challenge,
+    parse_mpp_headers,
+    parse_x402_headers,
+)
+from .attestation import (
+    ALLOWED_ATTESTATION_TIERS,
+    ATTESTATION_HEADER_NAME,
+    ATTESTATION_SCHEMA,
+    ATTESTATION_VERSION,
+    MAX_ATTESTATION_HEADER_CHARS,
+    MAX_ATTESTATION_TTL_MS,
+    PAXIOM_LIVE_ATTESTER_PUBLIC_KEY,
+    PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS,
+    PAYMENT_ATTESTATION_HEADER_NAME,
+    decode_attestation_header,
+    encode_attestation_header,
+    normalize_attestation_origin,
+    validate_attestation_schema,
+    verify_trust_attestation,
+)
 from .canonicalize import MAX_DEPTH, canonicalize, hash_canonical, sha256_hex, signing_input
 from .client import (
     DEFAULT_PAXIOM_API_URL,
@@ -9,10 +33,33 @@ from .client import (
     RECEIPT_HEADER_NAME,
     STANDARD_RECEIPT_HEADER_NAME,
     discover_issuer_keys,
+    get_bond_status,
+    get_seller_reputation,
     preflight_x402,
     resolve_safe_api_origin,
+    submit_fraud_proof,
     verify_receipt_live,
     verify_response_receipt,
+)
+from .cloud import (
+    DEFAULT_PAXIOM_CLOUD_URL,
+    CloudVaultSink,
+    create_cloud_vault_sink,
+    paxiom_cloud,
+    resolve_cloud_vault_origin,
+)
+from .guard import (
+    DEFAULT_ALLOWED_SCHEMES,
+    ESCROW_SCHEMES,
+    STRICT_BUYER_PADLOCK_POLICY,
+    MemorySpendLedger,
+    create_guarded_opener,
+    evaluate_delivery_arbiter,
+    evaluate_pre_sign_policy,
+    extract_payment_challenges,
+    normalize_caip2_network_id,
+    parse_atomic_int,
+    resolve_firewall_origin,
 )
 from .issue import (
     decode_receipt_header,
@@ -20,17 +67,6 @@ from .issue import (
     issue_receipt,
     normalize_transaction_id,
     public_key_from_private_key,
-)
-from .guard import (
-    DEFAULT_ALLOWED_SCHEMES,
-    ESCROW_SCHEMES,
-    MemorySpendLedger,
-    evaluate_delivery_arbiter,
-    evaluate_pre_sign_policy,
-    extract_payment_challenges,
-    normalize_caip2_network_id,
-    parse_atomic_int,
-    resolve_firewall_origin,
 )
 from .proofs import (
     ALLOWED_FINALITY_TIERS,
@@ -73,21 +109,23 @@ from .proofs import (
     verify_usdc_settlement_proof,
 )
 from .verify import RECEIPT_VERSION, explain, verify_from_files, verify_receipt
-from .cloud import (
-    DEFAULT_PAXIOM_CLOUD_URL,
-    CloudVaultSink,
-    create_cloud_vault_sink,
-    paxiom_cloud,
-    resolve_cloud_vault_origin,
-)
 
-__version__ = "0.5.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "__version__",
     "RECEIPT_VERSION",
     "STANDARD_RECEIPT_HEADER_NAME",
     "RECEIPT_HEADER_NAME",
+    "ATTESTATION_VERSION",
+    "ATTESTATION_HEADER_NAME",
+    "PAYMENT_ATTESTATION_HEADER_NAME",
+    "PAXIOM_LIVE_ATTESTER_PUBLIC_KEY",
+    "PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS",
+    "ALLOWED_ATTESTATION_TIERS",
+    "MAX_ATTESTATION_HEADER_CHARS",
+    "MAX_ATTESTATION_TTL_MS",
+    "ATTESTATION_SCHEMA",
     "MAX_DEPTH",
     "DEFAULT_PAXIOM_API_URL",
     "PAXIOM_LIVE_VERIFIER_PUBLIC_KEY",
@@ -97,6 +135,11 @@ __all__ = [
     "signing_input",
     "sha256_hex",
     "hash_canonical",
+    "normalize_attestation_origin",
+    "encode_attestation_header",
+    "decode_attestation_header",
+    "validate_attestation_schema",
+    "verify_trust_attestation",
     "verify_receipt",
     "verify_from_files",
     "explain",
@@ -108,14 +151,21 @@ __all__ = [
     "parse_x402_headers",
     "decode_mpp_receipt_header",
     "parse_mpp_headers",
+    "attach_paxiom_mcp_badge",
+    "inject_attestation_into_402_challenge",
+    "AutoAttestationClient",
     "resolve_safe_api_origin",
     "discover_issuer_keys",
+    "get_seller_reputation",
+    "get_bond_status",
+    "submit_fraud_proof",
     "verify_response_receipt",
     "preflight_x402",
     "verify_receipt_live",
     "PaxiomReceiptMiddleware",
     "ESCROW_SCHEMES",
     "DEFAULT_ALLOWED_SCHEMES",
+    "STRICT_BUYER_PADLOCK_POLICY",
     "MemorySpendLedger",
     "normalize_caip2_network_id",
     "parse_atomic_int",
@@ -123,6 +173,7 @@ __all__ = [
     "extract_payment_challenges",
     "evaluate_pre_sign_policy",
     "evaluate_delivery_arbiter",
+    "create_guarded_opener",
     "ROOT_ATTESTATION_VERSION",
     "ERC8021_MARKER_HEX",
     "EMPTY_TRIE_ROOT_HEX",

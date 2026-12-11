@@ -10,12 +10,33 @@ export {
 export {
   STANDARD_RECEIPT_HEADER_NAME,
   RECEIPT_HEADER_NAME,
+  ATTESTATION_HEADER_NAME,
   parseX402Headers,
   decodeMppReceiptHeader,
   parseMppHeaders,
   withPaxiomReceipt,
   createReceiptMiddleware
 } from './middleware.mjs';
+export {
+  attachPaxiomMcpBadge,
+  injectAttestationInto402Challenge,
+  createAutoAttestationClient
+} from './web.mjs';
+export {
+  ATTESTATION_VERSION,
+  PAXIOM_LIVE_ATTESTER_PUBLIC_KEY,
+  PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS,
+  MAX_ATTESTATION_HEADER_CHARS,
+  MAX_ATTESTATION_TTL_MS,
+  ALLOWED_ATTESTATION_TIERS,
+  ATTESTATION_SCHEMA,
+  normalizeAttestationOrigin,
+  encodeAttestationHeader,
+  decodeAttestationHeader,
+  validateAttestationSchema,
+  verifyTrustAttestationSync,
+  verifyTrustAttestation
+} from './attestation.mjs';
 export { canonicalize, signingInput, signingInputBytes, MAX_DEPTH } from './canonicalize.mjs';
 export { sha256Hex, hashCanonical } from './hash.mjs';
 export { explain } from './explain.mjs';
@@ -28,11 +49,14 @@ export {
   discoverIssuerKeys,
   verifyResponseReceipt,
   preflightX402,
-  verifyReceiptLive
+  verifyReceiptLive,
+  submitFraudProof,
+  getBondStatus
 } from './client.mjs';
 export {
   ESCROW_SCHEMES,
   DEFAULT_ALLOWED_SCHEMES,
+  STRICT_BUYER_PADLOCK_POLICY,
   normalizeCaip2NetworkId,
   parseAtomicBigInt,
   resolveFirewallOrigin,

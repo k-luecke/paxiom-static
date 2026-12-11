@@ -580,3 +580,5 @@ export async function verifyReceiptLive(receipt, options = {}) {
     paymentResponse
   };
 }
+
+export { submitFraudProof, getBondStatus } from './web.mjs';

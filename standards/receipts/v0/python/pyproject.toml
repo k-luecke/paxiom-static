@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "paxiom-receipts"
-version = "0.5.0"
-description = "Zero-dependency open-standard Python issuer, verifier, buyer policy firewall & AuthCaptureEscrow arbiter, offline MPT/EIP-1186/receipt-trie proofs, x402 v2 buyer client, and FastAPI/ASGI middleware for proof-bound delivery receipts (paxiom.receipt.v0)."
+version = "0.7.0"
+description = "Zero-dependency open-standard Python issuer, verifier, offline Rolling Trust Attestation verifier & Buyer Padlock policy firewall, bonded-tier fraud proof & RefundVoucherV0 client, AuthCaptureEscrow arbiter, offline MPT/EIP-1186/receipt-trie proofs, x402 v2 / MPP buyer client, and FastAPI/ASGI middleware (paxiom.receipt.v0 & paxiom.attestation.v0)."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

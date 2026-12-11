@@ -1,4 +1,5 @@
-import type { PaxiomReceiptV0, VerifyReceiptResult } from './web.cjs';
+import type { PaxiomReceiptV0, VerifyReceiptResult, SubmitFraudProofResult } from './web.cjs';
+import type { VerifyTrustAttestationResult } from './attestation.cjs';
 import type {
   EvmReceiptTrieProof,
   ClaimProofEnvelope,
@@ -11,6 +12,11 @@ export type VerifyResult = VerifyReceiptResult;
 
 export const ESCROW_SCHEMES: readonly string[];
 export const DEFAULT_ALLOWED_SCHEMES: readonly string[];
+export const STRICT_BUYER_PADLOCK_POLICY: Readonly<{
+  requireTrustAttestationAboveAtomic: '50000';
+  minSellerOrganicScore: 50;
+  minSellerFulfillmentBps: 9800;
+}>;
 
 export type AtomicAmountInput = bigint | string | number;
 
@@ -34,6 +40,7 @@ export interface NormalizedPaymentChallenge {
   payTo: string | null;
   amountAtomic: bigint | null;
   amountAtomicString: string | null;
+  attestationToken: string | null;
   authCapture: AuthCaptureTerms | null;
   rawRequirement: Record<string, unknown>;
 }
@@ -59,6 +66,19 @@ export interface BuyerFirewallPolicy {
   allowZeroAmount?: boolean;
   maxConsecutiveFailures?: number;
   cooldownMs?: number;
+  requireTrustAttestation?: boolean;
+  requireTrustAttestationAboveAtomic?: AtomicAmountInput | null;
+  minSellerOrganicScore?: number;
+  minSellerFulfillmentBps?: number;
+  requireBondedTier?: boolean;
+  requireBondedTierAboveAtomic?: AtomicAmountInput | null;
+  trustedAttesterPublicKeys?: readonly string[] | ReadonlySet<string>;
+  /**
+   * When true, actively attached invalid/expired seller badges are rejected even when
+   * attestation is not required for the call amount. Defaults to false when attestation is not
+   * required so existing zero-config buyer policies remain non-breaking.
+   */
+  rejectInvalidAttestation?: boolean;
 }
 
 export interface PreSignDecision {
@@ -67,6 +87,7 @@ export interface PreSignDecision {
   reason: string;
   origin: string | null;
   challenge: NormalizedPaymentChallenge | null;
+  attestation: VerifyTrustAttestationResult | null;
   reservationId: string | null;
   reservedAtomic: bigint;
 }
@@ -102,6 +123,22 @@ export interface ArbiterDecision {
   verification: VerifyResult | null;
   parsedOutput: unknown;
   fraudEvidence: FraudEvidenceRecord | null;
+  fraudReport?: SubmitFraudProofResult | null;
+  refundVoucher?: Record<string, unknown> | null;
+}
+
+export interface AutoReportFraudOptions {
+  enabled?: boolean;
+  apiUrl?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  buyerRecipient?: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  onRefundVoucher?: (
+    voucher: Record<string, unknown>,
+    report: SubmitFraudProofResult & Record<string, unknown>
+  ) => void | Promise<void>;
 }
 
 export interface SpendLedger {
@@ -246,6 +283,8 @@ export interface GuardedFetchResult {
   response: Response | null;
   bodyBytes: Uint8Array;
   data: unknown;
+  fraudReport: SubmitFraudProofResult | null;
+  refundVoucher: Record<string, unknown> | null;
 }
 
 export function createGuardedFetch(options: {
@@ -274,13 +313,17 @@ export function createGuardedFetch(options: {
       rawBodyBytes: Uint8Array;
     }
   ) => boolean | { ok: boolean; reason?: string; captureAmountAtomic?: AtomicAmountInput } | Promise<boolean | { ok: boolean; reason?: string; captureAmountAtomic?: AtomicAmountInput }>;
+  autoReportFraud?: boolean | AutoReportFraudOptions;
   onCapture?: (decision: ArbiterDecision) => unknown | Promise<unknown>;
   onVoid?: (decision: ArbiterDecision) => unknown | Promise<unknown>;
   maxResponseBytes?: number;
   timeoutMs?: number;
+  nowMs?: number;
   crypto?: Crypto;
 }): (urlOrRequest: string | Request, init?: RequestInit, callOverrides?: {
   expectedIssuerPublicKeys?: string[] | Set<string>;
   requireReceipt?: boolean;
+  nowMs?: number;
   validateContent?: (output: unknown, ctx: unknown) => unknown;
+  autoReportFraud?: boolean | AutoReportFraudOptions;
 }) => Promise<GuardedFetchResult>;

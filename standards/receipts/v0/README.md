@@ -1,12 +1,34 @@
-# Paxiom Receipt v0 (`@paxiom/receipts` `v0.5.0` & `paxiom-receipts` `v0.5.0`)
+# Paxiom Receipt v0 (`@paxiom/receipts` `v0.7.0` & `paxiom-receipts` `v0.7.0`)
 
-**License:** MIT · **Status:** Open protocol specification, conformance vectors, zero-dependency Node.js (ESM + CommonJS), Cloudflare Workers / WebCrypto (`@paxiom/receipts/web`), Buyer Policy Firewall (`@paxiom/receipts/guard`), Offline MPT & EIP-1186 Proofs (`@paxiom/receipts/proofs`), Cloud Audit Vault Client (`@paxiom/receipts/cloud`), & Python SDKs (`x402` + `MPP`), and free public reference verifier (`https://api.paxiom.org`).
+**License:** MIT · **Status:** Open protocol specification, conformance vectors, zero-dependency Node.js (ESM + CommonJS), Cloudflare Workers / WebCrypto (`@paxiom/receipts/web`), Rolling Trust Attestation Verifier (`paxiom.attestation.v0`), Buyer Policy Firewall & Bonded Recourse Client (`@paxiom/receipts/guard`), Offline MPT & EIP-1186 Proofs (`@paxiom/receipts/proofs`), Cloud Audit Vault Client (`@paxiom/receipts/cloud`), & Python SDKs (`x402` + `MPP`), and free public reference verifier & reputation/bond directory (`https://api.paxiom.org`).
 
 > **x402 proves a payment. Paxiom proves what the payment bought.**
 
-A **`paxiom.receipt.v0` delivery receipt** binds **HTTP request, `x402` or Machine Payments Protocol (`MPP`) payment terms, settlement claim, and delivered response payload** into a single Ed25519-signed envelope carried in `Payment-Receipt` (and `X-Paxiom-Receipt`). It is **100% open, free, and vendor-neutral**: any `x402` or `MPP` resource server on Base, EVM, Circle Arc, Tempo, Stripe SPT, or Solana can mint receipts offline with zero dependencies, and any buyer wallet or agent router can verify them with only a public key.
+A **`paxiom.receipt.v0` delivery receipt** binds **HTTP request, `x402` or Machine Payments Protocol (`MPP`) payment terms, settlement claim, and delivered response payload** into a single Ed25519-signed envelope carried in `Payment-Receipt` (and `X-Paxiom-Receipt`). Together with short-lived **`paxiom.attestation.v0` Rolling Trust Attestations** (`X-Paxiom-Attestation`), it is **100% open, free, and vendor-neutral**: any `x402` or `MPP` resource server on Base, EVM, Circle Arc, Tempo, Stripe SPT, or Solana can mint receipts and attach trust badges with zero dependencies, and any buyer wallet or agent router can verify both offline in `<0.4 ms` with only a public key.
 
-See [`x402-delivery-receipt-extension.md`](./x402-delivery-receipt-extension.md) for the formal **`x402` v2 `delivery-receipt` extension specification**.
+See [`x402-delivery-receipt-extension.md`](./x402-delivery-receipt-extension.md) for the formal **`x402` v2 `delivery-receipt` & `paxiom.attestation.v0` extension specification**.
+
+## What's New in `v0.7.0`
+
+- **Bonded Seller Tier (`tier: "bonded"`) & `RefundVoucherV0` Buyer Recourse (`submitFraudProof` / `submit_fraud_proof`, `getBondStatus` / `get_bond_status`):**
+  - Offline `<0.4 ms` Gate 1 bond-cap enforcement (`requireBondedTier`, `requireBondedTierAboveAtomic` against `payload.bondedMaxPerCallAtomic` in `paxiom.attestation.v0`), paired with live bond coverage lookup (`GET /v1/bonds/status`, `POST /v1/bonds/sync`).
+  - Submitting a verified non-repudiable Gate 2 delivery fraud proof (`POST /v1/reputation/fraud-proof`) against an active bonded seller with a `0x` `buyerRecipient` returns a signed EIP-712 **`RefundVoucherV0`** (`claimId`, `vaultAddress`, `chainId`, `sellerPayTo`, `originHash`, `buyerRecipient`, `refundUsdcAtomic`, `deadline`, `signature`) redeemable on-chain for USDC.
+- **Automated Gate 2 Fraud Reporting (`autoReportFraud` / `auto_report_fraud`):**
+  - `createGuardedFetch` (`@paxiom/receipts/guard`) and `create_guarded_opener` (`paxiom_receipts.guard`) support opt-in fail-open `autoReportFraud` / `auto_report_fraud`: when Gate 2 returns `action: "VOID"` with `fraudEvidence.nonRepudiable === true`, the guard submits the cryptographic fraud proof, attaches `fraudReport` and `refundVoucher` to the decision, and invokes `onRefundVoucher(voucher, report)` (`on_refund_voucher`).
+- **Ecosystem Directory Feeds, Live SVG Shields & MCP `submit_fraud_proof` (`GET /v1/directory/feed`, `GET /v1/badge.svg`):**
+  - Multi-format public seller catalog feeds (`?format=paxiom|x402|mcp|oasf`) for agent routers and facilitators, embeddable SVG trust & bond shields (`/v1/badge.svg?origin=...`), MCP tool `submit_fraud_proof`, and 100% Node.js + Python `paxiom-receipts==0.7.0` parity.
+
+## What's New in `v0.6.0`
+
+- **Offline Rolling Trust Attestations (`paxiom.attestation.v0` — `verifyTrustAttestationSync`, `verifyTrustAttestation`, `decodeAttestationHeader`, `encodeAttestationHeader`):**
+  - Short-lived Ed25519 seller trust badges attached in `PaymentRequired.extensions["delivery-receipt"].attestation`, `WWW-Authenticate: Payment ..., paxiom_attestation="<token>"`, `X-Paxiom-Attestation`, and MCP `tools/list` `_meta.paxiom.attestation`.
+  - Pure Web-Standard offline verification (`<0.4 ms`, zero `node:*` imports, zero `Buffer`, zero network I/O on `402` challenges) enforcing `expectedOrigin`, `expectedPayTo`, `expectedNetwork`, bounded rolling TTL (`<= 24h`), and `trustedAttesterPublicKeys` (`PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS`).
+- **Buyer Firewall Padlock Policies (`STRICT_BUYER_PADLOCK_POLICY`, `requireTrustAttestationAboveAtomic`, `minSellerOrganicScore`):**
+  - Gate 1 (`evaluatePreSignPolicy` & `createGuardedFetch` in `@paxiom/receipts/guard` / `paxiom_receipts.guard`) automatically extracts and verifies `paxiom.attestation.v0` badges on `402` challenges before invoking any wallet signer — requiring a valid authority-signed badge above `requireTrustAttestationAboveAtomic` and enforcing opaque authority summary thresholds (`minSellerOrganicScore`, `minSellerFulfillmentBps`, `minSellerTier`), with a ready-to-use `STRICT_BUYER_PADLOCK_POLICY` preset.
+- **Opt-In Seller `autoAttest` & MCP Tool Badges (`attachPaxiomMcpBadge` / `attach_paxiom_mcp_badge`):**
+  - Seller middleware (`withPaxiomReceipt`, `createReceiptMiddleware`, `PaxiomReceiptMiddleware`) supports opt-in background renewal (`autoAttest: true` via `POST /v1/attestation/renew`) to attach fresh `X-Paxiom-Attestation` badges automatically off the critical path, while `attachPaxiomMcpBadge` injects `_meta.paxiom.attestation` into MCP `tools/list` descriptors.
+- **Public Seller Reputation Directory & MCP Tools (`GET /v1/reputation`, `GET /v1/reputation/leaderboard`, `POST /v1/reputation/fraud-proof`):**
+  - Free public JSON feeds for opaque authority-attested seller reputation summaries (`tier`, `organicScore`, `fulfillmentBps`, `verifiedDeliveries30d`, `uniquePayers30d`), cryptographic `FraudEvidenceRecord` submission, and MCP tools `verify_trust_attestation` and `check_seller_reputation` across Node.js and Python `paxiom-receipts==0.6.0`.
 
 ## What's New in `v0.5.0`
 
@@ -73,10 +95,15 @@ import {
 - **CLI (zero install):** `npx @paxiom/receipts --help`
 - **MCP stdio server:** `npx -y --package=@paxiom/receipts paxiom-receipt-mcp`
 - **Free Public Reference API (`https://api.paxiom.org`):**
-  - `GET https://api.paxiom.org/.well-known/x402-keys.json` — published verifier Ed25519 keys
+  - `GET https://api.paxiom.org/.well-known/x402-keys.json` — published verifier & attester Ed25519 keys
   - `POST https://api.paxiom.org/v1/receipt/verify` — free offline verification
   - `POST https://api.paxiom.org/v1/x402/preflight` — free rate-limited pre-payment `x402` seller readiness & canonical Circle USDC check
   - `POST https://api.paxiom.org/v1/receipt/verify-live` — free rate-limited Base / Base Sepolia USDC `Transfer` log verification + Ed25519 counter-attestation
+  - `GET https://api.paxiom.org/v1/reputation?origin=https://seller.example` — public authority-attested seller reputation summary
+  - `GET https://api.paxiom.org/v1/bonds/status?origin=https://seller.example` — public seller USDC bond coverage & `bondedMaxPerCallAtomic` lookup (`POST /v1/bonds/sync` to refresh on-chain deposit state)
+  - `GET https://api.paxiom.org/v1/reputation/leaderboard` & `GET https://api.paxiom.org/v1/directory/feed?format=paxiom|x402|mcp|oasf` — public directory & multi-format ecosystem catalog feeds of verified and bonded `x402` & `MPP` sellers
+  - `GET https://api.paxiom.org/v1/badge.svg?origin=https://seller.example` — live SVG trust & bond tier status shield
+  - `POST https://api.paxiom.org/v1/attestation/renew` & `POST https://api.paxiom.org/v1/reputation/fraud-proof` — seller rolling badge renewal & Gate 2 cryptographic fraud-proof ingestion (returning optional signed `RefundVoucherV0`)
 
 ## Seller Middleware (`withPaxiomReceipt` & `createReceiptMiddleware`)
 
@@ -163,6 +190,46 @@ if (delivery.trustState === 'settlement_claimed_not_checked') {
     expectedPayTo: scan.report?.selectedQuote?.payTo
   });
 }
+```
+
+## Rolling Trust Attestations & Buyer Firewall Padlock (`v0.6.0`)
+
+```js
+import {
+  verifyTrustAttestationSync,
+  verifyTrustAttestation,
+  attachPaxiomMcpBadge,
+  withPaxiomReceipt
+} from '@paxiom/receipts';
+import {
+  STRICT_BUYER_PADLOCK_POLICY,
+  evaluatePreSignPolicy
+} from '@paxiom/receipts/guard';
+
+// 1. Offline <0.4 ms badge verification (zero network calls):
+const badge = verifyTrustAttestationSync(xPaxiomAttestationHeader, {
+  expectedOrigin: 'https://seller.example',
+  expectedPayTo: '0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4',
+  expectedNetwork: 'eip155:8453'
+});
+
+// 2. Gate 1 Buyer Firewall padlock policy before signing any >microcap payment:
+const gate1 = evaluatePreSignPolicy(
+  { url: 'https://seller.example/v1/query', response: response402 },
+  {
+    ...STRICT_BUYER_PADLOCK_POLICY,
+    requireTrustAttestationAboveAtomic: '10000',
+    minSellerOrganicScore: 80
+  }
+);
+
+// 3. Opt-in seller background badge renewal (`autoAttest`) & MCP tool metadata (`attachPaxiomMcpBadge`):
+const wrappedHandler = withPaxiomReceipt(handler, {
+  privateKey: sellerPrivateKeyPem,
+  issuer: { name: 'weather-seller', uri: 'https://seller.example', keyId: 'k1', payTo },
+  autoAttest: true
+});
+const advertisedTools = mcpTools.map((tool) => attachPaxiomMcpBadge(tool, cachedAttestationToken));
 ```
 
 ## Conformance & Self-Tests

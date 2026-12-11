@@ -10,16 +10,19 @@ import { pathToFileURL } from 'node:url';
 import { verifyReceipt, RECEIPT_VERSION } from '../src/verify.mjs';
 import { issueReceipt, generateReceiptKeyPair } from '../src/issue.mjs';
 import { explain } from '../src/explain.mjs';
+import { verifyTrustAttestationSync } from '../src/attestation.mjs';
 import {
   DEFAULT_PAXIOM_API_URL,
+  resolveSafeApiOrigin,
   preflightX402,
-  verifyReceiptLive
+  verifyReceiptLive,
+  submitFraudProof
 } from '../src/client.mjs';
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 export const SERVER_INFO = {
   name: 'paxiom-receipt-mcp',
-  version: '0.5.0'
+  version: '0.7.0'
 };
 const MAX_JSONRPC_LINE_BYTES = 1024 * 1024; // 1 MiB stdio line safety bound
 
@@ -295,6 +298,154 @@ export const TOOLS = [
         paymentRequired: { type: 'boolean', description: 'True only if a custom host returned HTTP 402.' }
       }
     }
+  },
+  {
+    name: 'verify_trust_attestation',
+    title: 'Verify Paxiom Rolling Trust Attestation (Offline)',
+    description:
+      'Cryptographically verify a paxiom.attestation.v0 seller Rolling Trust Attestation badge offline (base64/base64url token or JSON object) against pinned Certificate Authority Ed25519 keys, TTL/expiry bounds, and optional expectedOrigin, expectedPayTo, and expectedNetwork bindings. Use this before signing an x402 or MPP payment authorization to inspect a seller tier ("unverified", "verified", "bonded"), organicScore, fulfillmentBps, and bondedMaxPerCallAtomic without network calls.',
+    annotations: {
+      title: 'Verify Paxiom Rolling Trust Attestation (Offline)',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    },
+    inputSchema: {
+      type: 'object',
+      required: ['attestation'],
+      properties: {
+        attestation: {
+          description:
+            'Base64/base64url attestation token string (from X-Paxiom-Attestation, Payment-Required extensions["delivery-receipt"].attestation, or MPP paxiom_attestation) or parsed paxiom.attestation.v0 JSON object.'
+        },
+        expectedOrigin: {
+          type: 'string',
+          description: 'Optional expected canonical https:// seller origin (e.g. "https://api.seller.example").'
+        },
+        expectedPayTo: {
+          type: 'string',
+          description: 'Optional expected seller payTo address from the 402 quote.'
+        },
+        expectedNetwork: {
+          type: 'string',
+          description: 'Optional expected CAIP-2 network identifier (e.g. "eip155:8453").'
+        },
+        trustedAttesterPublicKeys: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional canonical 32-byte base64 Ed25519 Certificate Authority public keys (defaults to PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS).'
+        },
+        allowLoopbackHttp: {
+          type: 'boolean',
+          description: 'Allow loopback http:// origins for local testing.'
+        },
+        nowMs: {
+          type: 'number',
+          description: 'Optional UNIX timestamp in milliseconds for deterministic expiry evaluation.'
+        }
+      }
+    },
+    outputSchema: {
+      type: 'object',
+      required: ['valid', 'code', 'reason', 'attestation'],
+      properties: {
+        valid: { type: 'boolean', description: 'True when the Ed25519 signature, schema, TTL, and all expected bindings pass.' },
+        code: { type: 'string', description: 'Verification outcome code ("verified" or machine-readable rejection reason).' },
+        reason: { type: 'string', description: 'Human-readable diagnostic summary.' },
+        attestation: { type: ['object', 'null'], description: 'Decoded paxiom.attestation.v0 object when structurally valid, or null.' }
+      }
+    }
+  },
+  {
+    name: 'check_seller_reputation',
+    title: 'Check Seller Reputation & Trust Tier',
+    description:
+      'Query live seller reputation metrics, Sybil-resistant organicScore, fulfillmentBps, tier ("unverified", "verified", "bonded"), and rolling trust attestation status from GET /v1/reputation?origin=... before authorizing an x402 or MPP payment.',
+    annotations: {
+      title: 'Check Seller Reputation & Trust Tier',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true
+    },
+    inputSchema: {
+      type: 'object',
+      required: ['origin'],
+      properties: {
+        origin: {
+          type: 'string',
+          description: 'Target https:// seller origin (or URL, normalized to origin) to inspect.'
+        }
+      }
+    },
+    outputSchema: {
+      type: 'object',
+      required: ['ok', 'status', 'origin'],
+      properties: {
+        ok: { type: 'boolean', description: 'True when the reputation lookup succeeded with HTTP 200.' },
+        status: { type: 'number', description: 'HTTP status returned by the reputation endpoint.' },
+        origin: { type: 'string', description: 'Normalized seller origin queried.' },
+        reputation: { type: ['object', 'null'], description: 'Reputation & attestation metrics returned by the Paxiom authority.' }
+      }
+    }
+  },
+  {
+    name: 'submit_fraud_proof',
+    title: 'Submit Delivery Fraud Proof & Claim Bonded Refund',
+    description:
+      'Submit a non-repudiable cryptographic delivery fraud proof (seller-signed paxiom.receipt.v0 receipt + observedOutput or observedBodyBase64 + optional buyerRecipient) to POST /v1/reputation/fraud-proof to record reputation slashing and request an EIP-712 bonded refund voucher when the seller is covered by an active bond.',
+    annotations: {
+      title: 'Submit Delivery Fraud Proof & Claim Bonded Refund',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
+    inputSchema: {
+      type: 'object',
+      required: ['origin', 'receipt'],
+      properties: {
+        origin: {
+          type: 'string',
+          description: 'Canonical https:// seller origin (or loopback http:// origin in local tests) that issued the fraudulent receipt.'
+        },
+        receipt: {
+          type: 'object',
+          description: 'Seller-signed paxiom.receipt.v0 JSON receipt envelope.'
+        },
+        observedOutput: {
+          description: 'Optional delivered JSON or text output proving output_hash_mismatch or content violation.'
+        },
+        observedBodyBase64: {
+          type: 'string',
+          description: 'Optional RFC 4648 base64-encoded raw HTTP response body bytes observed from the seller.'
+        },
+        buyerRecipient: {
+          type: 'string',
+          description: 'Optional 0x buyer wallet address to receive a bonded refund voucher if the seller bond is slashed.'
+        },
+        fraudEvidence: {
+          type: 'object',
+          description: 'Optional structured FraudEvidenceRecord emitted by @paxiom/receipts/guard evaluateDeliveryArbiter.'
+        },
+        apiUrl: {
+          type: 'string',
+          description: 'Optional Paxiom authority API base URL (defaults to PAXIOM_API_URL or https://api.paxiom.org).'
+        }
+      }
+    },
+    outputSchema: {
+      type: 'object',
+      required: ['ok', 'status', 'slashed', 'refundVoucher'],
+      properties: {
+        ok: { type: 'boolean', description: 'True when the fraud proof submission succeeded with HTTP 2xx.' },
+        status: { type: 'number', description: 'HTTP status returned by /v1/reputation/fraud-proof.' },
+        slashed: { type: 'boolean', description: 'True when the seller bond or reputation was slashed.' },
+        refundVoucher: { type: ['object', 'null'], description: 'Signed refund voucher if issued for a bonded seller, or null.' },
+        reputation: { type: ['object', 'null'], description: 'Updated seller reputation summary, or null.' }
+      }
+    }
   }
 ];
 
@@ -321,6 +472,101 @@ function buildVerifyOpts(args) {
     opts.trustedPaxiomPublicKeys = args.trustedPaxiomPublicKeys;
   }
   return opts;
+}
+
+const DEFAULT_MCP_HTTP_TIMEOUT_MS = 15000;
+const MAX_MCP_HTTP_BYTES = 1024 * 1024;
+
+async function querySellerReputation(rawSellerOrigin, { baseUrl, apiKey, fetchImpl } = {}) {
+  const apiOrigin = resolveSafeApiOrigin(baseUrl || DEFAULT_PAXIOM_API_URL);
+  const sellerOrigin = resolveSafeApiOrigin(rawSellerOrigin).toLowerCase();
+  const effectiveFetch = fetchImpl || globalThis.fetch;
+  if (typeof effectiveFetch !== 'function') {
+    throw new TypeError('No fetch implementation available');
+  }
+
+  const headers = { accept: 'application/json' };
+  if (apiKey !== undefined && apiKey !== null && String(apiKey).trim() !== '') {
+    headers['x-api-key'] = String(apiKey).trim();
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DEFAULT_MCP_HTTP_TIMEOUT_MS);
+  let status = 0;
+  let bodyText = '';
+  try {
+    const res = await effectiveFetch(
+      `${apiOrigin}/v1/reputation?origin=${encodeURIComponent(sellerOrigin)}`,
+      {
+        method: 'GET',
+        headers,
+        redirect: 'manual',
+        signal: controller.signal
+      }
+    );
+    if (res.status >= 300 && res.status < 400) {
+      throw new Error(`Refusing HTTP ${res.status} redirect from reputation endpoint`);
+    }
+    status = Number(res.status) || 0;
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        total += buf.length;
+        if (total > MAX_MCP_HTTP_BYTES) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw new Error(`Reputation response exceeded ${MAX_MCP_HTTP_BYTES} bytes`);
+        }
+        chunks.push(buf);
+      }
+      bodyText = Buffer.concat(chunks).toString('utf8');
+    } else if (typeof res.text === 'function') {
+      bodyText = await res.text();
+      if (Buffer.byteLength(bodyText, 'utf8') > MAX_MCP_HTTP_BYTES) {
+        throw new Error(`Reputation response exceeded ${MAX_MCP_HTTP_BYTES} bytes`);
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+
+  let bodyJson = null;
+  try {
+    bodyJson = bodyText ? JSON.parse(bodyText) : null;
+  } catch {
+    bodyJson = null;
+  }
+
+  if (status < 200 || status >= 300 || !bodyJson || typeof bodyJson !== 'object' || Array.isArray(bodyJson)) {
+    return {
+      ok: false,
+      status,
+      origin: sellerOrigin,
+      error: (bodyJson && bodyJson.error) || { code: 'reputation_http_error', message: `HTTP ${status}` },
+      reputation: null
+    };
+  }
+
+  const repSummary =
+    bodyJson.reputation && typeof bodyJson.reputation === 'object' && !Array.isArray(bodyJson.reputation)
+      ? bodyJson.reputation
+      : bodyJson;
+
+  return {
+    ...repSummary,
+    ...bodyJson,
+    ok: true,
+    status,
+    origin:
+      (typeof repSummary.origin === 'string' && repSummary.origin) ||
+      (typeof bodyJson.origin === 'string' && bodyJson.origin) ||
+      sellerOrigin,
+    reputation: repSummary
+  };
 }
 
 /**
@@ -506,6 +752,120 @@ export function handleJsonRpcMessage(msg, env = process.env, runtimeOpts = {}) {
         }).then(
           (out) => jsonRpcResult(id, {
             isError: !out.ok && !out.paymentRequired,
+            content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+            structuredContent: out
+          }),
+          (err) => jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: `Tool error: ${(err && err.message) || err}` }]
+          })
+        );
+      }
+
+      if (toolName === 'verify_trust_attestation') {
+        const attTarget = args.attestation ?? args.attestationToken ?? args.token;
+        if (
+          attTarget === undefined ||
+          attTarget === null ||
+          (typeof attTarget !== 'string' && (typeof attTarget !== 'object' || Array.isArray(attTarget)))
+        ) {
+          return jsonRpcResult(id, {
+            isError: true,
+            content: [{
+              type: 'text',
+              text: 'Missing required argument: attestation (base64/base64url token string or paxiom.attestation.v0 JSON object)'
+            }]
+          });
+        }
+        const attOpts = {};
+        if (typeof args.expectedOrigin === 'string' && args.expectedOrigin.trim()) {
+          attOpts.expectedOrigin = args.expectedOrigin.trim();
+        }
+        if (typeof args.expectedPayTo === 'string' && args.expectedPayTo.trim()) {
+          attOpts.expectedPayTo = args.expectedPayTo.trim();
+        }
+        if (typeof args.expectedNetwork === 'string' && args.expectedNetwork.trim()) {
+          attOpts.expectedNetwork = args.expectedNetwork.trim();
+        }
+        if (Array.isArray(args.trustedAttesterPublicKeys)) {
+          attOpts.trustedAttesterPublicKeys = args.trustedAttesterPublicKeys;
+        }
+        if (typeof args.allowLoopbackHttp === 'boolean') {
+          attOpts.allowLoopbackHttp = args.allowLoopbackHttp;
+        }
+        if (typeof args.nowMs === 'number' && Number.isFinite(args.nowMs)) {
+          attOpts.nowMs = args.nowMs;
+        }
+        const result = verifyTrustAttestationSync(attTarget, attOpts);
+        return jsonRpcResult(id, {
+          isError: false,
+          content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+          structuredContent: result
+        });
+      }
+
+      if (toolName === 'check_seller_reputation') {
+        if (typeof args.origin !== 'string' || !args.origin.trim()) {
+          return jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: 'Missing required string argument: origin' }]
+          });
+        }
+        return querySellerReputation(args.origin, {
+          baseUrl: env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL,
+          apiKey: env.PAXIOM_API_KEY,
+          fetchImpl: runtimeOpts.fetchImpl
+        }).then(
+          (out) => jsonRpcResult(id, {
+            isError: !out.ok,
+            content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+            structuredContent: out
+          }),
+          (err) => jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: `Tool error: ${(err && err.message) || err}` }]
+          })
+        );
+      }
+
+      if (toolName === 'submit_fraud_proof') {
+        if (typeof args.origin !== 'string' || !args.origin.trim()) {
+          return jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: 'Missing required string argument: origin' }]
+          });
+        }
+        if (!args.receipt || typeof args.receipt !== 'object' || Array.isArray(args.receipt)) {
+          return jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: 'Missing required object argument: receipt' }]
+          });
+        }
+        const targetApiUrl =
+          (typeof args.apiUrl === 'string' && args.apiUrl.trim()) ||
+          env.PAXIOM_API_URL ||
+          DEFAULT_PAXIOM_API_URL;
+        return submitFraudProof(
+          {
+            origin: args.origin,
+            receipt: args.receipt,
+            ...(Object.hasOwn(args, 'observedOutput') ? { observedOutput: args.observedOutput } : {}),
+            ...(typeof args.observedBodyBase64 === 'string' ? { observedBodyBase64: args.observedBodyBase64 } : {}),
+            ...(typeof args.buyerRecipient === 'string' && args.buyerRecipient.trim()
+              ? { buyerRecipient: args.buyerRecipient.trim() }
+              : {}),
+            ...(args.fraudEvidence && typeof args.fraudEvidence === 'object' && !Array.isArray(args.fraudEvidence)
+              ? { fraudEvidence: args.fraudEvidence }
+              : {})
+          },
+          {
+            baseUrl: targetApiUrl,
+            apiKey: env.PAXIOM_API_KEY,
+            fetchImpl: runtimeOpts.fetchImpl
+          }
+        ).then(
+          (out) => jsonRpcResult(id, {
+            isError: !out.ok,
             content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
             structuredContent: out
           }),

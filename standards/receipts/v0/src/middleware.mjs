@@ -1,8 +1,16 @@
-import { issueReceipt, normalizeTransactionId } from './issue.mjs';
+import crypto from 'node:crypto';
+import { issueReceipt, normalizeEd25519PrivateKey, normalizeTransactionId } from './issue.mjs';
 import { sha256Hex } from './hash.mjs';
+import { encodeAttestationHeader } from './attestation.mjs';
+import {
+  ATTESTATION_HEADER_NAME,
+  injectAttestationInto402Challenge,
+  createAutoAttestationClient
+} from './web.mjs';
 
 export const STANDARD_RECEIPT_HEADER_NAME = 'payment-receipt';
 export const RECEIPT_HEADER_NAME = 'x-paxiom-receipt';
+export { ATTESTATION_HEADER_NAME };
 
 const MAX_CAPTURE_BYTES = 256 * 1024;
 const DEC_UINT_RE = /^[0-9]+$/;
@@ -229,6 +237,93 @@ function appendExposeHeaders(existing, headerNames) {
   return parts.join(', ');
 }
 
+function tryCoerceAttestationToken(val) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (typeof val === 'object' && !Array.isArray(val)) {
+    try {
+      return encodeAttestationHeader(val);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function appendMppAttestationParam(wwwAuthValue, tokenStr) {
+  const trimmed = wwwAuthValue.trim();
+  if (!/^payment(?:\s|$)/i.test(trimmed)) return wwwAuthValue;
+  if (/\bpaxiom_attestation\s*=/i.test(trimmed)) return wwwAuthValue;
+  if (/^payment$/i.test(trimmed)) {
+    return `${trimmed} paxiom_attestation="${tokenStr}"`;
+  }
+  return `${trimmed}, paxiom_attestation="${tokenStr}"`;
+}
+
+function inferPayToFromRawHeaders(rawPayReq, rawWwwAuth) {
+  if (typeof rawPayReq === 'string' && rawPayReq.trim()) {
+    const decoded = decodeBase64Json(rawPayReq);
+    if (decoded) {
+      const first = Array.isArray(decoded.accepts) && decoded.accepts.length > 0 ? decoded.accepts[0] : decoded;
+      const cand = first && (first.payTo || first.receiver);
+      if (typeof cand === 'string' && cand.trim()) return cand.trim();
+    }
+  }
+  if (typeof rawWwwAuth === 'string' && /^payment\s+/i.test(rawWwwAuth.trim())) {
+    const m = /\brealm\s*=\s*"([^"]+)"/i.exec(rawWwwAuth);
+    if (m && m[1].trim()) return m[1].trim();
+  }
+  return null;
+}
+
+function buildNodeAutoAttestationClient({
+  autoAttest,
+  fallbackOrigin,
+  fallbackPayTo,
+  fallbackKeyId,
+  fallbackPrivateKey,
+  defaultEagerRefresh = false
+}) {
+  if (!autoAttest) return null;
+  if (typeof autoAttest === 'object' && typeof autoAttest.getToken === 'function') {
+    return autoAttest;
+  }
+  const autoOpts = typeof autoAttest === 'object' ? autoAttest : {};
+  if (autoOpts.enabled === false) return null;
+  const effectiveOrigin = autoOpts.origin || fallbackOrigin || null;
+  const effectivePayTo = autoOpts.payTo || fallbackPayTo || null;
+  if (!effectiveOrigin || !effectivePayTo) return null;
+
+  let signRenewalProof = autoOpts.signRenewalProof;
+  const keyToUse = autoOpts.privateKey || fallbackPrivateKey;
+  if (typeof signRenewalProof !== 'function' && keyToUse) {
+    try {
+      const privObj = normalizeEd25519PrivateKey(keyToUse);
+      signRenewalProof = (canonicalPayload) =>
+        crypto.sign(null, Buffer.from(canonicalPayload, 'utf8'), privObj).toString('base64');
+    } catch {
+      // fall through to WebCrypto privateKey handling if non-Node key type
+    }
+  }
+
+  try {
+    return createAutoAttestationClient({
+      ...autoOpts,
+      origin: effectiveOrigin,
+      payTo: String(effectivePayTo),
+      keyId: autoOpts.keyId || fallbackKeyId,
+      privateKey: keyToUse,
+      ...(typeof signRenewalProof === 'function' ? { signRenewalProof } : {}),
+      eagerRefresh: autoOpts.eagerRefresh !== undefined ? Boolean(autoOpts.eagerRefresh) : defaultEagerRefresh
+    });
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Wrap a Web Standard `(request: Request) => Promise<Response>` handler (Hono,
  * Cloudflare Workers, Next.js App Router, Bun, Node fetch adapters) so every 2xx
@@ -243,7 +338,9 @@ export function withPaxiomReceipt(handler, options = {}) {
     serviceName,
     paymentDefaults = {},
     resolvePayment,
-    onReceipt
+    onReceipt,
+    attestation,
+    autoAttest
   } = options;
   const privateKey = rawPrivateKey || privateKeyPem;
   if (!privateKey) throw new TypeError('withPaxiomReceipt requires options.privateKey');
@@ -251,10 +348,98 @@ export function withPaxiomReceipt(handler, options = {}) {
     throw new TypeError('withPaxiomReceipt requires options.issuer { name, keyId }');
   }
 
+  let autoClient =
+    autoAttest && typeof autoAttest === 'object' && typeof autoAttest.getToken === 'function'
+      ? autoAttest
+      : null;
+
   return async function paxiomWrappedFetchHandler(request, ...rest) {
     const clonedReq = request.clone();
     const rawReqBytes = new Uint8Array(await clonedReq.arrayBuffer());
     const response = await handler(request, ...rest);
+
+    if (response && response.status === 402) {
+      let attToken = null;
+      if (typeof attestation === 'function') {
+        try {
+          attToken = tryCoerceAttestationToken(await attestation({ request, response }));
+        } catch {
+          attToken = null;
+        }
+      } else if (attestation !== undefined && attestation !== null) {
+        attToken = tryCoerceAttestationToken(attestation);
+      }
+      if (!attToken && autoAttest) {
+        if (!autoClient) {
+          let reqOrigin = issuer.uri || null;
+          if (!reqOrigin && request && request.url) {
+            try {
+              reqOrigin = new URL(request.url).origin;
+            } catch {
+              reqOrigin = null;
+            }
+          }
+          const inferredPayTo =
+            issuer.payTo ||
+            paymentDefaults.payTo ||
+            inferPayToFromRawHeaders(
+              response.headers.get('payment-required'),
+              response.headers.get('www-authenticate')
+            );
+          autoClient = buildNodeAutoAttestationClient({
+            autoAttest,
+            fallbackOrigin: reqOrigin,
+            fallbackPayTo: inferredPayTo,
+            fallbackKeyId: issuer.keyId,
+            fallbackPrivateKey: privateKey,
+            defaultEagerRefresh: false
+          });
+        }
+        if (autoClient) {
+          attToken = autoClient.getToken();
+          if (!attToken && typeof autoClient.refreshNow === 'function') {
+            attToken = await autoClient.refreshNow();
+          }
+        }
+      }
+      if (!attToken) {
+        return response;
+      }
+
+      const headers402 = new Headers(response.headers);
+      headers402.set('X-Paxiom-Attestation', attToken);
+
+      const rawPayReq = headers402.get('payment-required');
+      if (rawPayReq) {
+        const decodedChallenge = decodeBase64Json(rawPayReq);
+        if (decodedChallenge) {
+          const badgedChallenge = injectAttestationInto402Challenge(decodedChallenge, attToken);
+          headers402.set(
+            'Payment-Required',
+            Buffer.from(JSON.stringify(badgedChallenge), 'utf8').toString('base64')
+          );
+        }
+      }
+
+      const rawWwwAuth = headers402.get('www-authenticate');
+      if (rawWwwAuth && /^payment(?:\s|$)/i.test(rawWwwAuth.trim())) {
+        headers402.set('WWW-Authenticate', appendMppAttestationParam(rawWwwAuth, attToken));
+      }
+
+      headers402.set(
+        'access-control-expose-headers',
+        appendExposeHeaders(headers402.get('access-control-expose-headers'), [
+          'X-Paxiom-Attestation',
+          ...(headers402.has('payment-required') ? ['Payment-Required'] : [])
+        ])
+      );
+
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: headers402
+      });
+    }
 
     if (!response || response.status < 200 || response.status >= 300) {
       return response;
@@ -409,7 +594,9 @@ export function createReceiptMiddleware(options = {}) {
     baseUrl = '',
     paymentDefaults = {},
     resolvePayment,
-    onReceipt
+    onReceipt,
+    attestation,
+    autoAttest
   } = options;
   const privateKey = rawPrivateKey || privateKeyPem;
   if (!privateKey) throw new TypeError('createReceiptMiddleware requires options.privateKey');
@@ -422,10 +609,122 @@ export function createReceiptMiddleware(options = {}) {
     );
   }
 
+  let autoClient = autoAttest
+    ? buildNodeAutoAttestationClient({
+        autoAttest,
+        fallbackOrigin: issuer.uri || baseUrl || null,
+        fallbackPayTo: issuer.payTo || paymentDefaults.payTo || null,
+        fallbackKeyId: issuer.keyId,
+        fallbackPrivateKey: privateKey,
+        defaultEagerRefresh: true
+      })
+    : null;
+
   return function paxiomReceiptMiddleware(req, res, next) {
     const reqChunks = [];
     let capturedBytes = 0;
     let reqCapped = false;
+    let badged402 = false;
+
+    const apply402BadgeToNodeRes = () => {
+      if (badged402 || res.headersSent) return;
+      let attToken = null;
+      if (typeof attestation === 'function') {
+        try {
+          const val = attestation({ req, res });
+          if (!val || typeof val.then !== 'function') {
+            attToken = tryCoerceAttestationToken(val);
+          }
+        } catch {
+          attToken = null;
+        }
+      } else if (attestation !== undefined && attestation !== null) {
+        attToken = tryCoerceAttestationToken(attestation);
+      }
+
+      if (!attToken && autoAttest) {
+        if (!autoClient) {
+          const inferredPayTo =
+            issuer.payTo ||
+            paymentDefaults.payTo ||
+            inferPayToFromRawHeaders(
+              String(res.getHeader('payment-required') || ''),
+              String(res.getHeader('www-authenticate') || '')
+            );
+          autoClient = buildNodeAutoAttestationClient({
+            autoAttest,
+            fallbackOrigin: issuer.uri || resolveSafeOrigin(baseUrl, req),
+            fallbackPayTo: inferredPayTo,
+            fallbackKeyId: issuer.keyId,
+            fallbackPrivateKey: privateKey,
+            defaultEagerRefresh: true
+          });
+        }
+        if (autoClient) {
+          attToken = autoClient.getToken();
+          if (!attToken && typeof autoClient.refreshNow === 'function') {
+            void autoClient.refreshNow();
+          }
+        }
+      }
+
+      if (!attToken) return;
+      badged402 = true;
+      res.setHeader('X-Paxiom-Attestation', attToken);
+
+      const rawPayReq = res.getHeader('payment-required');
+      if (typeof rawPayReq === 'string' && rawPayReq.trim()) {
+        const decodedChallenge = decodeBase64Json(rawPayReq);
+        if (decodedChallenge) {
+          const badgedChallenge = injectAttestationInto402Challenge(decodedChallenge, attToken);
+          res.setHeader(
+            'Payment-Required',
+            Buffer.from(JSON.stringify(badgedChallenge), 'utf8').toString('base64')
+          );
+        }
+      }
+
+      const rawWwwAuth = res.getHeader('www-authenticate');
+      if (typeof rawWwwAuth === 'string' && /^payment(?:\s|$)/i.test(rawWwwAuth.trim())) {
+        res.setHeader('WWW-Authenticate', appendMppAttestationParam(rawWwwAuth, attToken));
+      }
+
+      res.setHeader(
+        'Access-Control-Expose-Headers',
+        appendExposeHeaders(res.getHeader('access-control-expose-headers'), [
+          'X-Paxiom-Attestation',
+          ...(res.getHeader('payment-required') ? ['Payment-Required'] : [])
+        ])
+      );
+    };
+
+    if (typeof res.writeHead === 'function') {
+      const origWriteHead = res.writeHead.bind(res);
+      res.writeHead = function wrappedWriteHead(statusCode, arg2, arg3) {
+        if (Number(statusCode) === 402 && !res.headersSent && !badged402) {
+          try {
+            if (arg2 && typeof arg2 === 'object' && !Array.isArray(arg2)) {
+              for (const [k, v] of Object.entries(arg2)) {
+                if (v !== undefined) res.setHeader(k, v);
+              }
+              apply402BadgeToNodeRes();
+              return origWriteHead(statusCode);
+            }
+            if (typeof arg2 === 'string' && arg3 && typeof arg3 === 'object' && !Array.isArray(arg3)) {
+              for (const [k, v] of Object.entries(arg3)) {
+                if (v !== undefined) res.setHeader(k, v);
+              }
+              apply402BadgeToNodeRes();
+              return origWriteHead(statusCode, arg2);
+            }
+            apply402BadgeToNodeRes();
+          } catch {
+            // Fall through to origWriteHead cleanly
+          }
+        }
+        return origWriteHead(statusCode, arg2, arg3);
+      };
+    }
 
     if (req.body !== undefined && typeof req.body === 'object' && req.body !== null) {
       const serialized = Buffer.from(JSON.stringify(req.body), 'utf8');
@@ -481,8 +780,10 @@ export function createReceiptMiddleware(options = {}) {
         }
       }
       try {
-        if (!reqCapped && !resCapped) {
-          const status = res.statusCode || 200;
+        const status = res.statusCode || 200;
+        if (!res.headersSent && status === 402 && !badged402) {
+          apply402BadgeToNodeRes();
+        } else if (!reqCapped && !resCapped) {
           const ctHeader = String(res.getHeader('content-type') || '').split(';')[0].trim().toLowerCase();
           if (!res.headersSent && status >= 200 && status < 300) {
             const fullBuf = Buffer.concat(resChunks);

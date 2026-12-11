@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom &middot; Local Browser Receipt &amp; x402 Inspector</title>
-<meta name="description" content="Client-side WebCrypto Ed25519 and SHA-256 verifier for paxiom.receipt.v0 Payment-Receipt headers and x402 v2 payment headers. Runs 100% locally in your browser with CSP connect-src 'none'.">
-<meta property="og:title" content="Paxiom · Local Browser Receipt &amp; x402 Inspector">
-<meta property="og:description" content="Verify Payment-Receipt Ed25519 signatures, JCS/raw SHA-256 payload bindings, and signer pinning locally in your browser via @paxiom/receipts/web.">
+<title>Paxiom &middot; Local Browser Receipt, 402 Trust Badge &amp; x402 Inspector</title>
+<meta name="description" content="Client-side WebCrypto Ed25519 and SHA-256 verifier for paxiom.receipt.v0 Payment-Receipt headers, paxiom.attestation.v0 HTTP 402 Trust Badges, and x402 / MPP headers. Runs 100% locally in your browser with CSP connect-src 'none'.">
+<meta property="og:title" content="Paxiom · Local Browser Receipt, 402 Trust Badge &amp; x402 Inspector">
+<meta property="og:description" content="Verify Payment-Receipt Ed25519 signatures, HTTP 402 paxiom.attestation.v0 Rolling Trust Badges, JCS/raw SHA-256 payload bindings, and signer pinning locally in your browser via @paxiom/receipts/web.">
 <meta property="og:url" content="https://paxiom.org/verify.html">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
@@ -190,7 +190,7 @@ body {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 11px;
   color: var(--ink-mid);
-  margin: 10px 0 14px;
+  margin: 8px 0;
 }
 
 .verdict-header {
@@ -237,6 +237,62 @@ body {
   overflow-x: auto;
   white-space: nowrap;
   margin-bottom: 14px;
+}
+
+.trust-badge-card {
+  border: 1.5px solid var(--rule-faint);
+  background: #FAF8F3;
+  border-radius: 6px;
+  padding: 12px 13px;
+  margin-bottom: 14px;
+}
+.trust-badge-card[hidden] {
+  display: none;
+}
+.trust-badge-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-mid);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--rule-faint);
+}
+.tier-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+}
+.tier-pill.bonded, .tier-pill.verified { background: var(--green-bg); color: var(--green); border: 1px solid var(--green); }
+.tier-pill.unverified { background: var(--warn-bg); color: var(--amber); border: 1px solid var(--amber); }
+.badge-kv-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 12px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+}
+.badge-kv-full {
+  grid-column: 1 / -1;
+}
+.badge-k {
+  color: var(--ink-faint);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.badge-v {
+  color: var(--ink);
+  font-weight: 500;
+  word-break: break-all;
 }
 
 .checks-grid {
@@ -330,42 +386,43 @@ pre.inspector-pre {
     <div class="title-mark"><svg class="paxiom-mark" viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg></div>
     <div>
       <div class="project-mark">Paxiom &middot; Local WebCrypto Diagnostic Workbench</div>
-      <div class="project-title">Receipt &amp; x402 Header Inspector</div>
-      <div class="project-subtitle">Verify Ed25519 delivery receipts and payload bindings locally in your browser &mdash; zero network calls.</div>
+      <div class="project-title">Receipt, 402 Trust Badge &amp; x402 Inspector</div>
+      <div class="project-subtitle">Verify Ed25519 delivery receipts, HTTP 402 Rolling Trust Attestations (<code>paxiom.attestation.v0</code>), and payload bindings locally in your browser &mdash; zero network calls.</div>
     </div>
     <div class="meta">
       <span>Sheet PXM-RC-103</span><span class="sep">&middot;</span>
-      <span>Runtime: @paxiom/receipts/web (0.5.0)</span><span class="sep">&middot;</span>
+      <span>Runtime: @paxiom/receipts/web (0.6.0)</span><span class="sep">&middot;</span>
       <span>CSP: connect-src 'none'</span>
     </div>
   </header>
 
   <div class="airgap-banner" role="status">
-    <div><strong>CLIENT-SIDE AIRGAP:</strong> Powered directly by <code>/standards/receipts/v0/src/web.mjs</code>. Pasted receipts and payloads never leave your browser.</div>
+    <div><strong>CLIENT-SIDE AIRGAP:</strong> Powered directly by <code>/standards/receipts/v0/src/web.mjs</code> &amp; <code>attestation.mjs</code>. Pasted receipts, 402 challenges, and payloads never leave your browser.</div>
     <div id="webcrypto-support">Checking WebCrypto Ed25519&hellip;</div>
   </div>
 
   <div class="preset-bar" aria-label="Example vectors">
-    <button type="button" class="btn" id="btn-preset-valid">1. Valid Verified Vector</button>
+    <button type="button" class="btn" id="btn-preset-valid">1. Valid Verified Receipt</button>
     <button type="button" class="btn" id="btn-preset-claimed">2. Unchecked Settlement Claim</button>
     <button type="button" class="btn" id="btn-preset-tampered">3. Tampered Output Mismatch</button>
-    <button type="button" class="btn primary" id="btn-preset-mint">4. Mint &amp; Verify Fresh Receipt in Browser</button>
+    <button type="button" class="btn" id="btn-preset-attestation">4. HTTP 402 + Trust Badge (v0.6)</button>
+    <button type="button" class="btn primary" id="btn-preset-mint">5. Mint &amp; Verify Fresh Receipt in Browser</button>
   </div>
 
   <div class="workbench">
     <div class="panel">
       <div class="panel-head">
-        <span>01 &middot; Receipt &amp; Payload Inputs</span>
+        <span>01 &middot; Receipt, 402 Challenge or Trust Badge</span>
         <span>Header or JSON</span>
       </div>
       <div class="panel-body">
         <div class="field">
-          <label for="receipt-input">Payment-Receipt / X-Paxiom-Receipt Header or JSON</label>
-          <textarea id="receipt-input" rows="9" spellcheck="false" placeholder="Paste base64url Payment-Receipt header or paxiom.receipt.v0 JSON..."></textarea>
+          <label for="receipt-input">Payment-Receipt, HTTP 402 (Payment-Required / WWW-Authenticate), or paxiom.attestation.v0</label>
+          <textarea id="receipt-input" rows="8" spellcheck="false" placeholder="Paste Payment-Receipt header/JSON, HTTP 402 Payment-Required header/JSON, WWW-Authenticate: Payment header, or paxiom.attestation.v0 token/JSON..."></textarea>
         </div>
         <div class="field">
-          <label for="output-input">Delivered HTTP Response Body (Optional &mdash; required for trustState = verified)</label>
-          <textarea id="output-input" rows="5" spellcheck="false" placeholder="Paste delivered JSON body (jcs-sha256) or raw text (raw-sha256)..."></textarea>
+          <label for="output-input">Delivered HTTP Response Body (Optional &mdash; required for receipt trustState = verified)</label>
+          <textarea id="output-input" rows="4" spellcheck="false" placeholder="Paste delivered JSON body (jcs-sha256) or raw text (raw-sha256)..."></textarea>
         </div>
         <div class="field-row">
           <div class="field">
@@ -377,11 +434,27 @@ pre.inspector-pre {
             <input type="text" id="expected-payto-input" spellcheck="false" placeholder="Optional 0x... or Solana base58">
           </div>
         </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="expected-origin-input">Expected Seller Origin (Trust Badge)</label>
+            <input type="text" id="expected-origin-input" spellcheck="false" placeholder="Optional https://api.seller.example">
+          </div>
+          <div class="field">
+            <label for="attester-keys-input">Custom Attester Public Key(s) (Base64)</label>
+            <input type="text" id="attester-keys-input" spellcheck="false" placeholder="Optional custom trustedAttesterPublicKeys...">
+          </div>
+        </div>
         <label class="checkbox-row" for="trust-paxiom-root">
           <input type="checkbox" id="trust-paxiom-root" checked>
-          <span>Trust api.paxiom.org counter-attestation key (checkedByVerifier)</span>
+          <span>Trust api.paxiom.org root key (checkedByVerifier &amp; PAXIOM_LIVE_ATTESTER_PUBLIC_KEY)</span>
         </label>
-        <button type="button" class="btn primary" id="btn-verify">Verify Locally via WebCrypto</button>
+        <label class="checkbox-row" for="enforce-live-clock">
+          <input type="checkbox" id="enforce-live-clock" checked>
+          <span>Enforce live system clock on badge TTL (uncheck to audit historical vector at issuedAt)</span>
+        </label>
+        <div style="margin-top: 12px;">
+          <button type="button" class="btn primary" id="btn-verify">Verify Locally via WebCrypto</button>
+        </div>
       </div>
     </div>
 
@@ -395,13 +468,47 @@ pre.inspector-pre {
           <span id="verdict-badge" class="verdict-badge pass">READY</span>
           <span id="verdict-timing" class="verdict-timing">&mdash;</span>
         </div>
-        <p id="verdict-summary" class="verdict-summary">Select a vector above or paste a receipt to evaluate.</p>
-        <div class="subhead">Signing Input Digest (receiptHash)</div>
+        <p id="verdict-summary" class="verdict-summary">Select a vector above or paste a receipt, HTTP 402 challenge, or Trust Badge to evaluate.</p>
+
+        <div id="trust-badge-card" class="trust-badge-card" hidden>
+          <div class="trust-badge-title">
+            <span>Rolling Trust Badge &middot; paxiom.attestation.v0</span>
+            <span id="badge-tier" class="tier-pill verified">&mdash;</span>
+          </div>
+          <div class="badge-kv-grid">
+            <div>
+              <div class="badge-k">Origin</div>
+              <div id="badge-origin" class="badge-v">&mdash;</div>
+            </div>
+            <div>
+              <div class="badge-k">Expires At (TTL)</div>
+              <div id="badge-expires-at" class="badge-v">&mdash;</div>
+            </div>
+            <div class="badge-kv-full">
+              <div class="badge-k">Bound payTo Recipient</div>
+              <div id="badge-payto" class="badge-v">&mdash;</div>
+            </div>
+            <div>
+              <div class="badge-k">Organic Score</div>
+              <div id="badge-organic-score" class="badge-v">&mdash;</div>
+            </div>
+            <div>
+              <div class="badge-k">Fulfillment Ratio</div>
+              <div id="badge-fulfillment-bps" class="badge-v">&mdash;</div>
+            </div>
+            <div class="badge-kv-full">
+              <div class="badge-k">Ed25519 Signature Verdict</div>
+              <div id="badge-sig-verdict" class="badge-v">&mdash;</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="digest-heading" class="subhead">Signing Input Digest (SHA-256)</div>
         <div id="verdict-hash" class="hash-line">&mdash;</div>
 
         <div id="checks-grid" class="checks-grid"></div>
 
-        <div class="subhead">Decoded Receipt Envelope</div>
+        <div id="decoded-heading" class="subhead">Decoded Envelope</div>
         <pre id="decoded-receipt" class="inspector-pre"></pre>
 
         <div class="subhead">Audit Explanation &amp; Canonical Signing Preimage</div>
@@ -411,10 +518,14 @@ pre.inspector-pre {
   </div>
 
   <section class="section">
-    <div class="section-mark">03 &middot; x402 Header Decoder</div>
-    <h2>Inspect raw <code>PAYMENT-SIGNATURE</code> &amp; <code>PAYMENT-RESPONSE</code> headers.</h2>
+    <div class="section-mark">03 &middot; x402 &amp; HTTP 402 Challenge Decoder</div>
+    <h2>Inspect raw <code>PAYMENT-REQUIRED</code>, <code>WWW-Authenticate: Payment</code>, <code>PAYMENT-SIGNATURE</code> &amp; <code>PAYMENT-RESPONSE</code> headers.</h2>
     <div class="panel">
       <div class="panel-body">
+        <div class="field">
+          <label for="x402-challenge-input">HTTP 402 Challenge (PAYMENT-REQUIRED / WWW-Authenticate: Payment / X-Paxiom-Attestation)</label>
+          <textarea id="x402-challenge-input" rows="3" spellcheck="false" placeholder="Optional HTTP 402 Payment-Required header/JSON or WWW-Authenticate: Payment ..., paxiom_attestation=&quot;...&quot;"></textarea>
+        </div>
         <div class="field-row">
           <div class="field">
             <label for="x402-sig-input">PAYMENT-SIGNATURE / X-PAYMENT (Base64)</label>
@@ -425,15 +536,15 @@ pre.inspector-pre {
             <textarea id="x402-res-input" rows="3" spellcheck="false" placeholder="Optional base64 x402 settlement response header..."></textarea>
           </div>
         </div>
-        <button type="button" class="btn" id="btn-decode-x402">Decode x402 Headers</button>
-        <pre id="x402-decoded-output" class="inspector-pre">Paste a base64 PAYMENT-SIGNATURE and/or PAYMENT-RESPONSE header above to inspect normalized CAIP-2 fields.</pre>
+        <button type="button" class="btn" id="btn-decode-x402">Decode x402 &amp; 402 Headers</button>
+        <pre id="x402-decoded-output" class="inspector-pre">Paste a 402 challenge, PAYMENT-SIGNATURE, and/or PAYMENT-RESPONSE header above to inspect normalized CAIP-2 fields and any embedded paxiom.attestation.v0 Trust Badge.</pre>
       </div>
     </div>
   </section>
 
   <footer class="sheet-footer">
     <div>Paxiom &middot; paxiom.org &middot; Maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
-    <div>@paxiom/receipts/web@0.5.0 &middot; Zero-Network Browser Verifier</div>
+    <div>@paxiom/receipts/web@0.6.0 &middot; Zero-Network Browser Verifier</div>
     <div>PXM-RC-103 &middot; Inspector</div>
   </footer>
 </div>

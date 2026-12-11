@@ -5,11 +5,36 @@ import type {
   TrustedRootsInput,
   RootFinalityTier
 } from './proofs.mjs';
+import type { PaxiomTrustAttestationV0 } from './attestation.mjs';
+import type {
+  AutoAttestationRenewalProofContext,
+  AutoAttestationClientOptions,
+  AutoAttestationClient,
+  SubmitFraudProofPayload,
+  SubmitFraudProofOptions,
+  SubmitFraudProofResult,
+  GetBondStatusQuery,
+  GetBondStatusOptions,
+  GetBondStatusResult
+} from './web.mjs';
+
+export type {
+  AutoAttestationRenewalProofContext,
+  AutoAttestationClientOptions,
+  AutoAttestationClient,
+  SubmitFraudProofPayload,
+  SubmitFraudProofOptions,
+  SubmitFraudProofResult,
+  GetBondStatusQuery,
+  GetBondStatusOptions,
+  GetBondStatusResult
+};
 
 export const RECEIPT_VERSION: 'paxiom.receipt.v0';
 export const RECEIPT_SCHEMA: Readonly<Record<string, unknown>>;
 export const STANDARD_RECEIPT_HEADER_NAME: 'payment-receipt';
 export const RECEIPT_HEADER_NAME: 'x-paxiom-receipt';
+export const ATTESTATION_HEADER_NAME: 'x-paxiom-attestation';
 export const MAX_DEPTH: number;
 export const DEFAULT_PAXIOM_API_URL: 'https://api.paxiom.org';
 export const PAXIOM_LIVE_VERIFIER_PUBLIC_KEY: string;
@@ -241,6 +266,16 @@ export interface MiddlewareOptions {
     parsedX402?: ParsedX402Headers;
   }) => Record<string, unknown> | Promise<Record<string, unknown>>;
   onReceipt?: (receipt: PaxiomReceiptV0) => void | Promise<void>;
+  attestation?:
+    | string
+    | PaxiomTrustAttestationV0
+    | ((ctx?: {
+        request?: Request;
+        response?: Response;
+        req?: NodeRequestLike;
+        res?: NodeResponseLike;
+      }) => string | PaxiomTrustAttestationV0 | null | Promise<string | PaxiomTrustAttestationV0 | null>);
+  autoAttest?: boolean | (Partial<AutoAttestationClientOptions> & { enabled?: boolean }) | AutoAttestationClient;
 }
 
 export interface DiscoverIssuerKeysResult {
@@ -366,6 +401,31 @@ export function parseMppHeaders(
   responseHeaders?: unknown
 ): Record<string, unknown>;
 
+export function attachPaxiomMcpBadge<TTool extends Record<string, unknown>>(
+  toolDef: TTool,
+  attestationOrToken: string | PaxiomTrustAttestationV0
+): TTool & {
+  _meta: Record<string, unknown> & {
+    paxiom: Record<string, unknown> & {
+      attestationVersion: 'paxiom.attestation.v0';
+      attestation: string;
+    };
+  };
+};
+export function injectAttestationInto402Challenge<TChallenge extends Record<string, unknown>>(
+  challengeObj: TChallenge,
+  attestationOrToken: string | PaxiomTrustAttestationV0
+): TChallenge & {
+  extensions: Record<string, unknown> & {
+    'delivery-receipt': Record<string, unknown> & {
+      attestation: string;
+    };
+  };
+};
+export function createAutoAttestationClient(
+  options: AutoAttestationClientOptions
+): AutoAttestationClient;
+
 export function withPaxiomReceipt<TArgs extends unknown[]>(
   handler: (request: Request, ...rest: TArgs) => Response | Promise<Response>,
   options: MiddlewareOptions
@@ -403,6 +463,15 @@ export function verifyReceiptLive(
   receipt: unknown,
   options?: VerifyReceiptLiveOptions
 ): Promise<VerifyReceiptLiveResult>;
+export function submitFraudProof(
+  payload: SubmitFraudProofPayload,
+  options?: SubmitFraudProofOptions
+): Promise<SubmitFraudProofResult>;
+export function getBondStatus(
+  query: GetBondStatusQuery,
+  options?: GetBondStatusOptions
+): Promise<GetBondStatusResult>;
 export * from './guard.mjs';
 export * from './proofs.mjs';
 export * from './cloud.mjs';
+export * from './attestation.mjs';

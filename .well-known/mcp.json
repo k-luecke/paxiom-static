@@ -1,8 +1,8 @@
 {
   "name": "io.github.k-luecke/paxiom-receipts",
   "title": "Paxiom Receipts MCP",
-  "version": "0.5.0",
-  "description": "Verify and explain Ed25519 proof-bound delivery receipts (paxiom.receipt.v0) for x402 and MPP APIs, and discover free public Base USDC settlement & preflight reference endpoints.",
+  "version": "0.7.0",
+  "description": "Verify and explain Ed25519 proof-bound delivery receipts (paxiom.receipt.v0) and Rolling Trust Attestations (paxiom.attestation.v0) for x402 and MPP APIs, check public seller reputation and bonded tier coverage, submit cryptographic delivery fraud proofs for RefundVoucherV0 recourse, and discover free public Base USDC settlement & preflight reference endpoints.",
   "websiteUrl": "https://paxiom.org/receipts.html",
   "transport": {
     "type": "streamable-http",
@@ -26,7 +26,19 @@
     },
     {
       "name": "get_x402_verifier_info",
-      "description": "Return Paxiom Receipt Verifier reference service metadata, published Ed25519 counter-attestation public keys (/.well-known/x402-keys.json), and free rate-limited public endpoints for live on-chain Base USDC settlement verification and pre-payment seller preflight."
+      "description": "Return Paxiom Receipt Verifier reference service metadata, published Ed25519 counter-attestation public keys (/.well-known/x402-keys.json), and free rate-limited public endpoints for live on-chain Base USDC settlement verification, pre-payment seller preflight, and public seller reputation feeds."
+    },
+    {
+      "name": "verify_trust_attestation",
+      "description": "Verify a short-lived Ed25519 paxiom.attestation.v0 Rolling Trust Attestation badge offline (JSON Schema, trustedAttesterPublicKeys root key pinning, bounded TTL and expiry, canonical https:// expectedOrigin and expectedPayTo binding, CAIP-2 network membership, and RFC 8032 Ed25519 signature over canonical JCS). Deterministic, sub-millisecond, and free."
+    },
+    {
+      "name": "check_seller_reputation",
+      "description": "Look up public authority-attested seller reputation summary signals (tier, organicScore, fulfillmentBps, verifiedDeliveries30d, uniquePayers30d, bondedMaxPerCallAtomic) and active paxiom.attestation.v0 status for an x402 or MPP seller origin and payTo recipient before authorizing payment."
+    },
+    {
+      "name": "submit_fraud_proof",
+      "description": "Submit a non-repudiable cryptographic delivery fraud proof (seller-signed paxiom.receipt.v0 envelope, observed output or body bytes, and Gate 2 FraudEvidenceRecord) for an x402 or MPP seller origin to record reputation slashing and, when the seller carries active tier=\"bonded\" coverage and buyerRecipient is provided, obtain an EIP-712 RefundVoucherV0 redeemable on-chain for USDC."
     }
   ]
 }

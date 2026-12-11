@@ -9,11 +9,13 @@ import type {
   TrustedRootsInput,
   RootFinalityTier
 } from './proofs.cjs';
+import type { PaxiomTrustAttestationV0 } from './attestation.cjs';
 
 export const RECEIPT_VERSION: 'paxiom.receipt.v0';
 export const RECEIPT_SCHEMA: Readonly<Record<string, unknown>>;
 export const STANDARD_RECEIPT_HEADER_NAME: 'payment-receipt';
 export const RECEIPT_HEADER_NAME: 'x-paxiom-receipt';
+export const ATTESTATION_HEADER_NAME: 'x-paxiom-attestation';
 export const MAX_DEPTH: number;
 export const DEFAULT_PAXIOM_API_URL: 'https://api.paxiom.org';
 export const PAXIOM_LIVE_VERIFIER_PUBLIC_KEY: string;
@@ -219,6 +221,51 @@ export interface ParsedX402Headers {
   payTo: string | null;
 }
 
+export interface AutoAttestationRenewalProofContext {
+  action: 'paxiom.attestation.renew.v0';
+  origin: string;
+  payTo: string;
+  keyId: string;
+  timestamp: string;
+  canonicalPayload: string;
+  payloadBytes: Uint8Array;
+}
+
+export interface AutoAttestationClientOptions {
+  origin: string;
+  payTo: string;
+  keyId: string;
+  privateKey?: WebPrivateKeyInput;
+  signRenewalProof?: (
+    canonicalPayload: string,
+    ctx: AutoAttestationRenewalProofContext
+  ) => string | Uint8Array | Promise<string | Uint8Array>;
+  apiUrl?: string;
+  refreshIntervalMs?: number;
+  fetchImpl?: typeof globalThis.fetch;
+  apiKey?: string;
+  timeoutMs?: number;
+  trustedAttesterPublicKeys?: readonly string[] | ReadonlySet<string>;
+  nowMs?: number | (() => number);
+  eagerRefresh?: boolean;
+  crypto?: Crypto;
+}
+
+export interface AutoAttestationClient {
+  getToken(): string | null;
+  refreshNow(): Promise<string | null>;
+  stop(): void;
+}
+
+export type AttestationInputOption =
+  | string
+  | PaxiomTrustAttestationV0
+  | ((ctx?: { request?: Request; response?: Response }) =>
+      | string
+      | PaxiomTrustAttestationV0
+      | null
+      | Promise<string | PaxiomTrustAttestationV0 | null>);
+
 export interface WebMiddlewareOptions {
   privateKey?: WebPrivateKeyInput;
   privateKeyPem?: string;
@@ -232,6 +279,8 @@ export interface WebMiddlewareOptions {
     parsedX402: ParsedX402Headers;
   }) => Record<string, unknown> | Promise<Record<string, unknown>>;
   onReceipt?: (receipt: PaxiomReceiptV0) => void | Promise<void>;
+  attestation?: AttestationInputOption;
+  autoAttest?: boolean | (Partial<AutoAttestationClientOptions> & { enabled?: boolean }) | AutoAttestationClient;
 }
 
 export interface DiscoverIssuerKeysResult {
@@ -330,6 +379,63 @@ export interface VerifyReceiptLiveResult {
   paymentResponse: Record<string, unknown> | null;
 }
 
+export interface SubmitFraudProofPayload {
+  origin?: string;
+  receipt: PaxiomReceiptV0 | Record<string, unknown>;
+  observedBodyBytes?: ArrayBufferView | ArrayBuffer | string;
+  observedBodyBase64?: string;
+  observedOutput?: unknown;
+  buyerRecipient?: string;
+  fraudEvidence?: Record<string, unknown> | null;
+}
+
+export interface SubmitFraudProofOptions {
+  baseUrl?: string;
+  apiUrl?: string;
+  apiKey?: string;
+  timeoutMs?: number;
+  fetch?: typeof globalThis.fetch;
+  fetchImpl?: typeof globalThis.fetch;
+}
+
+export interface SubmitFraudProofResult {
+  ok: boolean;
+  status: number;
+  slashed: boolean;
+  refundVoucher: Record<string, unknown> | null;
+  reputation: Record<string, unknown> | null;
+  result: Record<string, unknown> | null;
+  error: { code?: string; message?: string } | null;
+}
+
+export interface GetBondStatusQuery {
+  origin?: string;
+  payTo?: string;
+}
+
+export interface GetBondStatusOptions {
+  baseUrl?: string;
+  apiUrl?: string;
+  apiKey?: string;
+  timeoutMs?: number;
+  fetch?: typeof globalThis.fetch;
+  fetchImpl?: typeof globalThis.fetch;
+}
+
+export interface GetBondStatusResult {
+  ok: boolean;
+  status: number;
+  origin: string | null;
+  payTo: string | null;
+  bonded: boolean;
+  tier: string | null;
+  bondedMaxPerCallAtomic: string;
+  availableBondAtomic: string | null;
+  bond: Record<string, unknown> | null;
+  result: Record<string, unknown> | null;
+  error: { code?: string; message?: string } | null;
+}
+
 export function canonicalize(value: unknown): string;
 export function signingInputBytes(doc: { receiptVersion: string; payload: unknown }): Uint8Array;
 export function signingInput(doc: { receiptVersion: string; payload: unknown }): Uint8Array;
@@ -365,6 +471,31 @@ export function generateReceiptKeyPair(opts?: string | { keyId?: string }): Prom
 export function issueReceipt(options: WebIssueReceiptOptions): Promise<IssuedReceiptBundle>;
 export function verifyReceipt(receipt: unknown, options?: VerifyReceiptOptions): Promise<VerifyReceiptResult>;
 
+export function attachPaxiomMcpBadge<TTool extends Record<string, unknown>>(
+  toolDef: TTool,
+  attestationOrToken: string | PaxiomTrustAttestationV0
+): TTool & {
+  _meta: Record<string, unknown> & {
+    paxiom: Record<string, unknown> & {
+      attestationVersion: 'paxiom.attestation.v0';
+      attestation: string;
+    };
+  };
+};
+export function injectAttestationInto402Challenge<TChallenge extends Record<string, unknown>>(
+  challengeObj: TChallenge,
+  attestationOrToken: string | PaxiomTrustAttestationV0
+): TChallenge & {
+  extensions: Record<string, unknown> & {
+    'delivery-receipt': Record<string, unknown> & {
+      attestation: string;
+    };
+  };
+};
+export function createAutoAttestationClient(
+  options: AutoAttestationClientOptions
+): AutoAttestationClient;
+
 export function withPaxiomReceipt<TArgs extends unknown[]>(
   handler: (request: Request, ...rest: TArgs) => Response | Promise<Response>,
   options: WebMiddlewareOptions
@@ -387,6 +518,15 @@ export function verifyReceiptLive(
   receipt: unknown,
   options?: VerifyReceiptLiveOptions
 ): Promise<VerifyReceiptLiveResult>;
+export function submitFraudProof(
+  payload: SubmitFraudProofPayload,
+  options?: SubmitFraudProofOptions
+): Promise<SubmitFraudProofResult>;
+export function getBondStatus(
+  query: GetBondStatusQuery,
+  options?: GetBondStatusOptions
+): Promise<GetBondStatusResult>;
 export * from './guard.cjs';
 export * from './proofs.cjs';
 export * from './cloud.cjs';
+export * from './attestation.cjs';

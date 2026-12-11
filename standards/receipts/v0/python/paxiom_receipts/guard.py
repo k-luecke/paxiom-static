@@ -8,14 +8,24 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
+import urllib.error
 from urllib.parse import urlsplit
+import urllib.request
 
+from .attestation import (
+    ATTESTATION_HEADER_NAME,
+    PAYMENT_ATTESTATION_HEADER_NAME,
+    encode_attestation_header,
+    verify_trust_attestation,
+)
 from .canonicalize import hash_canonical, sha256_hex
+from .client import DEFAULT_PAXIOM_API_URL, submit_fraud_proof
 from .issue import decode_receipt_header
 from .verify import verify_receipt
 
 DEC_UINT_RE = re.compile(r"^[0-9]+$")
 EVM_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+_EVM_ADDR_RE = EVM_ADDRESS_RE
 HEX32_RE = re.compile(r"^0x[0-9a-fA-F]{64}$")
 
 STANDARD_RECEIPT_HEADER_NAME = "payment-receipt"
@@ -24,6 +34,12 @@ RECEIPT_HEADER_NAME = "x-paxiom-receipt"
 ESCROW_SCHEMES = ("auth-capture", "auth_capture", "commerce-escrow", "escrow")
 DEFAULT_ALLOWED_SCHEMES = ("exact", "auth-capture", "upto", "batch-settlement", "mpp", "mpp-charge", "mpp-session")
 
+STRICT_BUYER_PADLOCK_POLICY: dict[str, Any] = {
+    "requireTrustAttestationAboveAtomic": "50000",
+    "minSellerOrganicScore": 50,
+    "minSellerFulfillmentBps": 9800,
+}
+
 DEFAULT_WINDOW_MS = 60 * 60 * 1000
 DEFAULT_COOLDOWN_MS = 5 * 60 * 1000
 DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
@@ -31,6 +47,27 @@ DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024
 DEFAULT_MIN_AUTH_WINDOW_SEC = 30
 DEFAULT_MAX_AUTH_WINDOW_SEC = 7 * 24 * 60 * 60
 MAX_FEE_BPS_CEILING = 10_000
+
+
+class _GuardNoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        raise urllib.error.HTTPError(req.full_url, code, f"Refusing HTTP {code} redirect", headers, fp)
+
+
+def _get_policy_opt(policy: dict[str, Any], camel: str, snake: str, default: Any = None) -> Any:
+    if camel in policy and policy[camel] is not None:
+        return policy[camel]
+    if snake in policy and policy[snake] is not None:
+        return policy[snake]
+    return default
+
+
+def _coerce_attestation_token(raw_val: Any) -> str | None:
+    if isinstance(raw_val, str) and raw_val.strip():
+        return raw_val.strip()
+    if isinstance(raw_val, dict):
+        return encode_attestation_header(raw_val)
+    return None
 
 
 def _normalize_pay_to(addr: str) -> str:
@@ -165,7 +202,39 @@ def _extract_header(headers_or_resp: Any, name: str) -> str | None:
     return None
 
 
-def _normalize_single_requirement(req_obj: Any, envelope: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def _extract_attestation_from_x402_obj(obj: Any) -> str | None:
+    if not isinstance(obj, dict):
+        return None
+    exts = obj.get("extensions")
+    if isinstance(exts, dict):
+        dr = exts.get("delivery-receipt")
+        if isinstance(dr, dict):
+            tok = _coerce_attestation_token(dr.get("attestation"))
+            if tok:
+                return tok
+            info = dr.get("info")
+            if isinstance(info, dict):
+                tok = _coerce_attestation_token(info.get("attestation"))
+                if tok:
+                    return tok
+    extra = obj.get("extra")
+    if isinstance(extra, dict):
+        tok = _coerce_attestation_token(extra.get("paxiomAttestation"))
+        if tok:
+            return tok
+        pay_info = extra.get("paymentInfo")
+        if isinstance(pay_info, dict):
+            tok = _coerce_attestation_token(pay_info.get("paxiomAttestation"))
+            if tok:
+                return tok
+    return _coerce_attestation_token(obj.get("paxiomAttestation") or obj.get("attestation"))
+
+
+def _normalize_single_requirement(
+    req_obj: Any,
+    envelope: dict[str, Any] | None = None,
+    fallback_attestation_token: str | None = None,
+) -> dict[str, Any] | None:
     if not isinstance(req_obj, dict):
         return None
     env = envelope or {}
@@ -206,6 +275,12 @@ def _normalize_single_requirement(req_obj: Any, envelope: dict[str, Any] | None 
             else None,
         }
 
+    attestation_token = (
+        _extract_attestation_from_x402_obj(req_obj)
+        or _extract_attestation_from_x402_obj(env)
+        or fallback_attestation_token
+    )
+
     return {
         "scheme": scheme,
         "network": network,
@@ -214,6 +289,7 @@ def _normalize_single_requirement(req_obj: Any, envelope: dict[str, Any] | None 
         "amountAtomic": amt_int,
         "amountAtomicString": str(amt_int) if amt_int is not None else None,
         "authCapture": auth_capture,
+        "attestationToken": attestation_token,
         "rawRequirement": req_obj,
     }
 
@@ -221,7 +297,10 @@ def _normalize_single_requirement(req_obj: Any, envelope: dict[str, Any] | None 
 _WWW_AUTH_PARAM_RE = re.compile(r'([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|([^\s,]+))')
 
 
-def _parse_mpp_www_authenticate_challenges(raw_www_auth: str) -> list[dict[str, Any]]:
+def _parse_mpp_www_authenticate_challenges(
+    raw_www_auth: str,
+    fallback_attestation_token: str | None = None,
+) -> list[dict[str, Any]]:
     if not isinstance(raw_www_auth, str) or not raw_www_auth.strip():
         return []
     trimmed = raw_www_auth.strip()
@@ -283,6 +362,17 @@ def _parse_mpp_www_authenticate_challenges(raw_www_auth: str) -> list[dict[str, 
                 padded_frac = frac[:decimals].ljust(decimals, "0")
                 atomic_val = str(int(whole) * (10 ** decimals) + int(padded_frac))
 
+    mpp_att = (
+        _coerce_attestation_token(params.get("paxiom_attestation") or params.get("attestation"))
+        or (
+            _extract_attestation_from_x402_obj(req_decoded)
+            or _coerce_attestation_token(req_decoded.get("paxiom_attestation"))
+            if isinstance(req_decoded, dict)
+            else None
+        )
+        or fallback_attestation_token
+    )
+
     norm = _normalize_single_requirement(
         {
             "scheme": scheme,
@@ -290,7 +380,8 @@ def _parse_mpp_www_authenticate_challenges(raw_www_auth: str) -> list[dict[str, 
             "asset": str(raw_asset) if raw_asset else None,
             "payTo": str(raw_pay_to) if raw_pay_to else None,
             "amount": str(atomic_val) if atomic_val is not None else None,
-        }
+        },
+        fallback_attestation_token=mpp_att,
     )
     return [norm] if norm is not None else []
 
@@ -299,6 +390,7 @@ def extract_payment_challenges(source: Any) -> list[dict[str, Any]]:
     if not source:
         return []
     obj: dict[str, Any] | None = None
+    hdr_att: str | None = None
     if isinstance(source, str):
         if source.strip().lower().startswith("payment "):
             return _parse_mpp_www_authenticate_challenges(source)
@@ -311,13 +403,17 @@ def extract_payment_challenges(source: Any) -> list[dict[str, Any]]:
             except Exception:
                 obj = None
     elif isinstance(source, dict):
+        hdr_att = _coerce_attestation_token(
+            _extract_header(source, ATTESTATION_HEADER_NAME)
+            or _extract_header(source, PAYMENT_ATTESTATION_HEADER_NAME)
+        )
         hdr = _extract_header(source, "payment-required") or _extract_header(source, "x-payment-required")
         if hdr:
             obj = _decode_flexible_b64_json(hdr)
         if obj is None:
             www_auth = _extract_header(source, "www-authenticate")
             if www_auth and www_auth.strip().lower().startswith("payment "):
-                mpp_ch = _parse_mpp_www_authenticate_challenges(www_auth)
+                mpp_ch = _parse_mpp_www_authenticate_challenges(www_auth, fallback_attestation_token=hdr_att)
                 if mpp_ch:
                     return mpp_ch
         if obj is None and isinstance(source.get("body"), dict):
@@ -325,21 +421,29 @@ def extract_payment_challenges(source: Any) -> list[dict[str, Any]]:
         if obj is None and "headers" not in source:
             obj = source
     else:
+        hdr_att = _coerce_attestation_token(
+            _extract_header(source, ATTESTATION_HEADER_NAME)
+            or _extract_header(source, PAYMENT_ATTESTATION_HEADER_NAME)
+        )
         hdr = _extract_header(source, "payment-required") or _extract_header(source, "x-payment-required")
         if hdr:
             obj = _decode_flexible_b64_json(hdr)
         if obj is None:
             www_auth = _extract_header(source, "www-authenticate")
             if www_auth and www_auth.strip().lower().startswith("payment "):
-                mpp_ch = _parse_mpp_www_authenticate_challenges(www_auth)
+                mpp_ch = _parse_mpp_www_authenticate_challenges(www_auth, fallback_attestation_token=hdr_att)
                 if mpp_ch:
                     return mpp_ch
 
     if not isinstance(obj, dict):
         return []
     if isinstance(obj.get("accepts"), list):
-        return [c for c in (_normalize_single_requirement(it, obj) for it in obj["accepts"]) if c is not None]
-    single = _normalize_single_requirement(obj, obj)
+        return [
+            c
+            for c in (_normalize_single_requirement(it, obj, fallback_attestation_token=hdr_att) for it in obj["accepts"])
+            if c is not None
+        ]
+    single = _normalize_single_requirement(obj, obj, fallback_attestation_token=hdr_att)
     return [single] if single is not None else []
 
 
@@ -559,92 +663,250 @@ class MemorySpendLedger:
         }
 
 
+def _parse_policy_caps_and_padlock(policy: dict[str, Any]) -> tuple[dict[str, int | None], dict[str, Any]]:
+    if not isinstance(policy, dict):
+        raise TypeError("policy must be a dict")
+    cap_pairs = (
+        ("maxPerCallAtomic", "max_per_call_atomic"),
+        ("maxPerOriginWindowAtomic", "max_per_origin_window_atomic"),
+        ("maxSessionAtomic", "max_session_atomic"),
+        ("maxUnescrowedExactAtomic", "max_unescrowed_exact_atomic"),
+        ("maxAllowedFeeBps", "max_allowed_fee_bps"),
+    )
+    caps: dict[str, int | None] = {}
+    for camel, snake in cap_pairs:
+        raw_v = _get_policy_opt(policy, camel, snake, None)
+        caps[camel] = parse_atomic_int(raw_v, camel) if raw_v is not None else None
+    if caps["maxAllowedFeeBps"] is not None and caps["maxAllowedFeeBps"] > MAX_FEE_BPS_CEILING:
+        raise ValueError("maxAllowedFeeBps cannot exceed 10000")
+
+    raw_att_above = _get_policy_opt(
+        policy, "requireTrustAttestationAboveAtomic", "require_trust_attestation_above_atomic", None
+    )
+    req_att_above = (
+        parse_atomic_int(raw_att_above, "requireTrustAttestationAboveAtomic")
+        if raw_att_above is not None
+        else None
+    )
+
+    raw_bonded_above = _get_policy_opt(
+        policy, "requireBondedTierAboveAtomic", "require_bonded_tier_above_atomic", None
+    )
+    req_bonded_above = (
+        parse_atomic_int(raw_bonded_above, "requireBondedTierAboveAtomic")
+        if raw_bonded_above is not None
+        else None
+    )
+
+    min_organic = _get_policy_opt(policy, "minSellerOrganicScore", "min_seller_organic_score", None)
+    if min_organic is not None:
+        if isinstance(min_organic, bool) or not isinstance(min_organic, int) or min_organic < 0 or min_organic > 100:
+            raise ValueError("minSellerOrganicScore must be an integer in [0, 100]")
+
+    min_fulfillment = _get_policy_opt(policy, "minSellerFulfillmentBps", "min_seller_fulfillment_bps", None)
+    if min_fulfillment is not None:
+        if (
+            isinstance(min_fulfillment, bool)
+            or not isinstance(min_fulfillment, int)
+            or min_fulfillment < 0
+            or min_fulfillment > 10000
+        ):
+            raise ValueError("minSellerFulfillmentBps must be an integer in [0, 10000]")
+
+    req_att_bool = bool(_get_policy_opt(policy, "requireTrustAttestation", "require_trust_attestation", False))
+    req_bonded_bool = bool(_get_policy_opt(policy, "requireBondedTier", "require_bonded_tier", False))
+    trusted_attester_keys = _get_policy_opt(
+        policy, "trustedAttesterPublicKeys", "trusted_attester_public_keys", None
+    )
+    max_skew_ms = int(
+        _get_policy_opt(policy, "maxAttestationClockSkewMs", "max_attestation_clock_skew_ms", 30_000)
+    )
+    allow_loopback = bool(_get_policy_opt(policy, "allowLoopbackHttp", "allow_loopback_http", False))
+
+    padlock_cfg: dict[str, Any] = {
+        "requireTrustAttestation": req_att_bool,
+        "requireTrustAttestationAboveAtomic": req_att_above,
+        "minSellerOrganicScore": min_organic,
+        "minSellerFulfillmentBps": min_fulfillment,
+        "requireBondedTier": req_bonded_bool,
+        "requireBondedTierAboveAtomic": req_bonded_above,
+        "trustedAttesterPublicKeys": trusted_attester_keys,
+        "maxAttestationClockSkewMs": max_skew_ms,
+        "allowLoopbackHttp": allow_loopback,
+        "configured": bool(
+            req_att_bool
+            or req_att_above is not None
+            or min_organic is not None
+            or min_fulfillment is not None
+            or req_bonded_bool
+            or req_bonded_above is not None
+            or trusted_attester_keys is not None
+        ),
+    }
+    return caps, padlock_cfg
+
+
 def _evaluate_candidate(
     cand: dict[str, Any],
     origin: str,
     policy: dict[str, Any],
     caps: dict[str, int | None],
-    now_sec: int,
-) -> tuple[bool, str, str]:
+    padlock_cfg: dict[str, Any],
+    now_ms: int,
+) -> tuple[bool, str, str, dict[str, Any] | None]:
+    now_sec = now_ms // 1000
     if not cand.get("scheme") or not cand.get("network") or not cand.get("payTo") or cand.get("amountAtomic") is None:
-        return False, "malformed_challenge", "402 challenge missing scheme, network, payTo, or integer amount."
+        return False, "malformed_challenge", "402 challenge missing scheme, network, payTo, or integer amount.", None
     amt: int = cand["amountAtomic"]
-    if amt == 0 and not policy.get("allowZeroAmount", False):
-        return False, "malformed_challenge", "Zero-amount 402 payment challenge is disallowed."
+    if amt == 0 and not bool(_get_policy_opt(policy, "allowZeroAmount", "allow_zero_amount", False)):
+        return False, "malformed_challenge", "Zero-amount 402 payment challenge is disallowed.", None
 
-    raw_schemes = policy.get("allowedSchemes")
+    raw_schemes = _get_policy_opt(policy, "allowedSchemes", "allowed_schemes", None)
     allowed_schemes = (
         [_canonical_scheme(s) for s in raw_schemes if _canonical_scheme(s)]
         if isinstance(raw_schemes, list) and raw_schemes
         else list(DEFAULT_ALLOWED_SCHEMES)
     )
     if cand["scheme"] not in allowed_schemes:
-        return False, "scheme_not_allowed", f'Scheme "{cand["scheme"]}" is not in allowedSchemes.'
+        return False, "scheme_not_allowed", f'Scheme "{cand["scheme"]}" is not in allowedSchemes.', None
 
-    raw_nets = policy.get("allowedNetworks")
+    raw_nets = _get_policy_opt(policy, "allowedNetworks", "allowed_networks", None)
     if isinstance(raw_nets, list) and raw_nets:
         norm_nets = {normalize_caip2_network_id(n) for n in raw_nets}
         if cand["network"] not in norm_nets:
-            return False, "network_not_allowed", f'Network "{cand["network"]}" is not in allowedNetworks.'
+            return False, "network_not_allowed", f'Network "{cand["network"]}" is not in allowedNetworks.', None
 
-    raw_assets = policy.get("allowedAssets")
+    raw_assets = _get_policy_opt(policy, "allowedAssets", "allowed_assets", None)
     if isinstance(raw_assets, list) and raw_assets:
         norm_assets = {_normalize_pay_to(str(a)) for a in raw_assets}
         if not cand.get("asset") or _normalize_pay_to(str(cand["asset"])) not in norm_assets:
-            return False, "asset_not_allowed", f'Asset "{cand.get("asset")}" is not in allowedAssets.'
+            return False, "asset_not_allowed", f'Asset "{cand.get("asset")}" is not in allowedAssets.', None
 
     norm_cand_pay_to = _normalize_pay_to(cand["payTo"])
-    pinned_map = policy.get("pinnedPayToByOrigin")
+    pinned_map = _get_policy_opt(policy, "pinnedPayToByOrigin", "pinned_pay_to_by_origin", None)
     if isinstance(pinned_map, dict):
         for k, v in pinned_map.items():
             if str(k).lower() == origin:
                 vals = v if isinstance(v, list) else [v]
                 if norm_cand_pay_to not in {_normalize_pay_to(str(x)) for x in vals}:
-                    return False, "untrusted_pay_to", f'payTo ({cand["payTo"]}) does not match pinnedPayToByOrigin.'
+                    return False, "untrusted_pay_to", f'payTo ({cand["payTo"]}) does not match pinnedPayToByOrigin.', None
                 break
 
-    allowed_pay_to = policy.get("allowedPayTo")
+    allowed_pay_to = _get_policy_opt(policy, "allowedPayTo", "allowed_pay_to", None)
     if isinstance(allowed_pay_to, list) and allowed_pay_to:
         if norm_cand_pay_to not in {_normalize_pay_to(str(x)) for x in allowed_pay_to}:
-            return False, "untrusted_pay_to", f'payTo ({cand["payTo"]}) is not in allowedPayTo.'
+            return False, "untrusted_pay_to", f'payTo ({cand["payTo"]}) is not in allowedPayTo.', None
 
     if caps["maxPerCallAtomic"] is not None and amt > caps["maxPerCallAtomic"]:
-        return False, "per_call_cap_exceeded", f"Amount ({amt}) exceeds maxPerCallAtomic ({caps['maxPerCallAtomic']})."
+        return False, "per_call_cap_exceeded", f"Amount ({amt}) exceeds maxPerCallAtomic ({caps['maxPerCallAtomic']}).", None
 
     if cand["scheme"] == "exact" and caps["maxUnescrowedExactAtomic"] is not None and amt > caps["maxUnescrowedExactAtomic"]:
         return (
             False,
             "escrow_required_above_microcap",
             f"Irreversible exact amount ({amt}) exceeds maxUnescrowedExactAtomic ({caps['maxUnescrowedExactAtomic']}).",
+            None,
         )
 
     if cand["scheme"] == "auth-capture":
         ac = cand.get("authCapture") or {}
         op = ac.get("operator")
         if not op or not EVM_ADDRESS_RE.match(op):
-            return False, "invalid_escrow_terms", "auth-capture challenge missing valid EVM operator."
-        trusted_ops = policy.get("trustedOperators")
+            return False, "invalid_escrow_terms", "auth-capture challenge missing valid EVM operator.", None
+        trusted_ops = _get_policy_opt(policy, "trustedOperators", "trusted_operators", None)
         if isinstance(trusted_ops, list) and trusted_ops:
             if _normalize_pay_to(op) not in {_normalize_pay_to(x) for x in trusted_ops}:
-                return False, "untrusted_escrow_operator", f"Escrow operator ({op}) is not in trustedOperators."
-        elif not policy.get("allowUnpinnedEscrowOperator", False):
-            return False, "untrusted_escrow_operator", "auth-capture requires trustedOperators."
+                return False, "untrusted_escrow_operator", f"Escrow operator ({op}) is not in trustedOperators.", None
+        elif not bool(_get_policy_opt(policy, "allowUnpinnedEscrowOperator", "allow_unpinned_escrow_operator", False)):
+            return False, "untrusted_escrow_operator", "auth-capture requires trustedOperators.", None
 
         min_fee = ac.get("minFeeBps")
         max_fee = ac.get("maxFeeBps")
         if min_fee is None or max_fee is None or min_fee > max_fee:
-            return False, "invalid_escrow_terms", "auth-capture requires integer minFeeBps <= maxFeeBps."
+            return False, "invalid_escrow_terms", "auth-capture requires integer minFeeBps <= maxFeeBps.", None
         fee_cap = caps["maxAllowedFeeBps"] if caps["maxAllowedFeeBps"] is not None else MAX_FEE_BPS_CEILING
         if max_fee > fee_cap:
-            return False, "escrow_fee_cap_exceeded", f"Escrow maxFeeBps ({max_fee}) exceeds maxAllowedFeeBps ({fee_cap})."
+            return False, "escrow_fee_cap_exceeded", f"Escrow maxFeeBps ({max_fee}) exceeds maxAllowedFeeBps ({fee_cap}).", None
 
-        min_win = int(policy.get("minAuthWindowSec", DEFAULT_MIN_AUTH_WINDOW_SEC))
-        max_win = int(policy.get("maxAuthWindowSec", DEFAULT_MAX_AUTH_WINDOW_SEC))
+        min_win = int(_get_policy_opt(policy, "minAuthWindowSec", "min_auth_window_sec", DEFAULT_MIN_AUTH_WINDOW_SEC))
+        max_win = int(_get_policy_opt(policy, "maxAuthWindowSec", "max_auth_window_sec", DEFAULT_MAX_AUTH_WINDOW_SEC))
         auth_exp = ac.get("authorizationExpiry")
         if auth_exp is None or auth_exp < now_sec + min_win or auth_exp > now_sec + max_win:
-            return False, "escrow_expiry_out_of_bounds", f"Escrow authorizationExpiry ({auth_exp}) out of bounds."
+            return False, "escrow_expiry_out_of_bounds", f"Escrow authorizationExpiry ({auth_exp}) out of bounds.", None
 
-    return True, "allowed", "ok"
+    # Buyer Padlock Policy Enforcement (Paxiom Rolling Trust Attestation v0)
+    req_att_bool: bool = padlock_cfg["requireTrustAttestation"]
+    req_att_above: int | None = padlock_cfg["requireTrustAttestationAboveAtomic"]
+    min_organic: int | None = padlock_cfg["minSellerOrganicScore"]
+    min_fulfillment: int | None = padlock_cfg["minSellerFulfillmentBps"]
+    req_bonded_bool: bool = padlock_cfg["requireBondedTier"]
+    req_bonded_above: int | None = padlock_cfg["requireBondedTierAboveAtomic"]
+
+    bonded_required = req_bonded_bool or (req_bonded_above is not None and amt > req_bonded_above)
+    attestation_required = (
+        req_att_bool
+        or bonded_required
+        or (req_att_above is not None and amt > req_att_above)
+        or (req_att_above is None and (min_organic is not None or min_fulfillment is not None))
+    )
+
+    att_token = cand.get("attestationToken")
+    if attestation_required and not att_token:
+        return (
+            False,
+            "missing_trust_attestation",
+            f"Seller 402 challenge for {origin} ({amt} atomic) is missing required Paxiom Trust Attestation.",
+            None,
+        )
+
+    verified_att: dict[str, Any] | None = None
+    if att_token:
+        att_ver = verify_trust_attestation(
+            att_token,
+            expected_origin=origin,
+            expected_pay_to=cand["payTo"],
+            expected_network=cand["network"],
+            trusted_attester_public_keys=padlock_cfg["trustedAttesterPublicKeys"],
+            allow_loopback_http=padlock_cfg["allowLoopbackHttp"],
+            max_clock_skew_ms=padlock_cfg["maxAttestationClockSkewMs"],
+            now_ms=now_ms,
+        )
+        if attestation_required or padlock_cfg["configured"]:
+            if not att_ver["valid"]:
+                return False, att_ver["code"], att_ver["reason"], None
+            verified_att = att_ver["attestation"]
+            assert verified_att is not None
+            att_payload = verified_att["payload"]
+            if min_organic is not None and att_payload["organicScore"] < min_organic:
+                return (
+                    False,
+                    "seller_organic_score_below_min",
+                    f"Seller organicScore ({att_payload['organicScore']}) is below minSellerOrganicScore ({min_organic}).",
+                    verified_att,
+                )
+            if min_fulfillment is not None and att_payload["fulfillmentBps"] < min_fulfillment:
+                return (
+                    False,
+                    "seller_fulfillment_below_min",
+                    f"Seller fulfillmentBps ({att_payload['fulfillmentBps']}) is below minSellerFulfillmentBps ({min_fulfillment}).",
+                    verified_att,
+                )
+            if bonded_required:
+                bonded_max = int(att_payload["bondedMaxPerCallAtomic"], 10)
+                if att_payload["tier"] != "bonded" or bonded_max < amt:
+                    return (
+                        False,
+                        "seller_not_bonded",
+                        (
+                            f"Challenge amount ({amt}) requires bonded tier covering >= {amt} atomic "
+                            f"(got tier={att_payload['tier']}, bondedMaxPerCallAtomic={bonded_max})."
+                        ),
+                        verified_att,
+                    )
+        elif att_ver["valid"]:
+            verified_att = att_ver["attestation"]
+
+    return True, "allowed", "ok", verified_att
 
 
 def evaluate_pre_sign_policy(
@@ -653,47 +915,39 @@ def evaluate_pre_sign_policy(
     ledger: MemorySpendLedger | None = None,
 ) -> dict[str, Any]:
     """Gate 1: Evaluate a 402 payment challenge before invoking any wallet signer."""
-    if not isinstance(policy, dict):
-        raise TypeError("policy must be a dict")
-    caps: dict[str, int | None] = {
-        k: parse_atomic_int(policy[k], k) if policy.get(k) is not None else None
-        for k in (
-            "maxPerCallAtomic",
-            "maxPerOriginWindowAtomic",
-            "maxSessionAtomic",
-            "maxUnescrowedExactAtomic",
-            "maxAllowedFeeBps",
-        )
-    }
-    if caps["maxAllowedFeeBps"] is not None and caps["maxAllowedFeeBps"] > MAX_FEE_BPS_CEILING:
-        raise ValueError("maxAllowedFeeBps cannot exceed 10000")
-
+    caps, padlock_cfg = _parse_policy_caps_and_padlock(policy)
     now_ms = int(input_data.get("nowMs", int(time.time() * 1000)))
-    now_sec = now_ms // 1000
 
-    def deny(code: str, reason: str, origin: str | None = None, challenge: Any = None) -> dict[str, Any]:
+    def deny(
+        code: str,
+        reason: str,
+        origin: str | None = None,
+        challenge: Any = None,
+        attestation: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         return {
             "allow": False,
             "code": code,
             "reason": reason,
             "origin": origin,
             "challenge": challenge,
+            "attestation": attestation,
             "reservationId": None,
             "reservedAtomic": 0,
         }
 
     orig_res = resolve_firewall_origin(
         str(input_data.get("url", "")),
-        allow_loopback_http=bool(policy.get("allowLoopbackHttp", False)),
+        allow_loopback_http=padlock_cfg["allowLoopbackHttp"],
     )
     if not orig_res["ok"]:
         return deny(orig_res["code"], orig_res["reason"])
     origin: str = orig_res["origin"]
 
-    denied = policy.get("deniedOrigins")
+    denied = _get_policy_opt(policy, "deniedOrigins", "denied_origins", None)
     if isinstance(denied, list) and origin in {str(x).lower() for x in denied}:
         return deny("origin_denied", f"Origin {origin} is denied.", origin)
-    allowed = policy.get("allowedOrigins")
+    allowed = _get_policy_opt(policy, "allowedOrigins", "allowed_origins", None)
     if isinstance(allowed, list) and allowed and origin not in {str(x).lower() for x in allowed}:
         return deny("origin_not_allowed", f"Origin {origin} is not in allowedOrigins.", origin)
 
@@ -706,6 +960,17 @@ def evaluate_pre_sign_policy(
     if not candidates:
         return deny("malformed_challenge", "No decodable x402 payment challenge found.", origin)
 
+    resp_fallback_att = _coerce_attestation_token(
+        input_data.get("attestationToken")
+        or input_data.get("attestation")
+        or _extract_header(input_data.get("response"), ATTESTATION_HEADER_NAME)
+        or _extract_header(input_data.get("response"), PAYMENT_ATTESTATION_HEADER_NAME)
+    )
+    if resp_fallback_att:
+        for cand in candidates:
+            if not cand.get("attestationToken"):
+                cand["attestationToken"] = resp_fallback_att
+
     if caps["maxUnescrowedExactAtomic"] is not None:
         candidates = sorted(
             candidates,
@@ -715,26 +980,28 @@ def evaluate_pre_sign_policy(
         )
 
     selected = None
-    first_err: tuple[str, str, dict[str, Any]] | None = None
+    selected_att: dict[str, Any] | None = None
+    first_err: tuple[str, str, dict[str, Any], dict[str, Any] | None] | None = None
     for cand in candidates:
-        ok, code, reason = _evaluate_candidate(cand, origin, policy, caps, now_sec)
+        ok, code, reason, ver_att = _evaluate_candidate(cand, origin, policy, caps, padlock_cfg, now_ms)
         if ok:
             selected = cand
+            selected_att = ver_att
             break
         if first_err is None:
-            first_err = (code, reason, cand)
+            first_err = (code, reason, cand, ver_att)
 
     if selected is None:
         assert first_err is not None
-        return deny(first_err[0], first_err[1], origin, first_err[2])
+        return deny(first_err[0], first_err[1], origin, first_err[2], first_err[3])
 
     amt = selected["amountAtomic"]
     if ledger is not None:
         usage = ledger.get_usage(origin, now_ms)
         if caps["maxPerOriginWindowAtomic"] is not None and usage["activeOriginWindowAtomic"] + amt > caps["maxPerOriginWindowAtomic"]:
-            return deny("origin_window_cap_exceeded", "Origin rolling cap exceeded.", origin, selected)
+            return deny("origin_window_cap_exceeded", "Origin rolling cap exceeded.", origin, selected, selected_att)
         if caps["maxSessionAtomic"] is not None and usage["activeSessionAtomic"] + amt > caps["maxSessionAtomic"]:
-            return deny("session_budget_exceeded", "Session budget ceiling exceeded.", origin, selected)
+            return deny("session_budget_exceeded", "Session budget ceiling exceeded.", origin, selected, selected_att)
         rid = ledger.reserve(origin=origin, amount_atomic=amt, scheme=selected["scheme"], now_ms=now_ms)
     else:
         rid = None
@@ -745,6 +1012,7 @@ def evaluate_pre_sign_policy(
         "reason": f'Authorized {selected["scheme"]} challenge for {amt} atomic units.',
         "origin": origin,
         "challenge": selected,
+        "attestation": selected_att,
         "reservationId": rid,
         "reservedAtomic": amt,
     }
@@ -1080,3 +1348,368 @@ def evaluate_delivery_arbiter(
         "parsedOutput": parsed_output,
         "fraudEvidence": None,
     }
+
+
+def _invoke_opener(
+    url: str,
+    *,
+    method: str,
+    headers: dict[str, str],
+    body_bytes: bytes | None,
+    timeout_seconds: float,
+    max_bytes: int,
+    opener: Any = None,
+) -> tuple[int, dict[str, str], bytes, bool]:
+    req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+
+    def _extract_hdr_map(resp_obj: Any) -> dict[str, str]:
+        raw_h = getattr(resp_obj, "headers", None)
+        if isinstance(raw_h, dict):
+            return {str(k).lower(): str(v) for k, v in raw_h.items() if v is not None}
+        if raw_h is not None and hasattr(raw_h, "items"):
+            return {str(k).lower(): str(v) for k, v in raw_h.items() if v is not None}
+        return {}
+
+    try:
+        if opener is not None:
+            if hasattr(opener, "open") and callable(opener.open):
+                ctx = opener.open(req, timeout=timeout_seconds)
+            else:
+                ctx = opener(req, timeout=timeout_seconds)
+        else:
+            strict_opener = urllib.request.build_opener(_GuardNoRedirectHandler())
+            ctx = strict_opener.open(req, timeout=timeout_seconds)
+
+        with ctx as resp:
+            status = int(getattr(resp, "status", getattr(resp, "code", 200)))
+            if 300 <= status < 400:
+                raise RuntimeError(f"Refusing HTTP {status} redirect on guarded request")
+            resp_headers = _extract_hdr_map(resp)
+            raw = resp.read(max_bytes + 1)
+            within_limit = len(raw) <= max_bytes
+            return status, resp_headers, raw, within_limit
+    except urllib.error.HTTPError as http_err:
+        status = int(http_err.code)
+        if 300 <= status < 400:
+            raise RuntimeError(f"Refusing HTTP {status} redirect on guarded request") from http_err
+        resp_headers = _extract_hdr_map(http_err)
+        raw = http_err.fp.read(max_bytes + 1) if http_err.fp is not None else b""
+        within_limit = len(raw) <= max_bytes
+        return status, resp_headers, raw, within_limit
+
+
+def create_guarded_opener(
+    *,
+    policy: dict[str, Any],
+    sign_payment: Callable[[dict[str, Any]], str | dict[str, Any]],
+    ledger: MemorySpendLedger | None = None,
+    opener: Any = None,
+    expected_issuer_public_keys: list[str] | set[str] | Callable[[str], list[str] | set[str]] | None = None,
+    trusted_verifier_public_keys: list[str] | None = None,
+    trusted_root_public_keys: list[str] | set[str] | None = None,
+    trusted_roots: Any = None,
+    allowed_finality_tiers: list[str] | tuple[str, ...] | None = None,
+    allow_unchecked_settlement_claim: bool = True,
+    require_receipt: bool = True,
+    validate_content: Callable[[Any, dict[str, Any]], Any] | None = None,
+    auto_report_fraud: bool | dict[str, Any] | None = None,
+    on_capture: Callable[[dict[str, Any]], Any] | None = None,
+    on_void: Callable[[dict[str, Any]], Any] | None = None,
+    max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+    timeout_seconds: float = 15.0,
+) -> Callable[..., dict[str, Any]]:
+    """Wrap HTTP calls with Gate 1 (`evaluate_pre_sign_policy`), non-custodial wallet signer, and Gate 2 (`evaluate_delivery_arbiter`)."""
+    _, padlock_cfg = _parse_policy_caps_and_padlock(policy)
+    if not callable(sign_payment):
+        raise TypeError("create_guarded_opener requires a callable sign_payment({challenge, preSign, request})")
+    eff_ledger = ledger if ledger is not None else MemorySpendLedger()
+    eff_max_failures = int(
+        _get_policy_opt(policy, "maxConsecutiveFailures", "max_consecutive_failures", DEFAULT_MAX_CONSECUTIVE_FAILURES)
+    )
+    eff_cooldown_ms = int(_get_policy_opt(policy, "cooldownMs", "cooldown_ms", DEFAULT_COOLDOWN_MS))
+
+    def guarded_open(
+        url: str,
+        *,
+        method: str = "GET",
+        headers: dict[str, str] | None = None,
+        body: bytes | bytearray | str | dict[str, Any] | None = None,
+        now_ms: int | None = None,
+        **call_overrides: Any,
+    ) -> dict[str, Any]:
+        eff_now_ms = int(now_ms) if now_ms is not None else int(time.time() * 1000)
+        method_up = str(method or "GET").upper()
+        req_body_bytes: bytes | None
+        if body is None:
+            req_body_bytes = None
+        elif isinstance(body, (bytes, bytearray)):
+            req_body_bytes = bytes(body)
+        elif isinstance(body, str):
+            req_body_bytes = body.encode("utf-8")
+        else:
+            req_body_bytes = json.dumps(body, separators=(",", ":")).encode("utf-8")
+
+        orig_check = resolve_firewall_origin(url, allow_loopback_http=padlock_cfg["allowLoopbackHttp"])
+        if not orig_check["ok"]:
+            return {
+                "ok": False,
+                "stage": "pre_request",
+                "preSign": {
+                    "allow": False,
+                    "code": orig_check["code"],
+                    "reason": orig_check["reason"],
+                    "origin": None,
+                    "challenge": None,
+                    "attestation": None,
+                    "reservationId": None,
+                    "reservedAtomic": 0,
+                },
+                "arbiter": None,
+                "response": None,
+                "bodyBytes": b"",
+                "data": None,
+            }
+
+        cb = eff_ledger.is_circuit_open(orig_check["origin"], eff_now_ms)
+        if cb["open"]:
+            return {
+                "ok": False,
+                "stage": "pre_request",
+                "preSign": {
+                    "allow": False,
+                    "code": "circuit_breaker_open",
+                    "reason": f"Circuit breaker open for {orig_check['origin']}.",
+                    "origin": orig_check["origin"],
+                    "challenge": None,
+                    "attestation": None,
+                    "reservationId": None,
+                    "reservedAtomic": 0,
+                },
+                "arbiter": None,
+                "response": None,
+                "bodyBytes": b"",
+                "data": None,
+            }
+
+        base_headers = dict(headers or {})
+        eff_timeout = float(timeout_seconds) if timeout_seconds and timeout_seconds > 0 else 15.0
+
+        init_status, init_headers, init_raw, init_ok_len = _invoke_opener(
+            url,
+            method=method_up,
+            headers=base_headers,
+            body_bytes=req_body_bytes,
+            timeout_seconds=eff_timeout,
+            max_bytes=max(max_response_bytes, 64 * 1024),
+            opener=opener,
+        )
+        if init_status != 402:
+            within = len(init_raw) <= max_response_bytes and init_ok_len
+            safe_bytes = init_raw if within else b""
+            return {
+                "ok": within and 200 <= init_status < 300,
+                "stage": "unpaid_pass_through",
+                "preSign": None,
+                "arbiter": None,
+                "response": {"status": init_status, "headers": init_headers},
+                "bodyBytes": safe_bytes,
+                "data": None,
+            }
+
+        parsed_402_body = None
+        if init_raw and len(init_raw) <= 64 * 1024:
+            try:
+                maybe_obj = json.loads(init_raw.decode("utf-8"))
+                if isinstance(maybe_obj, dict):
+                    parsed_402_body = maybe_obj
+            except Exception:
+                parsed_402_body = None
+
+        pre_sign = evaluate_pre_sign_policy(
+            {
+                "url": url,
+                "nowMs": eff_now_ms,
+                "response": {"status": 402, "headers": init_headers, "body": parsed_402_body},
+            },
+            policy,
+            eff_ledger,
+        )
+        if not pre_sign["allow"]:
+            return {
+                "ok": False,
+                "stage": "pre_sign",
+                "preSign": pre_sign,
+                "arbiter": None,
+                "response": {"status": 402, "headers": init_headers},
+                "bodyBytes": b"",
+                "data": parsed_402_body,
+            }
+
+        signed_headers: dict[str, str] = {}
+        try:
+            sig_res = sign_payment(
+                {
+                    "challenge": pre_sign["challenge"],
+                    "preSign": pre_sign,
+                    "request": {"url": url, "method": method_up, "bodyBytes": req_body_bytes},
+                }
+            )
+            if isinstance(sig_res, str) and sig_res.strip():
+                signed_headers = {"PAYMENT-SIGNATURE": sig_res.strip()}
+            elif isinstance(sig_res, dict):
+                if isinstance(sig_res.get("paymentSignature"), str) and sig_res["paymentSignature"].strip():
+                    signed_headers = {"PAYMENT-SIGNATURE": sig_res["paymentSignature"].strip()}
+                    if isinstance(sig_res.get("headers"), dict):
+                        signed_headers.update({str(k): str(v) for k, v in sig_res["headers"].items() if v is not None})
+                elif isinstance(sig_res.get("headers"), dict):
+                    signed_headers = {str(k): str(v) for k, v in sig_res["headers"].items() if v is not None}
+            if not signed_headers:
+                raise ValueError("sign_payment did not return payment headers")
+        except Exception:
+            if pre_sign["reservationId"]:
+                eff_ledger.release(pre_sign["reservationId"], record_failure=False, now_ms=eff_now_ms)
+            raise
+
+        paid_req_headers = {**base_headers, **signed_headers}
+        try:
+            paid_status, paid_headers, paid_raw, paid_within = _invoke_opener(
+                url,
+                method=method_up,
+                headers=paid_req_headers,
+                body_bytes=req_body_bytes,
+                timeout_seconds=eff_timeout,
+                max_bytes=max_response_bytes,
+                opener=opener,
+            )
+        except Exception:
+            if pre_sign["reservationId"]:
+                is_exact = (pre_sign.get("challenge") or {}).get("scheme") == "exact"
+                eff_ledger.release(
+                    pre_sign["reservationId"],
+                    record_failure=True,
+                    failure_reason="network_error_after_sign",
+                    retain_outlay_in_budget=is_exact,
+                    max_consecutive_failures=eff_max_failures,
+                    cooldown_ms=eff_cooldown_ms,
+                    now_ms=eff_now_ms,
+                )
+            raise
+
+        resolved_keys = (
+            call_overrides["expected_issuer_public_keys"]
+            if "expected_issuer_public_keys" in call_overrides
+            else (
+                expected_issuer_public_keys(orig_check["origin"])
+                if callable(expected_issuer_public_keys)
+                else expected_issuer_public_keys
+            )
+        )
+
+        req_record: dict[str, Any] = {"url": url, "method": method_up}
+        if req_body_bytes is not None:
+            req_record["bodyBytes"] = req_body_bytes
+
+        arbiter = evaluate_delivery_arbiter(
+            {
+                "origin": orig_check["origin"],
+                "reservationId": pre_sign["reservationId"],
+                "challenge": pre_sign["challenge"],
+                "request": req_record,
+                "response": {"status": paid_status, "headers": paid_headers},
+                "bodyBytes": paid_raw,
+            },
+            ledger=eff_ledger,
+            expected_issuer_public_keys=resolved_keys,
+            trusted_verifier_public_keys=trusted_verifier_public_keys,
+            trusted_root_public_keys=call_overrides.get("trusted_root_public_keys", trusted_root_public_keys),
+            trusted_roots=call_overrides.get("trusted_roots", trusted_roots),
+            allowed_finality_tiers=call_overrides.get("allowed_finality_tiers", allowed_finality_tiers),
+            allow_unchecked_settlement_claim=call_overrides.get(
+                "allow_unchecked_settlement_claim", allow_unchecked_settlement_claim
+            ),
+            require_receipt=call_overrides.get("require_receipt", require_receipt),
+            validate_content=call_overrides.get("validate_content", validate_content),
+            max_response_bytes=max_response_bytes,
+            max_consecutive_failures=eff_max_failures,
+            cooldown_ms=eff_cooldown_ms,
+            now_ms=eff_now_ms,
+        )
+
+        fraud_report: dict[str, Any] | None = None
+        refund_voucher: dict[str, Any] | None = None
+        eff_auto_report = call_overrides.get("auto_report_fraud", auto_report_fraud)
+        fraud_ev = arbiter.get("fraudEvidence")
+        if (
+            arbiter["action"] == "VOID"
+            and isinstance(arbiter.get("receipt"), dict)
+            and isinstance(fraud_ev, dict)
+            and fraud_ev.get("nonRepudiable") is True
+            and eff_auto_report
+            and not (isinstance(eff_auto_report, dict) and eff_auto_report.get("enabled") is False)
+        ):
+            cfg = eff_auto_report if isinstance(eff_auto_report, dict) else {}
+            rep_api_url = _get_policy_opt(cfg, "apiUrl", "api_url", cfg.get("baseUrl") or cfg.get("base_url") or DEFAULT_PAXIOM_API_URL)
+            rep_api_key = _get_policy_opt(cfg, "apiKey", "api_key", None)
+            rep_buyer = _get_policy_opt(cfg, "buyerRecipient", "buyer_recipient", None)
+            rep_timeout_ms = int(_get_policy_opt(cfg, "timeoutMs", "timeout_ms", int(eff_timeout * 1000)))
+            rep_opener = cfg["opener"] if "opener" in cfg else opener
+            on_voucher = _get_policy_opt(cfg, "onRefundVoucher", "on_refund_voucher", None)
+
+            obs_out = arbiter.get("parsedOutput")
+            submit_kwargs: dict[str, Any] = {
+                "origin": orig_check["origin"],
+                "receipt": arbiter.get("receipt"),
+                "observed_body_bytes": paid_raw if paid_within else None,
+                "buyer_recipient": str(rep_buyer) if rep_buyer is not None else None,
+                "fraud_evidence": fraud_ev,
+                "api_url": str(rep_api_url),
+                "api_key": str(rep_api_key) if rep_api_key is not None else None,
+                "timeout_ms": rep_timeout_ms,
+                "opener": rep_opener,
+            }
+            if not isinstance(obs_out, (bytes, bytearray, memoryview)):
+                submit_kwargs["observed_output"] = obs_out
+
+            try:
+                fraud_report = submit_fraud_proof(**submit_kwargs)
+            except Exception as exc:
+                fraud_report = {
+                    "ok": False,
+                    "status": 0,
+                    "slashed": False,
+                    "refundVoucher": None,
+                    "reputation": None,
+                    "result": None,
+                    "error": {"code": "fraud_report_failed", "message": str(exc)},
+                }
+
+            if isinstance(fraud_report, dict) and isinstance(fraud_report.get("refundVoucher"), dict):
+                refund_voucher = fraud_report["refundVoucher"]
+
+            if refund_voucher is not None and callable(on_voucher):
+                try:
+                    on_voucher(refund_voucher, fraud_report)
+                except Exception:
+                    pass
+
+        arbiter["fraudReport"] = fraud_report
+        arbiter["refundVoucher"] = refund_voucher
+
+        if arbiter["action"] == "CAPTURE" and callable(on_capture):
+            on_capture(arbiter)
+        elif arbiter["action"] == "VOID" and callable(on_void):
+            on_void(arbiter)
+
+        return {
+            "ok": arbiter["action"] == "CAPTURE",
+            "stage": "post_delivery",
+            "preSign": pre_sign,
+            "arbiter": arbiter,
+            "response": {"status": paid_status, "headers": paid_headers},
+            "bodyBytes": paid_raw if paid_within else b"",
+            "data": arbiter["parsedOutput"],
+            "fraudReport": fraud_report,
+            "refundVoucher": refund_voucher,
+        }
+
+    return guarded_open

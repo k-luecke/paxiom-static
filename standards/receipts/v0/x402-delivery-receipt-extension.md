@@ -1,10 +1,11 @@
 # Extension: Proof-Bound Delivery Receipts (`delivery-receipt`)
 
 - **Extension Identifier:** `delivery-receipt`
-- **Wire Envelope Version:** `paxiom.receipt.v0` (reference implementation `0.2.0`)
-- **HTTP Response Header:** `Payment-Receipt` (compatibility alias: `X-Paxiom-Receipt`)
+- **Wire Envelope Versions:** `paxiom.receipt.v0` (delivery receipt) & `paxiom.attestation.v0` (rolling trust attestation; reference implementation `0.7.0`)
+- **HTTP Response Headers:** `Payment-Receipt` (compatibility alias: `X-Paxiom-Receipt`), `X-Paxiom-Attestation`
+- **Pre-Payment & MCP Trust Badge Carriages:** `PaymentRequired.extensions["delivery-receipt"].attestation`, `WWW-Authenticate: Payment ..., paxiom_attestation="<token>"`, `X-Paxiom-Attestation`, and MCP `tools/list` `_meta.paxiom.attestation`
 - **Signer Key Discovery:** `GET /.well-known/x402-keys.json` or W3C `did:web` (`GET /.well-known/did.json`)
-- **License:** MIT (open specification, test vectors, TypeScript/Node.js & Python 3.10+ zero-dependency reference SDKs)
+- **License:** MIT (open specification, test vectors, TypeScript/Node.js/WebCrypto & Python 3.10+ zero-dependency reference SDKs)
 
 ---
 
@@ -50,11 +51,79 @@ A resource server MAY advertise `delivery-receipt` support inside `PaymentRequir
         "keysUri": "https://seller.example/.well-known/x402-keys.json",
         "canonicalization": ["jcs-sha256", "raw-sha256"],
         "keyIds": ["seller-key-01"]
-      }
+      },
+      "attestation": "eyJhdHRlc3RhdGlvblZlcnNpb24iOiJwYXhpb20uYXR0ZXN0YXRpb24udjAiLCJwYXlsb2FkIjp7..."
     }
   }
 }
 ```
+
+### 2.1.1 Rolling Trust Attestations (`paxiom.attestation.v0`)
+
+While `paxiom.receipt.v0` proves *post-payment* payload delivery, autonomous buyers evaluating an unfamiliar `402` challenge or MCP tool listing often need a sub-millisecond *pre-payment* trust check before signing an irreversible transfer. A resource server MAY attach a short-lived, authority-counter-signed **`paxiom.attestation.v0`** badge (unpadded RFC 4648 §5 base64url-encoded UTF-8 JSON, `<= 16 KiB`, or inline JSON object) across four interoperable wire carriages:
+
+1. **`x402` v2 `PaymentRequired` extension:** `PaymentRequired.extensions["delivery-receipt"].attestation` (base64url token string or parsed `paxiom.attestation.v0` JSON object).
+2. **RFC 9110 / Machine Payments Protocol (`MPP`) challenge parameter:**
+   ```http
+   WWW-Authenticate: Payment id="chal_01", method="tempo", request="eyJ...", paxiom_attestation="eyJhdHRlc3RhdGlvblZlcnNpb24iOiJwYXhpb20uYXR0ZXN0YXRpb24udjAi..."
+   ```
+3. **Standalone HTTP header (on `402` challenges or `2xx` responses):**
+   ```http
+   X-Paxiom-Attestation: eyJhdHRlc3RhdGlvblZlcnNpb24iOiJwYXhpb20uYXR0ZXN0YXRpb24udjAi...
+   ```
+4. **Model Context Protocol (`MCP`) `tools/list` tool metadata (`_meta.paxiom.attestation`):**
+   ```json
+   {
+     "name": "premium_forecast",
+     "description": "Paid weather forecast endpoint",
+     "inputSchema": { "type": "object" },
+     "_meta": {
+       "paxiom": {
+         "attestation": "eyJhdHRlc3RhdGlvblZlcnNpb24iOiJwYXhpb20uYXR0ZXN0YXRpb24udjAi..."
+       }
+     }
+   }
+   ```
+
+#### Envelope Schema & Opaque Authority-Attested Summary Signals
+
+A `paxiom.attestation.v0` envelope contains three top-level properties (`additionalProperties: false`): `attestationVersion` (`"paxiom.attestation.v0"`), `payload`, and `signature` (`{ algorithm: "ed25519", keyId, publicKey, value }`).
+
+`payload` (`additionalProperties: false`) binds the seller's identity to opaque authority-attested summary signals:
+- `attestationId`: Non-empty certificate identifier issued by the attesting authority.
+- `origin`: Canonical lowercase `https://host[:port]` seller origin (no userinfo, path, query, or fragment).
+- `payTo`: Seller payment recipient identifier (EVM `0x` address, Solana base58 pubkey, or CAIP-10 account ID).
+- `networks`: Non-empty array of supported CAIP-2 network strings (e.g., `["eip155:8453"]`).
+- `tier`: Opaque authority-attested trust tier (`"unverified" | "verified" | "bonded"`).
+- `verifiedDeliveries30d` (`integer >= 0`) & `uniquePayers30d` (`integer >= 0`): Authority-attested 30-day verified delivery and unique payer counts.
+- `organicScore` (`integer` in `[0, 100]`): Opaque authority-attested summary score (`0..100`).
+- `fulfillmentBps` (`integer` in `[0, 10000]`): Opaque authority-attested fulfillment summary in basis points (`0..10000`).
+- `bondedMaxPerCallAtomic` (`^[0-9]+$`): Authority-attested per-call bond cap in atomic units (`"0"` when unbonded).
+- `issuedAt` & `expiresAt`: RFC 3339 timestamps bounding certificate validity.
+- `attester` *(optional)*: `{ name, uri?, keyId }` identifying the signing authority (`attester.keyId` MUST match `signature.keyId`).
+
+`tier`, `organicScore`, and `fulfillmentBps` are strictly **opaque authority-attested summary signals**: this specification defines only their wire bounds and deterministic offline verification so buyer policy firewalls (e.g., `requireTrustAttestationAboveAtomic`, `minSellerOrganicScore`) remain decoupled from internal authority scoring policies.
+
+#### Client-Side Offline Verification Rules (`<0.4 ms`, Zero Network I/O)
+
+Buyers and pre-sign policy firewalls (`verifyTrustAttestationSync` / `verifyTrustAttestation` / `verify_trust_attestation`) MUST verify `paxiom.attestation.v0` badges completely offline in `<0.4 ms` with zero network calls during the `402` flow:
+
+1. **Bounded Decoding & Schema Conformance (`malformed_attestation`, `unsupported_attestation_version`, `attestation_schema_invalid`):** Reject tokens exceeding `16,384` characters or maximum JSON nesting depth, enforce `attestationVersion === "paxiom.attestation.v0"` and `additionalProperties: false`, require canonical `https://` `payload.origin` (loopback `http://` allowed only when `allowLoopbackHttp: true`), and enforce `payload.attester.keyId === signature.keyId` when `attester` is present.
+2. **Pinned Authority Key Check (`untrusted_attester_key`):** Decode `signature.publicKey` as canonical 32-byte base64 and require exact membership in the buyer's pinned `trustedAttesterPublicKeys` set (defaulting to `PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS`). Self-signed seller tokens MUST be rejected unless explicitly pinned by the buyer.
+3. **Rolling TTL & Clock-Skew Enforcement (`attestation_invalid_ttl`, `attestation_not_yet_valid`, `attestation_expired`):** Require `0 < (expiresAt - issuedAt) <= 86,400,000 ms` (hard 24-hour client ceiling; standard authority TTL is 1 hour), `issuedAt <= nowMs + maxClockSkewMs` (default `30,000 ms`), and `nowMs < expiresAt`.
+4. **Origin, Recipient & Network Binding (`attestation_origin_mismatch`, `attestation_payto_mismatch`, `attestation_network_mismatch`):**
+   - `origin` binding: Require `normalizeAttestationOrigin(payload.origin)` to equal `normalizeAttestationOrigin(expectedOrigin)` derived from the target request URL, preventing cross-origin badge replay.
+   - `payTo` binding: Require `normalizePayToId(payload.payTo)` to equal `normalizePayToId(expectedPayTo)` from the `402` challenge quote (case-insensitive for `0x` EVM hex; case-preserved for Solana base58), preventing recipient bait-and-switch.
+   - `networks` binding: When `expectedNetwork` is specified, require case-insensitive CAIP-2 membership in `payload.networks`.
+5. **Canonical RFC 8032 Ed25519 Signature (`attestation_invalid_signature`):** Verify canonical 64-byte base64 `signature.value` (enforcing strict `S < L` low-order scalar and canonical Edwards curve point encodings) over the UTF-8 bytes of RFC 8785 JCS `canonicalize({ attestationVersion, payload })`.
+
+#### Bonded Seller Tier (`tier: "bonded"`), Cryptographic Fraud Proofs & `RefundVoucherV0` Recourse
+
+When a seller maintains active USDC bond coverage on-chain, its `paxiom.attestation.v0` badge carries `payload.tier === "bonded"` and a positive `payload.bondedMaxPerCallAtomic` integer string:
+
+- **Offline Pre-Payment Bond Cap Check (`<0.4 ms`):** Buyer padlock policies (`requireBondedTier` / `requireBondedTierAboveAtomic`) verify offline that `payload.tier === "bonded"` and `BigInt(payload.bondedMaxPerCallAtomic) >= challengeAmountAtomic` before invoking the buyer's wallet signer (optional live coverage inspection is available via `GET /v1/bonds/status` / `getBondStatus` / `get_bond_status`).
+- **Non-Repudiable Fraud Submission & `RefundVoucherV0`:** If a bonded seller subsequently delivers a payload that fails Gate 2 (`evaluateDeliveryArbiter` / `evaluate_delivery_arbiter` returning `action: "VOID"` with `fraudEvidence.nonRepudiable === true`), the buyer — automatically via `createGuardedFetch(..., { autoReportFraud })` / `create_guarded_opener(..., auto_report_fraud=...)` or directly via `submitFraudProof` / `submit_fraud_proof` (`POST /v1/reputation/fraud-proof`) — may submit the signed `paxiom.receipt.v0` receipt, observed payload, and a `0x` `buyerRecipient` address to obtain a signed EIP-712 **`RefundVoucherV0`** (`claimId`, `vaultAddress`, `chainId`, `sellerPayTo`, `originHash`, `buyerRecipient`, `refundUsdcAtomic`, `deadline`, `signature`) redeemable on-chain for USDC.
+- **Public Catalog Feeds & Live Status Shields:** Routers, facilitators, and registries can consume verified and bonded seller listings in multiple ecosystem projections via `GET /v1/directory/feed?format=paxiom|x402|mcp|oasf` and render live SVG trust/bond status shields via `GET /v1/badge.svg?origin=https://seller.example`.
 
 ### 2.2 Paid `2xx` Delivery Header (`Payment-Receipt`)
 
@@ -182,10 +251,10 @@ When an independent verifier confirms the on-chain transfer log (e.g., via JSON-
 
 ## 8. Reference Implementations & Conformance Vectors
 
-- **JSON Schema:** [`paxiom.receipt.v0.schema.json`](./paxiom.receipt.v0.schema.json)
+- **JSON Schemas:** [`paxiom.receipt.v0.schema.json`](./paxiom.receipt.v0.schema.json) & [`paxiom.attestation.v0.schema.json`](./paxiom.attestation.v0.schema.json)
 - **Canonicalization Rules:** [`canonicalization.md`](./canonicalization.md)
 - **Trust State Precedence:** [`trust-states.md`](./trust-states.md)
-- **Reproducible Cryptographic Fixtures:** [`examples/`](./examples/) (`valid.receipt.json`, `valid.output.json`, `output-mismatch.output.json`, `settlement-claimed-not-checked.receipt.json`)
-- **TypeScript / Node.js / Fetch / Express SDK (zero dependencies, MIT):** `@paxiom/receipts` (`standards/receipts/v0/src/`)
-- **Python 3.10+ / FastAPI / ASGI SDK (zero dependencies, MIT):** `paxiom-receipts` (`standards/receipts/v0/python/`)
-- **Live Free Public Reference Verifier & `did:web` Endpoint:** `https://api.paxiom.org` (`GET /.well-known/did.json`, `GET /.well-known/x402-keys.json`)
+- **Reproducible Cryptographic Fixtures:** [`examples/`](./examples/) (`valid.receipt.json`, `valid.output.json`, `output-mismatch.output.json`, `settlement-claimed-not-checked.receipt.json`, `valid.attestation.json`)
+- **TypeScript / Node.js / Fetch / Express / Cloudflare Workers SDK (zero dependencies, MIT):** `@paxiom/receipts` (`0.7.0`, `standards/receipts/v0/src/`)
+- **Python 3.10+ / FastAPI / ASGI SDK (zero dependencies, MIT):** `paxiom-receipts` (`0.7.0`, `standards/receipts/v0/python/`)
+- **Live Free Public Reference Verifier, Bond & Reputation Directory & `did:web` Endpoint:** `https://api.paxiom.org` (`GET /.well-known/did.json`, `GET /.well-known/x402-keys.json`, `GET /v1/reputation`, `GET /v1/bonds/status`, `GET /v1/directory/feed`, `GET /v1/badge.svg`)
