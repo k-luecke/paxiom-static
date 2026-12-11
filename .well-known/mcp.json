@@ -1,7 +1,7 @@
 {
   "name": "io.github.k-luecke/paxiom-receipts",
   "title": "Paxiom Receipts MCP",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Verify and explain Ed25519 proof-bound delivery receipts (paxiom.receipt.v0) and Rolling Trust Attestations (paxiom.attestation.v0) for x402 and MPP APIs, check public seller reputation and bonded tier coverage, submit cryptographic delivery fraud proofs for RefundVoucherV0 recourse, and discover free public Base USDC settlement & preflight reference endpoints.",
   "websiteUrl": "https://paxiom.org/receipts.html",
   "transport": {
@@ -38,7 +38,7 @@
     },
     {
       "name": "submit_fraud_proof",
-      "description": "Submit a non-repudiable cryptographic delivery fraud proof (seller-signed paxiom.receipt.v0 envelope, observed output or body bytes, and Gate 2 FraudEvidenceRecord) for an x402 or MPP seller origin to record reputation slashing and, when the seller carries active tier=\"bonded\" coverage and buyerRecipient is provided, obtain an EIP-712 RefundVoucherV0 redeemable on-chain for USDC."
+      "description": "Submit a cryptographic delivery fraud proof (seller-signed paxiom.receipt.v0 envelope, observedBodyBase64 / observedOutput, optional paxiom.witness.v0 witnessToken from POST /v1/witness/relay, and optional Gate 2 FraudEvidenceRecord) for an x402 or MPP seller origin to record reputation slashing (or a 202 unwitnessed dispute) and request a payer-bound EIP-712 RefundVoucherV0 redeemable on-chain for USDC."
     }
   ]
 }

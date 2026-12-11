@@ -1,5 +1,6 @@
 import type { PaxiomReceiptV0, VerifyReceiptResult, SubmitFraudProofResult } from './web.mjs';
 import type { VerifyTrustAttestationResult } from './attestation.mjs';
+import type { PaxiomDeliveryWitnessV0 } from './witness.mjs';
 import type {
   EvmReceiptTrieProof,
   ClaimProofEnvelope,
@@ -108,6 +109,7 @@ export interface FraudEvidenceRecord {
   claimedOutputHash: string | null;
   observedBodySha256: string | null;
   rawReceiptHeader: string | null;
+  witnessToken?: string | null;
 }
 
 export interface ArbiterDecision {
@@ -123,8 +125,18 @@ export interface ArbiterDecision {
   verification: VerifyResult | null;
   parsedOutput: unknown;
   fraudEvidence: FraudEvidenceRecord | null;
+  witnessToken?: string | null;
+  witness?: PaxiomDeliveryWitnessV0 | null;
   fraudReport?: SubmitFraudProofResult | null;
   refundVoucher?: Record<string, unknown> | null;
+}
+
+export interface WitnessRelayConfig {
+  enabled?: boolean;
+  relayUrl: string;
+  fetchImpl?: typeof fetch;
+  fetch?: typeof fetch;
+  trustedWitnessPublicKeys?: readonly string[] | ReadonlySet<string> | null;
 }
 
 export interface AutoReportFraudOptions {
@@ -283,6 +295,8 @@ export interface GuardedFetchResult {
   response: Response | null;
   bodyBytes: Uint8Array;
   data: unknown;
+  witnessToken: string | null;
+  witness: PaxiomDeliveryWitnessV0 | null;
   fraudReport: SubmitFraudProofResult | null;
   refundVoucher: Record<string, unknown> | null;
 }
@@ -296,6 +310,7 @@ export function createGuardedFetch(options: {
     request: { url: string; method: string; bodyBytes?: Uint8Array };
   }) => string | { paymentSignature?: string; headers?: Record<string, string> } | Promise<string | { paymentSignature?: string; headers?: Record<string, string> }>;
   fetchImpl?: typeof fetch;
+  witness?: WitnessRelayConfig | null;
   expectedIssuerPublicKeys?: string[] | Set<string> | ((origin: string) => Promise<string[] | Set<string>>);
   trustedVerifierPublicKeys?: string[];
   trustedRootPublicKeys?: readonly string[] | ReadonlySet<string>;
@@ -324,6 +339,7 @@ export function createGuardedFetch(options: {
   expectedIssuerPublicKeys?: string[] | Set<string>;
   requireReceipt?: boolean;
   nowMs?: number;
+  witness?: WitnessRelayConfig | false | null;
   validateContent?: (output: unknown, ctx: unknown) => unknown;
   autoReportFraud?: boolean | AutoReportFraudOptions;
 }) => Promise<GuardedFetchResult>;

@@ -124,7 +124,7 @@ class TestTrustAttestationAndPadlock(unittest.TestCase):
         self.golden_pub = self.golden_att["signature"]["publicKey"]
 
     def test_package_version_schema_parity_and_client_only_ip_boundary(self) -> None:
-        self.assertEqual(paxiom_receipts.__version__, "0.7.0")
+        self.assertEqual(paxiom_receipts.__version__, "0.7.1")
         self.assertEqual(PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS, (PAXIOM_LIVE_ATTESTER_PUBLIC_KEY,))
         self.assertEqual(ALLOWED_ATTESTATION_TIERS, ("unverified", "verified", "bonded"))
         self.assertEqual(MAX_ATTESTATION_HEADER_CHARS, 16 * 1024)
@@ -905,7 +905,7 @@ class TestTrustAttestationAndPadlock(unittest.TestCase):
         self.assertIn("/v1/bonds/status?", bond_reqs[0].full_url)
         self.assertIn("origin=https%3A%2F%2Fapi.seller.example", bond_reqs[0].full_url)
         req_hdrs_low = {k.lower(): v for k, v in bond_reqs[0].header_items()}
-        self.assertEqual(req_hdrs_low.get("user-agent"), "paxiom-receipts-python/0.7.0")
+        self.assertEqual(req_hdrs_low.get("user-agent"), "paxiom-receipts-python/0.7.1")
         self.assertEqual(req_hdrs_low.get("x-api-key"), "pxm_test_key")
 
         bond_mode = "503"
@@ -928,6 +928,7 @@ class TestTrustAttestationAndPadlock(unittest.TestCase):
                 "network": "eip155:8453",
                 "asset": "USDC",
                 "amountAtomic": "100000",
+                "payer": buyer_wallet,
                 "payTo": SELLER_PAY_TO,
                 "settlement": {"status": "verify_only", "transactionHash": None},
             },

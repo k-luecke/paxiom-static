@@ -14,11 +14,14 @@ import {
   encodeAttestationHeader,
   PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS
 } from './attestation.mjs';
+import { verifyDeliveryWitnessSync } from './witness.mjs';
 import {
   isByteArray,
   asUint8Array,
   utf8ToBytes,
   bytesToUtf8,
+  bytesToBase64,
+  base64ToBytes,
   decodeFlexibleBase64JsonObject
 } from './bytes.mjs';
 import { normalizePayToId } from './schema.mjs';
@@ -1613,6 +1616,45 @@ async function readBoundedBytes(response, maxBytes) {
   return { ok: true, bytes: new Uint8Array(0) };
 }
 
+function resolveWitnessRelayEndpoint(rawRelayUrl) {
+  if (typeof rawRelayUrl !== 'string' || !rawRelayUrl.trim()) {
+    throw new TypeError('witness.relayUrl must be a non-empty https:// (or loopback http://) URL string');
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawRelayUrl.trim());
+  } catch {
+    throw new TypeError(`Invalid witness.relayUrl: ${rawRelayUrl}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new TypeError('witness.relayUrl must not contain embedded credentials');
+  }
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname))) {
+    throw new TypeError(
+      'witness.relayUrl must use https:// (plaintext http:// is permitted only on loopback for local tests)'
+    );
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, '');
+  if (cleanPath.endsWith('/v1/witness/relay')) {
+    return `${parsed.origin}${cleanPath}`;
+  }
+  return `${parsed.origin}${cleanPath}/v1/witness/relay`;
+}
+
+function resolveMatchingPayerRecipient(rawBuyerRecipient, receipt) {
+  if (typeof rawBuyerRecipient !== 'string' || !rawBuyerRecipient.trim()) return null;
+  const candidate = rawBuyerRecipient.trim();
+  const payer =
+    receipt &&
+    receipt.payload &&
+    receipt.payload.payment &&
+    typeof receipt.payload.payment.payer === 'string'
+      ? receipt.payload.payment.payer.trim()
+      : '';
+  if (!payer) return null;
+  return normalizePayToId(candidate) === normalizePayToId(payer) ? candidate : null;
+}
+
 /**
  * Wrap `fetch` with Gate 1 (`evaluatePreSignPolicy`) + caller wallet signer + Gate 2 (`evaluateDeliveryArbiter`).
  * Prevents redirects (`redirect: 'error'`) so signed `PAYMENT-SIGNATURE` headers never leak cross-origin.
@@ -1623,6 +1665,7 @@ export function createGuardedFetch(options = {}) {
     ledger = createMemorySpendLedger(),
     signPayment,
     fetchImpl = globalThis.fetch,
+    witness: defaultWitness,
     expectedIssuerPublicKeys,
     trustedVerifierPublicKeys,
     trustedRootPublicKeys,
@@ -1646,6 +1689,9 @@ export function createGuardedFetch(options = {}) {
   }
   if (typeof fetchImpl !== 'function') {
     throw new TypeError('createGuardedFetch requires a valid fetch implementation');
+  }
+  if (defaultWitness && typeof defaultWitness === 'object' && defaultWitness.enabled !== false) {
+    resolveWitnessRelayEndpoint(defaultWitness.relayUrl);
   }
 
   return async function guardedFetch(urlOrRequest, init = {}, callOverrides = {}) {
@@ -1680,6 +1726,8 @@ export function createGuardedFetch(options = {}) {
         response: null,
         bodyBytes: new Uint8Array(0),
         data: null,
+        witnessToken: null,
+        witness: null,
         fraudReport: null,
         refundVoucher: null
       };
@@ -1704,12 +1752,14 @@ export function createGuardedFetch(options = {}) {
         response: null,
         bodyBytes: new Uint8Array(0),
         data: null,
+        witnessToken: null,
+        witness: null,
         fraudReport: null,
         refundVoucher: null
       };
     }
 
-    const execBoundedFetch = async (extraHeaders = null) => {
+    const buildMergedHeaders = (extraHeaders = null) => {
       const baseHeaders = new Headers(
         init.headers || (typeof urlOrRequest === 'object' && urlOrRequest.headers) || {}
       );
@@ -1718,6 +1768,11 @@ export function createGuardedFetch(options = {}) {
           if (v !== undefined && v !== null) baseHeaders.set(k, String(v));
         }
       }
+      return baseHeaders;
+    };
+
+    const execBoundedFetch = async (extraHeaders = null) => {
+      const baseHeaders = buildMergedHeaders(extraHeaders);
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
@@ -1745,6 +1800,8 @@ export function createGuardedFetch(options = {}) {
         response: initialRes,
         bodyBytes: rawBytes,
         data: null,
+        witnessToken: null,
+        witness: null,
         fraudReport: null,
         refundVoucher: null
       };
@@ -1781,6 +1838,8 @@ export function createGuardedFetch(options = {}) {
         response: initialRes,
         bodyBytes: new Uint8Array(0),
         data: null,
+        witnessToken: null,
+        witness: null,
         fraudReport: null,
         refundVoucher: null
       };
@@ -1814,16 +1873,121 @@ export function createGuardedFetch(options = {}) {
       throw err;
     }
 
-    // Execute paid HTTP request (redirect: 'error' prevents credential/payment header leakage)
+    const effectiveWitness =
+      callOverrides.witness !== undefined ? callOverrides.witness : defaultWitness;
+    const useWitness = Boolean(
+      effectiveWitness &&
+      typeof effectiveWitness === 'object' &&
+      effectiveWitness.enabled !== false &&
+      effectiveWitness.relayUrl
+    );
+
+    // Execute paid HTTP request (either witnessed via POST /v1/witness/relay or direct)
     let paidRes;
+    let witnessToken = null;
+    let witnessObj = null;
     try {
-      paidRes = await execBoundedFetch(signedHeaders);
+      if (useWitness) {
+        const relayEndpoint = resolveWitnessRelayEndpoint(effectiveWitness.relayUrl);
+        const witnessFetch = effectiveWitness.fetchImpl || effectiveWitness.fetch || fetchImpl;
+        const mergedHdrs = buildMergedHeaders(signedHeaders);
+        const forwardHeaders = {};
+        mergedHdrs.forEach((v, k) => {
+          forwardHeaders[String(k).toLowerCase()] = String(v);
+        });
+        const relayPayload = {
+          url: targetUrl,
+          method,
+          headers: forwardHeaders,
+          bodyBase64: reqBodyBytes !== undefined ? bytesToBase64(reqBodyBytes) : null
+        };
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        let relayHttpRes;
+        try {
+          relayHttpRes = await witnessFetch(relayEndpoint, {
+            method: 'POST',
+            headers: {
+              accept: 'application/json',
+              'content-type': 'application/json'
+            },
+            body: JSON.stringify(relayPayload),
+            redirect: 'error',
+            signal: init.signal || ctrl.signal
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+
+        const maxRelayEnvelopeBytes = Math.ceil((maxResponseBytes * 4) / 3) + 131072;
+        const relayRead = await readBoundedBytes(relayHttpRes, maxRelayEnvelopeBytes);
+        if (!relayRead.ok) {
+          throw new Error('Witness relay response exceeded size limit');
+        }
+        let relayJson = null;
+        try {
+          relayJson = JSON.parse(bytesToUtf8(relayRead.bytes));
+        } catch {
+          relayJson = null;
+        }
+        if (
+          relayHttpRes.status < 200 ||
+          relayHttpRes.status >= 300 ||
+          !relayJson ||
+          relayJson.ok !== true ||
+          !relayJson.response ||
+          typeof relayJson.response !== 'object' ||
+          typeof relayJson.witnessToken !== 'string' ||
+          !relayJson.witnessToken.trim()
+        ) {
+          const errCode =
+            (relayJson && relayJson.error && relayJson.error.code) || `http_${relayHttpRes.status}`;
+          throw new Error(`Witness relay failed (${errCode})`);
+        }
+
+        const rawRelayBodyB64 =
+          typeof relayJson.response.bodyBase64 === 'string' ? relayJson.response.bodyBase64.trim() : '';
+        const decodedRelayBytes = rawRelayBodyB64 ? base64ToBytes(rawRelayBodyB64) : new Uint8Array(0);
+
+        const witCheck = verifyDeliveryWitnessSync(relayJson.witnessToken.trim(), {
+          expectedUrl: targetUrl,
+          expectedMethod: method,
+          expectedBodyBytes: decodedRelayBytes,
+          ...(effectiveWitness.trustedWitnessPublicKeys !== undefined
+            ? { trustedWitnessPublicKeys: effectiveWitness.trustedWitnessPublicKeys }
+            : {}),
+          ...(effectiveNowMs !== undefined ? { nowMs: effectiveNowMs } : {})
+        });
+        if (!witCheck.valid) {
+          throw new Error(`Witness verification failed (${witCheck.code}): ${witCheck.reason}`);
+        }
+
+        witnessToken = relayJson.witnessToken.trim();
+        witnessObj = witCheck.witness;
+
+        const upStatus = Number(relayJson.response.status) || 502;
+        const upHeaders = new Headers();
+        if (relayJson.response.headers && typeof relayJson.response.headers === 'object') {
+          for (const [hk, hv] of Object.entries(relayJson.response.headers)) {
+            if (hv !== undefined && hv !== null) {
+              upHeaders.set(hk, String(hv));
+            }
+          }
+        }
+        const isNullBodyStatus = upStatus === 204 || upStatus === 205 || upStatus === 304;
+        paidRes = new Response(
+          isNullBodyStatus && decodedRelayBytes.byteLength === 0 ? null : decodedRelayBytes,
+          { status: upStatus, headers: upHeaders }
+        );
+      } else {
+        paidRes = await execBoundedFetch(signedHeaders);
+      }
     } catch (err) {
       // Transport error after signing: keep irreversible exact outlay counted, release escrow hold
       const finality = preSign.challenge.scheme === 'exact' ? 'irreversible_exact' : 'escrow_hold';
       ledger.release(preSign.reservationId, {
         recordFailure: true,
-        failureReason: 'network_error_after_sign',
+        failureReason: useWitness ? 'witness_relay_error' : 'network_error_after_sign',
         retainOutlayInBudget: finality === 'irreversible_exact',
         maxConsecutiveFailures: policy.maxConsecutiveFailures,
         cooldownMs: policy.cooldownMs
@@ -1875,6 +2039,12 @@ export function createGuardedFetch(options = {}) {
       }
     );
 
+    arbiter.witnessToken = witnessToken;
+    arbiter.witness = witnessObj;
+    if (arbiter.fraudEvidence && witnessToken) {
+      arbiter.fraudEvidence.witnessToken = witnessToken;
+    }
+
     const effectiveAutoReport =
       callOverrides.autoReportFraud !== undefined ? callOverrides.autoReportFraud : autoReportFraud;
     let fraudReport = null;
@@ -1890,17 +2060,22 @@ export function createGuardedFetch(options = {}) {
       if (autoOpts.enabled !== false) {
         try {
           const reportFetchImpl = autoOpts.fetchImpl || autoOpts.fetch || fetchImpl;
+          const safeBuyerRecipient = resolveMatchingPayerRecipient(
+            autoOpts.buyerRecipient,
+            arbiter.receipt
+          );
           const report = await submitFraudProof(
             {
               origin: originCheck.origin,
               receipt: arbiter.receipt,
-              ...(paidBodyRead.ok ? { observedBodyBytes: rawPaidBytes } : {}),
-              ...(!isByteArray(arbiter.parsedOutput) && arbiter.parsedOutput !== undefined
+              ...(paidBodyRead.ok ? { observedBodyBase64: bytesToBase64(rawPaidBytes) } : {}),
+              ...(!isByteArray(arbiter.parsedOutput) &&
+              arbiter.parsedOutput !== undefined &&
+              arbiter.parsedOutput !== null
                 ? { observedOutput: arbiter.parsedOutput }
                 : {}),
-              ...(typeof autoOpts.buyerRecipient === 'string' && autoOpts.buyerRecipient.trim()
-                ? { buyerRecipient: autoOpts.buyerRecipient.trim() }
-                : {}),
+              ...(witnessToken ? { witnessToken } : {}),
+              ...(safeBuyerRecipient ? { buyerRecipient: safeBuyerRecipient } : {}),
               fraudEvidence: arbiter.fraudEvidence
             },
             {
@@ -1939,6 +2114,8 @@ export function createGuardedFetch(options = {}) {
       response: paidRes,
       bodyBytes: paidBodyRead.ok ? rawPaidBytes : new Uint8Array(0),
       data: arbiter.parsedOutput,
+      witnessToken,
+      witness: witnessObj,
       fraudReport,
       refundVoucher
     };

@@ -1,12 +1,20 @@
-# Paxiom Receipt v0 (`@paxiom/receipts` `v0.7.0` & `paxiom-receipts` `v0.7.0`)
+# Paxiom Receipt v0 (`@paxiom/receipts` `v0.7.1` & `paxiom-receipts` `v0.7.1`)
 
-**License:** MIT · **Status:** Open protocol specification, conformance vectors, zero-dependency Node.js (ESM + CommonJS), Cloudflare Workers / WebCrypto (`@paxiom/receipts/web`), Rolling Trust Attestation Verifier (`paxiom.attestation.v0`), Buyer Policy Firewall & Bonded Recourse Client (`@paxiom/receipts/guard`), Offline MPT & EIP-1186 Proofs (`@paxiom/receipts/proofs`), Cloud Audit Vault Client (`@paxiom/receipts/cloud`), & Python SDKs (`x402` + `MPP`), and free public reference verifier & reputation/bond directory (`https://api.paxiom.org`).
+**License:** MIT · **Status:** Open protocol specification, conformance vectors, zero-dependency Node.js (ESM + CommonJS), Cloudflare Workers / WebCrypto (`@paxiom/receipts/web`), Rolling Trust Attestation Verifier (`paxiom.attestation.v0`), Delivery Witness Verifier (`paxiom.witness.v0`), Buyer Policy Firewall & Bonded Recourse Client (`@paxiom/receipts/guard`), Offline MPT & EIP-1186 Proofs (`@paxiom/receipts/proofs`), Cloud Audit Vault Client (`@paxiom/receipts/cloud`), & Python SDKs (`x402` + `MPP`), and free public reference verifier, delivery witness relay & reputation/bond directory (`https://api.paxiom.org`).
 
 > **x402 proves a payment. Paxiom proves what the payment bought.**
 
-A **`paxiom.receipt.v0` delivery receipt** binds **HTTP request, `x402` or Machine Payments Protocol (`MPP`) payment terms, settlement claim, and delivered response payload** into a single Ed25519-signed envelope carried in `Payment-Receipt` (and `X-Paxiom-Receipt`). Together with short-lived **`paxiom.attestation.v0` Rolling Trust Attestations** (`X-Paxiom-Attestation`), it is **100% open, free, and vendor-neutral**: any `x402` or `MPP` resource server on Base, EVM, Circle Arc, Tempo, Stripe SPT, or Solana can mint receipts and attach trust badges with zero dependencies, and any buyer wallet or agent router can verify both offline in `<0.4 ms` with only a public key.
+A **`paxiom.receipt.v0` delivery receipt** binds **HTTP request, `x402` or Machine Payments Protocol (`MPP`) payment terms, settlement claim, and delivered response payload** into a single Ed25519-signed envelope carried in `Payment-Receipt` (and `X-Paxiom-Receipt`). Together with short-lived **`paxiom.attestation.v0` Rolling Trust Attestations** (`X-Paxiom-Attestation`) and **`paxiom.witness.v0` Delivery Witness Tokens** (`POST /v1/witness/relay`), it is **100% open, free, and vendor-neutral**: any `x402` or `MPP` resource server on Base, EVM, Circle Arc, Tempo, Stripe SPT, or Solana can mint receipts and attach trust badges with zero dependencies, and any buyer wallet or agent router can verify both offline in `<0.4 ms` with only a public key.
 
 See [`x402-delivery-receipt-extension.md`](./x402-delivery-receipt-extension.md) for the formal **`x402` v2 `delivery-receipt` & `paxiom.attestation.v0` extension specification**.
+
+## What's New in `v0.7.1`
+
+- **Witnessed Delivery Relay (`POST /v1/witness/relay`) & Offline `paxiom.witness.v0` Verifier (`verifyDeliveryWitnessSync`, `verifyDeliveryWitness`, `verify_delivery_witness`):**
+  - SSRF-hardened public gateway relay (`validatePublicHttpsTarget`, dedicated `PAXIOM_WITNESS_SIGNING_KEY_PEM`, `redirect: "manual"`, 20s timeout, 256 KiB cap) proxies a buyer's paid `GET`/`POST` call, observes the raw delivered bytes and seller `Payment-Receipt` (`receiptHash`), and signs an Ed25519 `paxiom.witness.v0` token exposed via `witnessKeys` in `/.well-known/paxiom-keys.json`.
+  - Pure Web-Standard offline verifier (`@paxiom/receipts/witness`, zero `node:*`, zero `Buffer`) and Python `verify_delivery_witness` validate witness schema, freshness, `trustedWitnessPublicKeys`, `bodySha256`, and `receiptHash` offline.
+- **Guarded Witnessed Calls & Payer-Bound Bonded Recourse (`createGuardedFetch({ witness: { relayUrl } })`, `create_guarded_opener(witness_relay_url=...)`):**
+  - Routes paid calls transparently through `POST {relayUrl}/v1/witness/relay`, rebuilds the HTTP response so Gate 2 runs unchanged, attaches `witnessToken` to the outcome and `fraudEvidence`, and forwards `witnessToken` + `observedBodyBase64` in `autoReportFraud` / `submitFraudProof` (omitting `buyerRecipient` unless it matches `receipt.payload.payment.payer`, and handling `202` `disputeRecorded: true` responses gracefully).
 
 ## What's New in `v0.7.0`
 

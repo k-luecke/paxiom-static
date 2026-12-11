@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Paxiom Receipt Verifier",
-    "version": "0.7.0",
+    "version": "0.7.1",
     "x-status": "live",
     "description": "Free public reference verifier, counter-attestation utility, rolling trust attestation & bonded seller directory, and x402 pre-payment readiness scanner for paxiom.receipt.v0 and paxiom.attestation.v0 \u2014 open MIT proof-bound Ed25519 delivery receipts and pre-payment seller trust badges for x402-paid and agentic APIs.\n\n- **Free offline verification (`POST /v1/receipt/verify`):** verifies receipt structure, Ed25519 signature over canonical JSON, signer authorization (`expectedIssuerPublicKeys` / `expectedPayTo`), `jcs-sha256` or `raw-sha256` output-hash binding, and honest settlement/evidence status with zero RPC calls (`settlement_claimed_not_checked` is never reported as `verified`).\n- **Free rate-limited live on-chain settlement verification (`POST /v1/receipt/verify-live`):** verifies canonical Base Mainnet (`eip155:8453`) and Base Sepolia (`eip155:84532`) USDC `Transfer` logs via multi-RPC failover and emits an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`).\n- **Free rate-limited pre-payment seller readiness scan (`POST /v1/x402/preflight`):** SSRF-hardened preflight scanner that probes an untrusted x402 endpoint before payment, verifying canonical Circle USDC asset address, EIP-712 domain parameters, `payTo` manifest consistency, and `Payment-Receipt` / `X-Paxiom-Receipt` readiness.\n- **Rolling Trust Attestations, Bonded Seller Recourse & Public Directory (`POST /v1/attestation/renew`, `POST /v1/reputation/fraud-proof`, `GET /v1/reputation`, `GET /v1/reputation/leaderboard`, `GET /v1/bonds/status`, `POST /v1/bonds/sync`, `GET /v1/directory/feed`, `GET /v1/badge.svg`):** short-lived `paxiom.attestation.v0` seller trust badges verifiable offline in `<0.4 ms` against `PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS`, public authority-attested seller reputation summaries (`tier`, `organicScore`, `fulfillmentBps`, `bondedMaxPerCallAtomic`), signed EIP-712 `RefundVoucherV0` recourse on verified delivery fraud against bonded sellers, ecosystem catalog feeds, and live SVG status shields.",
     "contact": {
@@ -130,7 +130,7 @@
                 "example": {
                   "ok": true,
                   "service": "paxiom-receipt-verifier",
-                  "version": "0.7.0"
+                  "version": "0.7.1"
                 }
               }
             }
@@ -670,10 +670,91 @@
         }
       }
     },
+    "/v1/witness/relay": {
+      "post": {
+        "summary": "Relay a paid x402 / MPP request and issue an Ed25519 paxiom.witness.v0 delivery witness token",
+        "description": "Proxies a buyer's paid GET or POST request to a public HTTPS seller endpoint (SSRF-hardened via validatePublicHttpsTarget, redirect: manual, 20s timeout, 256 KiB request & response body caps, allow-listed payment/content headers) and returns the raw delivered response bytes alongside an Ed25519-signed paxiom.witness.v0 witness token authenticating the exact bytes and seller receiptHash observed by the gateway. Active only when PAXIOM_WITNESS_SIGNING_KEY_PEM is configured (returns 404 otherwise).",
+        "operationId": "relayDeliveryWitness",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "Target public https:// seller URL."
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET", "POST"],
+                    "default": "GET",
+                    "description": "HTTP method to relay (GET or POST)."
+                  },
+                  "headers": {
+                    "type": "object",
+                    "additionalProperties": { "type": "string" },
+                    "description": "Forwarded request headers (strictly allow-listed to payment-signature, x-payment, content-type, accept, authorization)."
+                  },
+                  "bodyBase64": {
+                    "type": ["string", "null"],
+                    "description": "Optional base64-encoded request body bytes for POST requests (<= 256 KiB), or null."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Relayed seller HTTP response and signed paxiom.witness.v0 delivery witness token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["ok", "response", "witnessToken", "witness"],
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "response": {
+                      "type": "object",
+                      "required": ["status", "headers", "bodyBase64"],
+                      "properties": {
+                        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                        "headers": {
+                          "type": "object",
+                          "additionalProperties": { "type": "string" }
+                        },
+                        "bodyBase64": {
+                          "type": "string",
+                          "description": "RFC 4648 base64-encoded raw HTTP response body bytes returned by the seller."
+                        }
+                      }
+                    },
+                    "witnessToken": {
+                      "type": "string",
+                      "description": "Unpadded base64url-encoded paxiom.witness.v0 JSON token ready for submitFraudProof."
+                    },
+                    "witness": { "$ref": "#/components/schemas/DeliveryWitnessV0" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid URL, method, headers, base64 body, or SSRF-blocked target." },
+          "404": { "description": "Delivery witness relay is not enabled on this host." },
+          "413": { "description": "Request body exceeds 256 KiB." },
+          "429": { "description": "Per-IP rate limit exceeded (RATE_LIMIT_WITNESS_PER_MIN, default 60/min)." },
+          "502": { "description": "Upstream seller unreachable, redirected, or returned > 256 KiB body." },
+          "504": { "description": "Upstream seller request timed out (20s)." }
+        }
+      }
+    },
     "/v1/reputation/fraud-proof": {
       "post": {
         "summary": "Submit a cryptographic delivery fraud evidence bundle",
-        "description": "Ingests a non-repudiable cryptographic delivery fraud proof (such as a seller-signed Payment-Receipt whose delivered payload violated contract/schema expectations or a FraudEvidenceRecord emitted by Gate 2 @paxiom/receipts/guard evaluateDeliveryArbiter). When the seller holds active tier=\"bonded\" USDC coverage and a valid buyerRecipient EVM address is supplied, returns a signed EIP-712 RefundVoucherV0 redeemable on-chain.",
+        "description": "Ingests a cryptographic delivery fraud proof (seller-signed paxiom.receipt.v0 receipt + either a self-contradictory 5xx charge or observedBodyBase64 authenticated by a trusted paxiom.witness.v0 witnessToken from POST /v1/witness/relay). When witnessed delivery fraud or seller self-contradiction is verified against an active tier=\"bonded\" seller with confirmed on-chain USDC settlement, slashes the seller and returns a payer-bound EIP-712 RefundVoucherV0 issued exclusively to receipt.payload.payment.payer. Unwitnessed output mismatches return HTTP 202 with disputeRecorded=true without slashing or issuing a voucher.",
         "operationId": "submitReputationFraudProof",
         "requestBody": {
           "required": true,
@@ -704,10 +785,14 @@
                     "type": "string",
                     "description": "Standard base64-encoded raw HTTP response body bytes observed by the buyer."
                   },
+                  "witnessToken": {
+                    "type": "string",
+                    "description": "Unpadded base64url-encoded paxiom.witness.v0 delivery witness token returned by POST /v1/witness/relay authenticating observedBodyBase64 and receiptHash."
+                  },
                   "buyerRecipient": {
                     "type": "string",
                     "pattern": "^0x[0-9a-fA-F]{40}$",
-                    "description": "Optional 0x EVM buyer wallet address to designate as the recipient on an issued RefundVoucherV0."
+                    "description": "Optional 0x EVM buyer wallet address; when provided, must equal receipt.payload.payment.payer (omit to default to receipt.payload.payment.payer)."
                   },
                   "fraudEvidence": {
                     "type": "object",
@@ -720,7 +805,7 @@
         },
         "responses": {
           "200": {
-            "description": "Fraud evidence evaluated and recorded (includes optional signed RefundVoucherV0 when a bonded seller is slashed).",
+            "description": "Verified fraud evidence evaluated and slashed (includes payer-bound RefundVoucherV0 when a bonded seller's on-chain settlement is confirmed).",
             "content": {
               "application/json": {
                 "schema": {
@@ -730,9 +815,11 @@
                     "accepted": { "type": "boolean" },
                     "slashed": {
                       "type": "boolean",
-                      "description": "True when verified non-repudiable fraud against an active bonded seller triggered bond slashing."
+                      "description": "True when verified witnessed delivery fraud or seller self-contradiction triggered slashing."
                     },
                     "code": { "type": "string" },
+                    "reasonCode": { "type": "string" },
+                    "voucherSkippedReason": { "type": ["string", "null"] },
                     "refundVoucher": { "$ref": "#/components/schemas/RefundVoucherV0" },
                     "reputation": { "$ref": "#/components/schemas/SellerReputationSummary" }
                   }
@@ -740,7 +827,25 @@
               }
             }
           },
+          "202": {
+            "description": "Unwitnessed output mismatch recorded as a dispute without slashing or issuing a refund voucher.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "slashed": { "type": "boolean", "example": false },
+                    "disputeRecorded": { "type": "boolean", "example": true },
+                    "reasonCode": { "type": "string", "example": "unwitnessed_output_mismatch" },
+                    "refundVoucher": { "type": "null" }
+                  }
+                }
+              }
+            }
+          },
           "400": { "description": "Malformed or cryptographically unverifiable fraud proof." },
+          "422": { "description": "Invalid/untrusted/expired/replayed witnessToken or buyerRecipient differs from receipt.payload.payment.payer." },
           "429": { "description": "Per-IP rate limit exceeded." }
         }
       }
@@ -1459,6 +1564,76 @@
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]+$",
             "description": "65-byte EIP-712 secp256k1 signature authorizing the on-chain USDC refund claim."
+          }
+        }
+      },
+      "DeliveryWitnessV0": {
+        "type": "object",
+        "description": "Ed25519-signed delivery witness attestation (paxiom.witness.v0) issued by POST /v1/witness/relay binding HTTP request metadata, raw delivered response bytes digest, and seller receiptHash.",
+        "additionalProperties": false,
+        "required": ["witnessVersion", "payload", "signature"],
+        "properties": {
+          "witnessVersion": {
+            "type": "string",
+            "enum": ["paxiom.witness.v0"]
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["witnessId", "observedAt", "request", "response", "receiptHash", "witness"],
+            "properties": {
+              "witnessId": { "type": "string", "minLength": 1 },
+              "observedAt": { "type": "string", "format": "date-time" },
+              "request": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["method", "url", "requestBodySha256"],
+                "properties": {
+                  "method": { "type": "string", "enum": ["GET", "POST"] },
+                  "url": { "type": "string", "minLength": 8 },
+                  "requestBodySha256": {
+                    "type": ["string", "null"],
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "response": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "contentType", "byteLength", "bodySha256"],
+                "properties": {
+                  "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                  "contentType": { "type": ["string", "null"] },
+                  "byteLength": { "type": "integer", "minimum": 0 },
+                  "bodySha256": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" }
+                }
+              },
+              "receiptHash": {
+                "type": ["string", "null"],
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "witness": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "keyId"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "uri": { "type": "string", "minLength": 1 },
+                  "keyId": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          },
+          "signature": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["algorithm", "keyId", "publicKey", "value"],
+            "properties": {
+              "algorithm": { "type": "string", "enum": ["ed25519"] },
+              "keyId": { "type": "string", "minLength": 1 },
+              "publicKey": { "type": "string", "minLength": 40 },
+              "value": { "type": "string", "minLength": 80 }
+            }
           }
         }
       }

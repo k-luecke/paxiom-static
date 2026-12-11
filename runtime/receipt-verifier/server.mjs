@@ -1,4 +1,4 @@
-// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.7.0):
+// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.7.1):
 //   - Offline routes (`/health`, `/version`, `/v1/receipt/demo`, `POST /v1/receipt/verify`,
 //     `GET /.well-known/x402-keys.json`, `GET /.well-known/paxiom-keys.json`, `POST /mcp`)
 //     are always active with zero env vars and zero external calls.
@@ -6,14 +6,23 @@
 //     `POST /v1/x402/preflight`) activate when `LIVE_VERIFY_ENABLED=true` (enabled by
 //     default on Render). Commercial x402/API-key gating is disabled by default on the
 //     public reference host unless `PAXIOM_COMMERCIAL_GATE_ENABLED=true` is explicitly set.
+//   - Delivery witness relay (`POST /v1/witness/relay`, `paxiom.witness.v0`) activates ONLY
+//     when `PAXIOM_WITNESS_SIGNING_KEY_PEM` is configured.
 import crypto from 'node:crypto';
 import http from 'node:http';
+import https from 'node:https';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { verifyReceipt, RECEIPT_VERSION } from '../../standards/receipts/v0/src/verify.mjs';
-import { issueReceipt, publicKeyFromPrivateKey } from '../../standards/receipts/v0/src/issue.mjs';
+import {
+  issueReceipt,
+  normalizeEd25519PrivateKey,
+  publicKeyFromPrivateKey
+} from '../../standards/receipts/v0/src/issue.mjs';
+import { canonicalize } from '../../standards/receipts/v0/src/canonicalize.mjs';
 import { sha256Hex } from '../../standards/receipts/v0/src/hash.mjs';
 import { normalizeAttestationOrigin } from '../../standards/receipts/v0/src/attestation.mjs';
+import { WITNESS_VERSION } from '../../standards/receipts/v0/src/witness.mjs';
 import {
   verifyOnchainUsdcSettlement,
   getSupportedNetworkConfig,
@@ -29,6 +38,7 @@ import {
 import {
   validateTargetUrlLexical,
   validatePublicHttpsTarget,
+  buildPinnedHttpsRequestOptions,
   runX402Preflight
 } from './x402-preflight.mjs';
 import { handleMcpHttpRequest, buildMcpServerCard } from './mcp-http.mjs';
@@ -47,12 +57,36 @@ import { createCloudAuditVault } from './cloud-vault.mjs';
 import { createVaultReplicaHub } from './vault-replica.mjs';
 import { createQuantApiService } from './quant-api.mjs';
 
-export const RUNTIME_VERSION = '0.7.0';
+export const RUNTIME_VERSION = '0.7.1';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 const MAX_DRAIN_AFTER_413 = 64 * 1024; // bounded post-413 drain window before destroying socket
 const MAX_RATE_LIMIT_BUCKETS = 4096;
 const AUTHORITY_PROXY_TIMEOUT_MS = 10_000;
 const AUTHORITY_TELEMETRY_TIMEOUT_MS = 5_000;
+const WITNESS_UPSTREAM_TIMEOUT_MS = 20_000;
+
+const WITNESS_ALLOWED_METHODS = new Set(['GET', 'POST']);
+const WITNESS_ALLOWED_REQUEST_HEADERS = new Set([
+  'payment-signature',
+  'x-payment',
+  'content-type',
+  'accept',
+  'authorization'
+]);
+const WITNESS_STRIPPED_RESPONSE_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+  'te',
+  'trailer',
+  'upgrade',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'set-cookie',
+  'set-cookie2',
+  'content-encoding',
+  'content-length'
+]);
 
 const AUTHORITY_PROXY_POST_PATHS = new Set([
   '/v1/attestation/renew',
@@ -220,7 +254,10 @@ function createFunnelStats() {
       mcpToolCalls: {
         verify_receipt: 0,
         explain_receipt: 0,
-        get_x402_verifier_info: 0
+        get_x402_verifier_info: 0,
+        verify_trust_attestation: 0,
+        check_seller_reputation: 0,
+        submit_fraud_proof: 0
       }
     },
     offlineVerify: {
@@ -248,6 +285,13 @@ function createFunnelStats() {
       verdictProceed: 0,
       verdictCaution: 0,
       verdictBlock: 0
+    },
+    witnessRelay: {
+      calls: 0,
+      rateLimited: 0,
+      ssrfOrLexicalBlocked: 0,
+      upstreamErrors: 0,
+      relayedOk: 0
     },
     commercial: {
       billingPlansReads: 0,
@@ -279,6 +323,7 @@ function snapshotFunnelStats(stats, replicaSnapshot = null) {
     offlineVerify: { ...stats.offlineVerify },
     verifyLive: { ...stats.verifyLive },
     x402Preflight: { ...stats.x402Preflight },
+    witnessRelay: { ...stats.witnessRelay },
     commercial: {
       ...stats.commercial,
       checkoutsByPlan: { ...stats.commercial.checkoutsByPlan },
@@ -290,6 +335,7 @@ function snapshotFunnelStats(stats, replicaSnapshot = null) {
 function buildRootServiceIndex(env = process.env) {
   const liveEnabled = isFlagEnabled(env.LIVE_VERIFY_ENABLED) || isFlagEnabled(env.X402_ENABLED);
   const x402Enabled = isFlagEnabled(env.X402_ENABLED);
+  const witnessEnabled = Boolean(getConfiguredWitnessKey(env));
   return {
     ok: true,
     service: 'paxiom-receipt-verifier',
@@ -319,6 +365,7 @@ function buildRootServiceIndex(env = process.env) {
       freeOfflineVerify: 'POST /v1/receipt/verify',
       demoFixtures: 'GET /v1/receipt/demo',
       remoteMcp: 'POST /mcp',
+      ...(witnessEnabled ? { deliveryWitnessRelay: 'POST /v1/witness/relay' } : {}),
       ...(liveEnabled
         ? {
             liveOnchainVerify: 'POST /v1/receipt/verify-live',
@@ -356,7 +403,8 @@ const RENDER_PRODUCTION_DEFAULTS = Object.freeze({
   X402_RESOURCE_URL: 'https://api.paxiom.org/v1/receipt/verify-live',
   X402_PREFLIGHT_RESOURCE_URL: 'https://api.paxiom.org/v1/x402/preflight',
   RATE_LIMIT_VERIFY_LIVE_PER_MIN: '60',
-  RATE_LIMIT_PREFLIGHT_PER_MIN: '30'
+  RATE_LIMIT_PREFLIGHT_PER_MIN: '30',
+  RATE_LIMIT_WITNESS_PER_MIN: '60'
 });
 
 export function resolveRuntimeEnv(rawEnv = process.env) {
@@ -382,6 +430,7 @@ export function resolveRuntimeEnv(rawEnv = process.env) {
 function buildVersionPayload(env = process.env) {
   const liveEnabled = isFlagEnabled(env.LIVE_VERIFY_ENABLED) || isFlagEnabled(env.X402_ENABLED);
   const x402Enabled = isFlagEnabled(env.X402_ENABLED);
+  const witnessEnabled = Boolean(getConfiguredWitnessKey(env));
   return {
     service: 'paxiom-receipt-verifier',
     version: RUNTIME_VERSION,
@@ -411,13 +460,15 @@ function buildVersionPayload(env = process.env) {
       liveSettlementVerification: liveEnabled,
       x402Preflight: liveEnabled,
       x402PaymentGating: x402Enabled,
-      counterAttestation: Boolean(getConfiguredPaxiomKey(env))
+      counterAttestation: Boolean(getConfiguredPaxiomKey(env)),
+      deliveryWitnessRelay: witnessEnabled
     },
     rateLimits: liveEnabled && !x402Enabled
       ? {
           windowSeconds: Math.max(1, Math.floor((Number(env.RATE_LIMIT_WINDOW_MS) || 60_000) / 1000)),
           verifyLivePerMinute: parseRateLimit(env.RATE_LIMIT_VERIFY_LIVE_PER_MIN, 60),
-          preflightPerMinute: parseRateLimit(env.RATE_LIMIT_PREFLIGHT_PER_MIN, 30)
+          preflightPerMinute: parseRateLimit(env.RATE_LIMIT_PREFLIGHT_PER_MIN, 30),
+          witnessPerMinute: parseRateLimit(env.RATE_LIMIT_WITNESS_PER_MIN, 60)
         }
       : null,
     endpoints: {
@@ -431,6 +482,7 @@ function buildVersionPayload(env = process.env) {
       stats: 'GET /stats',
       freeOfflineVerify: 'POST /v1/receipt/verify',
       remoteMcp: 'POST /mcp',
+      ...(witnessEnabled ? { deliveryWitnessRelay: 'POST /v1/witness/relay' } : {}),
       ...(liveEnabled ? {
         liveOnchainVerify: 'POST /v1/receipt/verify-live',
         x402SellerPreflight: 'POST /v1/x402/preflight'
@@ -539,6 +591,22 @@ function getConfiguredPaxiomKey(env) {
     const publicKey = publicKeyFromPrivateKey(pem);
     const keyId = env.PAXIOM_SIGNING_KEY_ID || 'paxiom-live-verifier-001';
     return { privateKeyPem: pem, publicKey, keyId };
+  } catch {
+    return null;
+  }
+}
+
+function getConfiguredWitnessKey(env) {
+  const pem = env && env.PAXIOM_WITNESS_SIGNING_KEY_PEM;
+  if (!pem) return null;
+  try {
+    const keyObj = normalizeEd25519PrivateKey(pem);
+    const publicKey = publicKeyFromPrivateKey(keyObj);
+    const keyId =
+      typeof env.PAXIOM_WITNESS_KEY_ID === 'string' && env.PAXIOM_WITNESS_KEY_ID.trim()
+        ? env.PAXIOM_WITNESS_KEY_ID.trim()
+        : 'paxiom-witness-key-1';
+    return { privateKeyPem: pem, keyObj, publicKey, keyId };
   } catch {
     return null;
   }
@@ -1322,10 +1390,572 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
   }
 }
 
+function decodeStrictFlexibleBase64Buffer(rawStr) {
+  if (typeof rawStr !== 'string') return null;
+  const trimmed = rawStr.trim();
+  if (!trimmed) return Buffer.alloc(0);
+  if (trimmed.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) {
+    const buf = Buffer.from(trimmed, 'base64');
+    if (buf.toString('base64') === trimmed) return buf;
+  }
+  if (/^[A-Za-z0-9_-]+={0,2}$/.test(trimmed)) {
+    const unpadded = trimmed.replace(/=+$/, '');
+    if (unpadded.length % 4 !== 1) {
+      const buf = Buffer.from(unpadded, 'base64url');
+      if (buf.toString('base64url') === unpadded) return buf;
+    }
+  }
+  return null;
+}
+
+function decodeFlexibleBase64Json(rawStr) {
+  const buf = decodeStrictFlexibleBase64Buffer(rawStr);
+  if (!buf || buf.length === 0) return null;
+  try {
+    const parsed = JSON.parse(buf.toString('utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function computeUpstreamReceiptHash(headersMap) {
+  for (const hName of ['payment-receipt', 'x-paxiom-receipt']) {
+    const rawHdr = headersMap[hName];
+    if (typeof rawHdr !== 'string' || !rawHdr.trim()) continue;
+    const decoded = decodeFlexibleBase64Json(rawHdr);
+    if (
+      decoded &&
+      typeof decoded.receiptVersion === 'string' &&
+      decoded.receiptVersion.length > 0 &&
+      decoded.payload &&
+      typeof decoded.payload === 'object' &&
+      !Array.isArray(decoded.payload)
+    ) {
+      try {
+        const canonicalStr = canonicalize({
+          receiptVersion: decoded.receiptVersion,
+          payload: decoded.payload
+        });
+        return sha256Hex(Buffer.from(canonicalStr, 'utf8'));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function executeWitnessPinnedHttps(target, fullUrl, { method, headers, bodyBuf, timeoutMs, maxBytes }) {
+  return new Promise((resolve, reject) => {
+    const reqOpts = buildPinnedHttpsRequestOptions(target, fullUrl, {
+      method,
+      headers,
+      body: undefined
+    });
+    if (bodyBuf !== null) {
+      reqOpts.headers['content-length'] = String(bodyBuf.length);
+    }
+
+    let settled = false;
+    const fail = (code, message) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(Object.assign(new Error(message), { code }));
+    };
+
+    const req = https.request(reqOpts, (res) => {
+      const rawCl = res.headers && res.headers['content-length'];
+      if (rawCl !== undefined) {
+        const clNum = Number(rawCl);
+        if (Number.isFinite(clNum) && clNum > maxBytes) {
+          res.destroy();
+          req.destroy();
+          fail('upstream_response_too_large', `Upstream response body exceeds ${maxBytes / 1024} KiB limit.`);
+          return;
+        }
+      }
+
+      const outHeaders = Object.create(null);
+      for (const [k, v] of Object.entries(res.headers || {})) {
+        const lk = k.toLowerCase();
+        if (v !== undefined && !WITNESS_STRIPPED_RESPONSE_HEADERS.has(lk)) {
+          outHeaders[lk] = Array.isArray(v) ? v.join(', ') : String(v);
+        }
+      }
+
+      const chunks = [];
+      let total = 0;
+
+      res.on('data', (chunk) => {
+        if (settled) return;
+        total += chunk.length;
+        if (total > maxBytes) {
+          chunks.length = 0;
+          res.destroy();
+          req.destroy();
+          fail('upstream_response_too_large', `Upstream response body exceeds ${maxBytes / 1024} KiB limit.`);
+          return;
+        }
+        chunks.push(chunk);
+      });
+
+      res.on('end', () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({
+          status: Number(res.statusCode) || 0,
+          headers: outHeaders,
+          bodyBuf: Buffer.concat(chunks)
+        });
+      });
+
+      res.on('close', () => {
+        if (!settled && !res.complete) {
+          fail('upstream_unreachable', 'Upstream connection closed prematurely before response completed.');
+        }
+      });
+
+      res.on('error', () => {
+        fail('upstream_unreachable', 'Error reading upstream seller response.');
+      });
+    });
+
+    const timer = setTimeout(() => {
+      req.destroy();
+      fail('upstream_timeout', 'Upstream seller request timed out.');
+    }, timeoutMs);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+
+    req.on('error', () => {
+      fail('upstream_unreachable', 'Failed to reach upstream seller endpoint.');
+    });
+
+    if (bodyBuf !== null) req.write(bodyBuf);
+    req.end();
+  });
+}
+
+async function executeWitnessFetch(fetchImpl, fullUrl, { method, headers, bodyBuf, timeoutMs, maxBytes }) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  try {
+    const res = await fetchImpl(fullUrl, {
+      method,
+      headers,
+      ...(bodyBuf !== null ? { body: bodyBuf } : {}),
+      redirect: 'manual',
+      signal: ctrl.signal
+    });
+
+    const outHeaders = Object.create(null);
+    if (res.headers && typeof res.headers.forEach === 'function') {
+      res.headers.forEach((v, k) => {
+        const lk = String(k).toLowerCase();
+        if (!WITNESS_STRIPPED_RESPONSE_HEADERS.has(lk)) {
+          outHeaders[lk] = String(v);
+        }
+      });
+    }
+
+    const rawCl = res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-length') : null;
+    if (rawCl !== null && rawCl !== undefined && rawCl !== '') {
+      const clNum = Number(rawCl);
+      if (Number.isFinite(clNum) && clNum > maxBytes) {
+        if (res.body && typeof res.body.cancel === 'function') {
+          try { await res.body.cancel(); } catch { /* ignore */ }
+        }
+        throw Object.assign(new Error(`Upstream response body exceeds ${maxBytes / 1024} KiB limit.`), {
+          code: 'upstream_response_too_large'
+        });
+      }
+    }
+
+    let bodyOut = Buffer.alloc(0);
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        total += buf.length;
+        if (total > maxBytes) {
+          chunks.length = 0;
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw Object.assign(new Error(`Upstream response body exceeds ${maxBytes / 1024} KiB limit.`), {
+            code: 'upstream_response_too_large'
+          });
+        }
+        chunks.push(buf);
+      }
+      bodyOut = Buffer.concat(chunks);
+    } else if (typeof res.arrayBuffer === 'function') {
+      const ab = await res.arrayBuffer();
+      if (ab.byteLength > maxBytes) {
+        throw Object.assign(new Error(`Upstream response body exceeds ${maxBytes / 1024} KiB limit.`), {
+          code: 'upstream_response_too_large'
+        });
+      }
+      bodyOut = Buffer.from(ab);
+    } else if (typeof res.text === 'function') {
+      const txt = await res.text();
+      bodyOut = Buffer.from(txt, 'utf8');
+      if (bodyOut.length > maxBytes) {
+        throw Object.assign(new Error(`Upstream response body exceeds ${maxBytes / 1024} KiB limit.`), {
+          code: 'upstream_response_too_large'
+        });
+      }
+    }
+
+    return {
+      status: Number(res.status) || 0,
+      headers: outHeaders,
+      bodyBuf: bodyOut
+    };
+  } catch (err) {
+    if (err && err.code === 'upstream_response_too_large') {
+      throw err;
+    }
+    if (ctrl.signal.aborted || (err && err.name === 'AbortError')) {
+      throw Object.assign(new Error('Upstream seller request timed out.'), { code: 'upstream_timeout' });
+    }
+    throw Object.assign(new Error('Failed to reach upstream seller endpoint.'), { code: 'upstream_unreachable' });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleWitnessRelay(
+  req,
+  res,
+  {
+    env,
+    witnessKey,
+    fetchImpl,
+    lookupImpl,
+    allowLoopbackWitnessForTest = false,
+    witnessTimeoutMs,
+    stats,
+    checkRateLimit
+  }
+) {
+  if (stats) stats.witnessRelay.calls += 1;
+
+  if (checkRateLimit) {
+    const ip = resolveClientIp(req, env);
+    const limit = parseRateLimit(env.RATE_LIMIT_WITNESS_PER_MIN, 60);
+    const rl = checkRateLimit(`witness:${ip}`, limit);
+    if (!rl.allowed) {
+      if (stats) stats.witnessRelay.rateLimited += 1;
+      return send(
+        res,
+        429,
+        {
+          ok: false,
+          ...errBody(
+            'rate_limit_exceeded',
+            `Rate limit exceeded (${rl.limit} requests/min per IP on delivery witness relay). Retry after ${rl.retryAfterSeconds}s.`
+          )
+        },
+        {
+          'Retry-After': String(rl.retryAfterSeconds),
+          'X-RateLimit-Limit': String(rl.limit),
+          'X-RateLimit-Remaining': '0'
+        }
+      );
+    }
+  }
+
+  let rawBodyText = '';
+  try {
+    rawBodyText = await readBody(req);
+  } catch (err) {
+    if (err && err.code === 'body_too_large') {
+      return send(
+        res,
+        413,
+        { ok: false, ...errBody('body_too_large', `Request body exceeds ${MAX_BODY_BYTES / 1024} KiB`) },
+        { connection: 'close' }
+      );
+    }
+    return send(res, 400, { ok: false, ...errBody('read_error', 'Failed to read request body') });
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(rawBodyText || '{}');
+  } catch {
+    return send(res, 400, { ok: false, ...errBody('invalid_json', 'Request body is not valid JSON') });
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return send(res, 400, { ok: false, ...errBody('invalid_json', 'Request body must be a JSON object') });
+  }
+
+  if (typeof parsed.url !== 'string' || !parsed.url.trim()) {
+    return send(
+      res,
+      400,
+      { ok: false, ...errBody('missing_target_url', 'Request must include a non-empty https:// "url" field.') }
+    );
+  }
+  const exactUrl = parsed.url.trim();
+
+  const relayMethod = parsed.method !== undefined && parsed.method !== null
+    ? String(parsed.method).trim().toUpperCase()
+    : 'GET';
+  if (!WITNESS_ALLOWED_METHODS.has(relayMethod)) {
+    return send(
+      res,
+      400,
+      { ok: false, ...errBody('invalid_witness_method', 'Field "method" must be GET or POST.') }
+    );
+  }
+
+  const forwardHeaders = Object.create(null);
+  if (parsed.headers !== undefined && parsed.headers !== null) {
+    if (typeof parsed.headers !== 'object' || Array.isArray(parsed.headers)) {
+      return send(
+        res,
+        400,
+        { ok: false, ...errBody('invalid_request_headers', 'Field "headers" must be an object when provided.') }
+      );
+    }
+    for (const [rawKey, rawVal] of Object.entries(parsed.headers)) {
+      if (rawVal === undefined || rawVal === null) continue;
+      const lk = String(rawKey).trim().toLowerCase();
+      if (!WITNESS_ALLOWED_REQUEST_HEADERS.has(lk)) continue;
+      const valStr = String(rawVal);
+      if (/[\r\n\0]/.test(valStr)) {
+        return send(
+          res,
+          400,
+          { ok: false, ...errBody('invalid_request_headers', 'Header values must not contain control characters.') }
+        );
+      }
+      forwardHeaders[lk] = valStr;
+    }
+  }
+
+  let reqBodyBuf = null;
+  let requestBodySha256 = null;
+  if (parsed.bodyBase64 !== undefined && parsed.bodyBase64 !== null) {
+    if (typeof parsed.bodyBase64 !== 'string') {
+      return send(
+        res,
+        400,
+        { ok: false, ...errBody('invalid_body_base64', 'Field "bodyBase64" must be a base64 string or null.') }
+      );
+    }
+    const decodedBuf = decodeStrictFlexibleBase64Buffer(parsed.bodyBase64);
+    if (!decodedBuf) {
+      return send(
+        res,
+        400,
+        { ok: false, ...errBody('invalid_body_base64', 'Field "bodyBase64" is not valid base64.') }
+      );
+    }
+    if (decodedBuf.length > MAX_BODY_BYTES) {
+      return send(
+        res,
+        413,
+        { ok: false, ...errBody('body_too_large', `Decoded request body exceeds ${MAX_BODY_BYTES / 1024} KiB.`) }
+      );
+    }
+    if (relayMethod === 'GET') {
+      if (decodedBuf.length > 0) {
+        return send(
+          res,
+          400,
+          { ok: false, ...errBody('invalid_body_base64', 'GET requests must not include a non-empty request body.') }
+        );
+      }
+    } else {
+      reqBodyBuf = decodedBuf;
+      requestBodySha256 = sha256Hex(reqBodyBuf);
+    }
+  }
+
+  let targetValidation = null;
+  let isTestLoopbackTarget = false;
+  if (allowLoopbackWitnessForTest === true) {
+    let maybeUrl = null;
+    try {
+      maybeUrl = new URL(exactUrl);
+    } catch {
+      maybeUrl = null;
+    }
+    if (
+      maybeUrl &&
+      !maybeUrl.username &&
+      !maybeUrl.password &&
+      (maybeUrl.protocol === 'http:' || maybeUrl.protocol === 'https:')
+    ) {
+      const bareHost = maybeUrl.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+      if (bareHost === '127.0.0.1' || bareHost === 'localhost' || bareHost === '::1') {
+        isTestLoopbackTarget = true;
+        targetValidation = {
+          ok: true,
+          parsedUrl: maybeUrl,
+          normalizedUrl: maybeUrl.toString(),
+          origin: maybeUrl.origin
+        };
+      }
+    }
+  }
+
+  if (!isTestLoopbackTarget) {
+    const lexical = validateTargetUrlLexical(exactUrl);
+    if (!lexical.ok) {
+      if (stats) stats.witnessRelay.ssrfOrLexicalBlocked += 1;
+      return send(res, 400, { ok: false, ...errBody(lexical.code, lexical.message) });
+    }
+    targetValidation = await validatePublicHttpsTarget(
+      exactUrl,
+      lookupImpl ? { lookupImpl } : {}
+    );
+    if (!targetValidation.ok) {
+      if (stats) stats.witnessRelay.ssrfOrLexicalBlocked += 1;
+      return send(res, 400, { ok: false, ...errBody(targetValidation.code, targetValidation.message) });
+    }
+  }
+
+  const effectiveTimeoutMs =
+    Number.isFinite(witnessTimeoutMs) && witnessTimeoutMs > 0
+      ? Math.trunc(witnessTimeoutMs)
+      : WITNESS_UPSTREAM_TIMEOUT_MS;
+
+  let upRes;
+  try {
+    if (!isTestLoopbackTarget && fetchImpl === globalThis.fetch) {
+      upRes = await executeWitnessPinnedHttps(targetValidation, targetValidation.normalizedUrl, {
+        method: relayMethod,
+        headers: forwardHeaders,
+        bodyBuf: reqBodyBuf,
+        timeoutMs: effectiveTimeoutMs,
+        maxBytes: MAX_BODY_BYTES
+      });
+    } else {
+      upRes = await executeWitnessFetch(fetchImpl, targetValidation.normalizedUrl, {
+        method: relayMethod,
+        headers: forwardHeaders,
+        bodyBuf: reqBodyBuf,
+        timeoutMs: effectiveTimeoutMs,
+        maxBytes: MAX_BODY_BYTES
+      });
+    }
+  } catch (err) {
+    if (stats) stats.witnessRelay.upstreamErrors += 1;
+    if (err && err.code === 'upstream_response_too_large') {
+      return send(
+        res,
+        502,
+        { ok: false, ...errBody('upstream_response_too_large', err.message) }
+      );
+    }
+    if (err && err.code === 'upstream_timeout') {
+      return send(
+        res,
+        504,
+        { ok: false, ...errBody('upstream_timeout', 'Upstream seller request timed out.') }
+      );
+    }
+    return send(
+      res,
+      502,
+      { ok: false, ...errBody('upstream_unreachable', 'Failed to reach upstream seller endpoint.') }
+    );
+  }
+
+  if (upRes.status >= 300 && upRes.status < 400) {
+    if (stats) stats.witnessRelay.upstreamErrors += 1;
+    return send(
+      res,
+      502,
+      {
+        ok: false,
+        ...errBody(
+          'upstream_redirect_blocked',
+          `Upstream seller returned HTTP ${upRes.status} redirect; witness relay never follows redirects.`
+        )
+      }
+    );
+  }
+
+  const receiptHash = computeUpstreamReceiptHash(upRes.headers);
+  const witnessPayload = {
+    witnessId: `wit_${crypto.randomBytes(16).toString('hex')}`,
+    observedAt: new Date().toISOString(),
+    request: {
+      method: relayMethod,
+      url: exactUrl,
+      requestBodySha256
+    },
+    response: {
+      status: upRes.status,
+      contentType:
+        typeof upRes.headers['content-type'] === 'string' && upRes.headers['content-type'].trim()
+          ? upRes.headers['content-type'].trim()
+          : null,
+      byteLength: upRes.bodyBuf.length,
+      bodySha256: sha256Hex(upRes.bodyBuf)
+    },
+    receiptHash,
+    witness: {
+      name: 'Paxiom Delivery Witness',
+      keyId: witnessKey.keyId
+    }
+  };
+
+  const signingBytes = Buffer.from(
+    canonicalize({
+      witnessVersion: WITNESS_VERSION,
+      payload: witnessPayload
+    }),
+    'utf8'
+  );
+  const sigBuf = crypto.sign(null, signingBytes, witnessKey.keyObj);
+  const witness = {
+    witnessVersion: WITNESS_VERSION,
+    payload: witnessPayload,
+    signature: {
+      algorithm: 'ed25519',
+      keyId: witnessKey.keyId,
+      publicKey: witnessKey.publicKey,
+      value: sigBuf.toString('base64')
+    }
+  };
+  const witnessToken = Buffer.from(JSON.stringify(witness), 'utf8').toString('base64url');
+  if (stats) stats.witnessRelay.relayedOk += 1;
+
+  return send(
+    res,
+    200,
+    {
+      ok: true,
+      response: {
+        status: upRes.status,
+        headers: upRes.headers,
+        bodyBase64: upRes.bodyBuf.toString('base64')
+      },
+      witnessToken,
+      witness
+    },
+    { 'cache-control': 'no-store' }
+  );
+}
+
 export function createHandler({
   env: rawEnv = process.env,
   fetchImpl = globalThis.fetch,
   lookupImpl,
+  allowLoopbackWitnessForTest = false,
+  witnessTimeoutMs,
   keyStore: explicitKeyStore,
   vault: explicitVault,
   quant: explicitQuant
@@ -1358,6 +1988,9 @@ export function createHandler({
       if (ev.tool === 'verify_receipt') stats.discovery.mcpToolCalls.verify_receipt += 1;
       else if (ev.tool === 'explain_receipt') stats.discovery.mcpToolCalls.explain_receipt += 1;
       else if (ev.tool === 'get_x402_verifier_info') stats.discovery.mcpToolCalls.get_x402_verifier_info += 1;
+      else if (ev.tool === 'verify_trust_attestation') stats.discovery.mcpToolCalls.verify_trust_attestation += 1;
+      else if (ev.tool === 'check_seller_reputation') stats.discovery.mcpToolCalls.check_seller_reputation += 1;
+      else if (ev.tool === 'submit_fraud_proof') stats.discovery.mcpToolCalls.submit_fraud_proof += 1;
     }
   };
 
@@ -1446,11 +2079,22 @@ export function createHandler({
         else stats.discovery.paxiomKeysReads += 1;
       }
       const paxiomKey = getConfiguredPaxiomKey(env);
+      const witnessKey = getConfiguredWitnessKey(env);
       return send(res, 200, {
         version: 'x402-keys.v1',
         issuer: env.PAXIOM_ISSUER_NAME || 'Paxiom Receipt Verifier',
         keys: paxiomKey
           ? [{ keyId: paxiomKey.keyId, algorithm: 'ed25519', publicKey: paxiomKey.publicKey }]
+          : [],
+        witnessKeys: witnessKey
+          ? [
+              {
+                keyId: witnessKey.keyId,
+                algorithm: 'ed25519',
+                purpose: 'delivery-witness',
+                publicKey: witnessKey.publicKey
+              }
+            ]
           : []
       });
     }
@@ -1483,6 +2127,30 @@ export function createHandler({
     if ((method === 'POST' || method === 'GET') && path === '/v1/x402/preflight') {
       return await handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats, checkRateLimit });
     }
+    if (path === '/v1/witness/relay') {
+      const witnessKey = getConfiguredWitnessKey(env);
+      if (!witnessKey) {
+        return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
+      }
+      if (method !== 'POST') {
+        return send(
+          res,
+          405,
+          { ok: false, ...errBody('method_not_allowed', 'Send a JSON POST request to /v1/witness/relay.') },
+          { allow: 'POST, OPTIONS' }
+        );
+      }
+      return await handleWitnessRelay(req, res, {
+        env,
+        witnessKey,
+        fetchImpl,
+        lookupImpl,
+        allowLoopbackWitnessForTest,
+        witnessTimeoutMs,
+        stats,
+        checkRateLimit
+      });
+    }
     if (path === '/mcp') {
       if (method === 'POST') {
         const ip = resolveClientIp(req, env);
@@ -1503,7 +2171,13 @@ export function createHandler({
           });
         }
       }
-      return await handleMcpHttpRequest(req, res, { env, readBody, corsHeaders: CORS, onMcpEvent });
+      return await handleMcpHttpRequest(req, res, {
+        env,
+        fetchImpl,
+        readBody,
+        corsHeaders: CORS,
+        onMcpEvent
+      });
     }
 
     // ─── Commercial Stripe Billing & Key Provisioning Routes ──────────────────

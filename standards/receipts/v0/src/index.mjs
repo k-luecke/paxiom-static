@@ -37,6 +37,19 @@ export {
   verifyTrustAttestationSync,
   verifyTrustAttestation
 } from './attestation.mjs';
+export {
+  WITNESS_VERSION,
+  MAX_WITNESS_TOKEN_CHARS,
+  DEFAULT_MAX_WITNESS_AGE_MS,
+  DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS,
+  ALLOWED_WITNESS_METHODS,
+  WITNESS_SCHEMA,
+  encodeWitnessToken,
+  decodeWitnessToken,
+  validateWitnessSchema,
+  verifyDeliveryWitnessSync,
+  verifyDeliveryWitness
+} from './witness.mjs';
 export { canonicalize, signingInput, signingInputBytes, MAX_DEPTH } from './canonicalize.mjs';
 export { sha256Hex, hashCanonical } from './hash.mjs';
 export { explain } from './explain.mjs';

@@ -45,6 +45,19 @@ import {
   verifyTrustAttestationSync,
   verifyTrustAttestation
 } from './attestation.mjs';
+import {
+  WITNESS_VERSION,
+  MAX_WITNESS_TOKEN_CHARS,
+  DEFAULT_MAX_WITNESS_AGE_MS,
+  DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS,
+  ALLOWED_WITNESS_METHODS,
+  WITNESS_SCHEMA,
+  encodeWitnessToken,
+  decodeWitnessToken,
+  validateWitnessSchema,
+  verifyDeliveryWitnessSync,
+  verifyDeliveryWitness
+} from './witness.mjs';
 
 export {
   RECEIPT_VERSION,
@@ -75,7 +88,18 @@ export {
   decodeAttestationHeader,
   validateAttestationSchema,
   verifyTrustAttestationSync,
-  verifyTrustAttestation
+  verifyTrustAttestation,
+  WITNESS_VERSION,
+  MAX_WITNESS_TOKEN_CHARS,
+  DEFAULT_MAX_WITNESS_AGE_MS,
+  DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS,
+  ALLOWED_WITNESS_METHODS,
+  WITNESS_SCHEMA,
+  encodeWitnessToken,
+  decodeWitnessToken,
+  validateWitnessSchema,
+  verifyDeliveryWitnessSync,
+  verifyDeliveryWitness
 };
 
 export const STANDARD_RECEIPT_HEADER_NAME = 'payment-receipt';
@@ -2276,6 +2300,7 @@ export async function submitFraudProof(
     observedBodyBytes,
     observedBodyBase64,
     observedOutput,
+    witnessToken,
     buyerRecipient,
     fraudEvidence
   } = {},
@@ -2316,11 +2341,24 @@ export async function submitFraudProof(
     encodedObservedBase64 = bytesToBase64(base64ToBytes(observedBodyBase64.trim()));
   }
 
+  let normalizedWitnessToken;
+  if (witnessToken !== undefined && witnessToken !== null) {
+    if (typeof witnessToken === 'string') {
+      const trimmedWit = witnessToken.trim();
+      if (trimmedWit) normalizedWitnessToken = trimmedWit;
+    } else if (typeof witnessToken === 'object' && !Array.isArray(witnessToken)) {
+      normalizedWitnessToken = encodeWitnessToken(witnessToken);
+    } else {
+      throw new TypeError('witnessToken must be a base64url string or paxiom.witness.v0 object');
+    }
+  }
+
   const reqBody = {
     origin,
     receipt,
     ...(encodedObservedBase64 !== undefined ? { observedBodyBase64: encodedObservedBase64 } : {}),
     ...(observedOutput !== undefined ? { observedOutput } : {}),
+    ...(normalizedWitnessToken !== undefined ? { witnessToken: normalizedWitnessToken } : {}),
     ...(buyerRecipient ? { buyerRecipient: String(buyerRecipient).trim() } : {}),
     ...(fraudEvidence ? { fraudEvidence } : {})
   };
@@ -2353,6 +2391,10 @@ export async function submitFraudProof(
     ok,
     status,
     slashed: Boolean(isObj && body.slashed),
+    disputeRecorded: Boolean(isObj && body.disputeRecorded),
+    reasonCode: isObj && typeof body.reasonCode === 'string' ? body.reasonCode : null,
+    voucherSkippedReason:
+      isObj && typeof body.voucherSkippedReason === 'string' ? body.voucherSkippedReason : null,
     refundVoucher: (isObj && body.refundVoucher) || null,
     reputation: (isObj && body.reputation) || null,
     result: isObj ? body : null,
