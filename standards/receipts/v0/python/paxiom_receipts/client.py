@@ -19,6 +19,7 @@ from .attestation import (
 from .canonicalize import sha256_hex
 from .issue import decode_receipt_header
 from .verify import verify_receipt
+from .witness import encode_witness_token
 
 STANDARD_RECEIPT_HEADER_NAME = "payment-receipt"
 RECEIPT_HEADER_NAME = "x-paxiom-receipt"
@@ -148,7 +149,7 @@ def _build_json_headers(api_key: str | None, payment_header: str | None) -> dict
     headers = {
         "accept": "application/json",
         "content-type": "application/json",
-        "user-agent": "paxiom-receipts-python/0.7.0",
+        "user-agent": "paxiom-receipts-python/0.7.1",
     }
     if api_key is not None and str(api_key).strip():
         headers["x-api-key"] = str(api_key).strip()
@@ -204,7 +205,7 @@ def discover_issuer_keys(
         if transport is not None:
             status, _hdrs, body_text = transport(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.0"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.1"},
                 None,
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
@@ -212,14 +213,14 @@ def discover_issuer_keys(
         elif get_transport is not None:
             status, _hdrs, body_text = get_transport(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.0"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.1"},
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
             )
         else:
             status, _hdrs, body_text = _default_urllib_request(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.0"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.1"},
                 None,
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
@@ -684,7 +685,7 @@ def get_seller_reputation(
 
     req_headers: dict[str, str] = {
         "accept": "application/json",
-        "user-agent": "paxiom-receipts-python/0.7.0",
+        "user-agent": "paxiom-receipts-python/0.7.1",
     }
     if api_key is not None and str(api_key).strip():
         req_headers["x-api-key"] = str(api_key).strip()
@@ -769,7 +770,9 @@ def submit_fraud_proof(
     origin: str,
     receipt: dict[str, Any] | None = None,
     observed_body_bytes: bytes | bytearray | memoryview | None = None,
+    observed_body_base64: str | None = None,
     observed_output: Any = _SENTINEL,
+    witness_token: str | dict[str, Any] | None = None,
     buyer_recipient: str | None = None,
     fraud_evidence: dict[str, Any] | None = None,
     api_url: str = DEFAULT_PAXIOM_API_URL,
@@ -797,12 +800,35 @@ def submit_fraud_proof(
         if not isinstance(observed_body_bytes, (bytes, bytearray, memoryview)):
             raise TypeError("observed_body_bytes must be bytes, bytearray, or memoryview")
         req_body["observedBodyBase64"] = base64.b64encode(bytes(observed_body_bytes)).decode("ascii")
+    elif observed_body_base64 is not None:
+        if not isinstance(observed_body_base64, str):
+            raise TypeError("observed_body_base64 must be an RFC 4648 base64 string")
+        trimmed_b64 = observed_body_base64.strip()
+        if trimmed_b64 == "":
+            req_body["observedBodyBase64"] = ""
+        else:
+            if len(trimmed_b64) % 4 != 0 or not re.match(r"\A[A-Za-z0-9+/]+={0,2}\Z", trimmed_b64):
+                raise TypeError("observed_body_base64 must be valid RFC 4648 base64")
+            try:
+                raw_obs = base64.b64decode(trimmed_b64, validate=True)
+            except Exception as exc:
+                raise TypeError("observed_body_base64 must be valid RFC 4648 base64") from exc
+            req_body["observedBodyBase64"] = base64.b64encode(raw_obs).decode("ascii")
 
     if observed_output is not _SENTINEL:
         if isinstance(observed_output, (bytes, bytearray, memoryview)):
             req_body.setdefault("observedBodyBase64", base64.b64encode(bytes(observed_output)).decode("ascii"))
         else:
             req_body["observedOutput"] = observed_output
+
+    if witness_token is not None:
+        if isinstance(witness_token, dict):
+            req_body["witnessToken"] = encode_witness_token(witness_token)
+        elif isinstance(witness_token, str):
+            if witness_token.strip():
+                req_body["witnessToken"] = witness_token.strip()
+        else:
+            raise TypeError("witness_token must be a base64url string or paxiom.witness.v0 dict")
 
     if buyer_recipient is not None and str(buyer_recipient).strip():
         clean_buyer = str(buyer_recipient).strip()
@@ -842,6 +868,9 @@ def submit_fraud_proof(
             "ok": False,
             "status": status,
             "slashed": False,
+            "disputeRecorded": False,
+            "reasonCode": None,
+            "voucherSkippedReason": None,
             "refundVoucher": None,
             "reputation": None,
             "result": body_json if isinstance(body_json, dict) else None,
@@ -851,10 +880,19 @@ def submit_fraud_proof(
     voucher = body_json.get("refundVoucher") if isinstance(body_json.get("refundVoucher"), dict) else None
     rep = body_json.get("reputation") if isinstance(body_json.get("reputation"), dict) else None
     err_obj = body_json.get("error") if isinstance(body_json.get("error"), dict) else None
+    reason_code = body_json.get("reasonCode") if isinstance(body_json.get("reasonCode"), str) else None
+    voucher_skipped = (
+        body_json.get("voucherSkippedReason")
+        if isinstance(body_json.get("voucherSkippedReason"), str)
+        else None
+    )
     return {
         "ok": bool(body_json.get("ok", True)),
         "status": status,
         "slashed": bool(body_json.get("slashed", False)),
+        "disputeRecorded": bool(body_json.get("disputeRecorded", False)),
+        "reasonCode": reason_code,
+        "voucherSkippedReason": voucher_skipped,
         "refundVoucher": voucher,
         "reputation": rep,
         "result": body_json,
@@ -895,7 +933,7 @@ def get_bond_status(
 
     req_headers: dict[str, str] = {
         "accept": "application/json",
-        "user-agent": "paxiom-receipts-python/0.7.0",
+        "user-agent": "paxiom-receipts-python/0.7.1",
     }
     if api_key is not None and str(api_key).strip():
         req_headers["x-api-key"] = str(api_key).strip()

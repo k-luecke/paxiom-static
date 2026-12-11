@@ -36,7 +36,7 @@ test('v0.7.0 web & guard preserve ZERO node:* and ZERO Buffer tokens and export 
     assert.equal(typeof mod.getBondStatus, 'function');
   }
   assert.equal(typeof guardSdk.createGuardedFetch, 'function');
-  assert.equal(SERVER_INFO.version, '0.7.0');
+  assert.equal(SERVER_INFO.version, '0.7.1');
 });
 
 test('submitFraudProof encodes observedBodyBytes to observedBodyBase64 and returns slashed + refundVoucher', async () => {
@@ -181,6 +181,7 @@ test('createGuardedFetch autoReportFraud automatically reports seller-signed out
       network: 'eip155:8453',
       asset: 'USDC',
       amountAtomic: '40000',
+      payer: BUYER_RECIPIENT,
       payTo: SELLER_PAY_TO,
       settlement: { status: 'claimed_not_checked', transactionHash: '0x' + '11'.repeat(32) }
     },

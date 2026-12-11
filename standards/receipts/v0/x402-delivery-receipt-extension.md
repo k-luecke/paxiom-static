@@ -1,7 +1,7 @@
 # Extension: Proof-Bound Delivery Receipts (`delivery-receipt`)
 
 - **Extension Identifier:** `delivery-receipt`
-- **Wire Envelope Versions:** `paxiom.receipt.v0` (delivery receipt) & `paxiom.attestation.v0` (rolling trust attestation; reference implementation `0.7.0`)
+- **Wire Envelope Versions:** `paxiom.receipt.v0` (delivery receipt), `paxiom.attestation.v0` (rolling trust attestation), & `paxiom.witness.v0` (delivery witness token; reference implementation `0.7.1`)
 - **HTTP Response Headers:** `Payment-Receipt` (compatibility alias: `X-Paxiom-Receipt`), `X-Paxiom-Attestation`
 - **Pre-Payment & MCP Trust Badge Carriages:** `PaymentRequired.extensions["delivery-receipt"].attestation`, `WWW-Authenticate: Payment ..., paxiom_attestation="<token>"`, `X-Paxiom-Attestation`, and MCP `tools/list` `_meta.paxiom.attestation`
 - **Signer Key Discovery:** `GET /.well-known/x402-keys.json` or W3C `did:web` (`GET /.well-known/did.json`)
@@ -255,6 +255,6 @@ When an independent verifier confirms the on-chain transfer log (e.g., via JSON-
 - **Canonicalization Rules:** [`canonicalization.md`](./canonicalization.md)
 - **Trust State Precedence:** [`trust-states.md`](./trust-states.md)
 - **Reproducible Cryptographic Fixtures:** [`examples/`](./examples/) (`valid.receipt.json`, `valid.output.json`, `output-mismatch.output.json`, `settlement-claimed-not-checked.receipt.json`, `valid.attestation.json`)
-- **TypeScript / Node.js / Fetch / Express / Cloudflare Workers SDK (zero dependencies, MIT):** `@paxiom/receipts` (`0.7.0`, `standards/receipts/v0/src/`)
-- **Python 3.10+ / FastAPI / ASGI SDK (zero dependencies, MIT):** `paxiom-receipts` (`0.7.0`, `standards/receipts/v0/python/`)
+- **TypeScript / Node.js / Fetch / Express / Cloudflare Workers SDK (zero dependencies, MIT):** `@paxiom/receipts` (`0.7.1`, `standards/receipts/v0/src/`)
+- **Python 3.10+ / FastAPI / ASGI SDK (zero dependencies, MIT):** `paxiom-receipts` (`0.7.1`, `standards/receipts/v0/python/`)
 - **Live Free Public Reference Verifier, Bond & Reputation Directory & `did:web` Endpoint:** `https://api.paxiom.org` (`GET /.well-known/did.json`, `GET /.well-known/x402-keys.json`, `GET /v1/reputation`, `GET /v1/bonds/status`, `GET /v1/directory/feed`, `GET /v1/badge.svg`)

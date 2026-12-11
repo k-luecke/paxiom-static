@@ -475,3 +475,4 @@ export * from './guard.mjs';
 export * from './proofs.mjs';
 export * from './cloud.mjs';
 export * from './attestation.mjs';
+export * from './witness.mjs';

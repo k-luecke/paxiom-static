@@ -22,7 +22,7 @@ import {
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 export const SERVER_INFO = {
   name: 'paxiom-receipt-mcp',
-  version: '0.7.0'
+  version: '0.7.1'
 };
 const MAX_JSONRPC_LINE_BYTES = 1024 * 1024; // 1 MiB stdio line safety bound
 
@@ -394,7 +394,7 @@ export const TOOLS = [
     name: 'submit_fraud_proof',
     title: 'Submit Delivery Fraud Proof & Claim Bonded Refund',
     description:
-      'Submit a non-repudiable cryptographic delivery fraud proof (seller-signed paxiom.receipt.v0 receipt + observedOutput or observedBodyBase64 + optional buyerRecipient) to POST /v1/reputation/fraud-proof to record reputation slashing and request an EIP-712 bonded refund voucher when the seller is covered by an active bond.',
+      'Submit a cryptographic delivery fraud proof (seller-signed paxiom.receipt.v0 receipt + observedBodyBase64 / observedOutput + optional paxiom.witness.v0 witnessToken from POST /v1/witness/relay) to POST /v1/reputation/fraud-proof to record reputation slashing (or a 202 unwitnessed dispute) and request a payer-bound EIP-712 bonded refund voucher when the seller is covered by an active bond.',
     annotations: {
       title: 'Submit Delivery Fraud Proof & Claim Bonded Refund',
       readOnlyHint: false,
@@ -421,9 +421,12 @@ export const TOOLS = [
           type: 'string',
           description: 'Optional RFC 4648 base64-encoded raw HTTP response body bytes observed from the seller.'
         },
+        witnessToken: {
+          description: 'Optional unpadded base64url paxiom.witness.v0 token string (or decoded witness object) from POST /v1/witness/relay authenticating the observed response bytes.'
+        },
         buyerRecipient: {
           type: 'string',
-          description: 'Optional 0x buyer wallet address to receive a bonded refund voucher if the seller bond is slashed.'
+          description: 'Optional 0x buyer wallet address (must match receipt.payload.payment.payer when provided; omit to default to receipt.payload.payment.payer).'
         },
         fraudEvidence: {
           type: 'object',
@@ -440,8 +443,9 @@ export const TOOLS = [
       required: ['ok', 'status', 'slashed', 'refundVoucher'],
       properties: {
         ok: { type: 'boolean', description: 'True when the fraud proof submission succeeded with HTTP 2xx.' },
-        status: { type: 'number', description: 'HTTP status returned by /v1/reputation/fraud-proof.' },
+        status: { type: 'number', description: 'HTTP status returned by /v1/reputation/fraud-proof (200 or 202).' },
         slashed: { type: 'boolean', description: 'True when the seller bond or reputation was slashed.' },
+        disputeRecorded: { type: 'boolean', description: 'True when an unwitnessed output mismatch was recorded as a 202 dispute without slashing.' },
         refundVoucher: { type: ['object', 'null'], description: 'Signed refund voucher if issued for a bonded seller, or null.' },
         reputation: { type: ['object', 'null'], description: 'Updated seller reputation summary, or null.' }
       }
@@ -851,6 +855,10 @@ export function handleJsonRpcMessage(msg, env = process.env, runtimeOpts = {}) {
             receipt: args.receipt,
             ...(Object.hasOwn(args, 'observedOutput') ? { observedOutput: args.observedOutput } : {}),
             ...(typeof args.observedBodyBase64 === 'string' ? { observedBodyBase64: args.observedBodyBase64 } : {}),
+            ...(typeof args.witnessToken === 'string' ||
+            (args.witnessToken && typeof args.witnessToken === 'object' && !Array.isArray(args.witnessToken))
+              ? { witnessToken: args.witnessToken }
+              : {}),
             ...(typeof args.buyerRecipient === 'string' && args.buyerRecipient.trim()
               ? { buyerRecipient: args.buyerRecipient.trim() }
               : {}),

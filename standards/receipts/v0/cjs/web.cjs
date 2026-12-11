@@ -10,6 +10,7 @@ const { isByteArray, asUint8Array, utf8ToBytes, bytesToUtf8, bytesToHex, hexToBy
 const { explain } = require('./explain.cjs');
 const { ALLOWED_FINALITY_TIERS, verifyRootAttestation, evaluateReceiptOfflineProofsSync } = require('./proofs.cjs');
 const { ATTESTATION_VERSION, PAXIOM_LIVE_ATTESTER_PUBLIC_KEY, PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS, MAX_ATTESTATION_HEADER_CHARS, MAX_ATTESTATION_TTL_MS, ALLOWED_ATTESTATION_TIERS, ATTESTATION_SCHEMA, normalizeAttestationOrigin, encodeAttestationHeader, decodeAttestationHeader, validateAttestationSchema, verifyTrustAttestationSync, verifyTrustAttestation } = require('./attestation.cjs');
+const { WITNESS_VERSION, MAX_WITNESS_TOKEN_CHARS, DEFAULT_MAX_WITNESS_AGE_MS, DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS, ALLOWED_WITNESS_METHODS, WITNESS_SCHEMA, encodeWitnessToken, decodeWitnessToken, validateWitnessSchema, verifyDeliveryWitnessSync, verifyDeliveryWitness } = require('./witness.cjs');
 
 
 
@@ -2211,6 +2212,7 @@ async function submitFraudProof(
     observedBodyBytes,
     observedBodyBase64,
     observedOutput,
+    witnessToken,
     buyerRecipient,
     fraudEvidence
   } = {},
@@ -2251,11 +2253,24 @@ async function submitFraudProof(
     encodedObservedBase64 = bytesToBase64(base64ToBytes(observedBodyBase64.trim()));
   }
 
+  let normalizedWitnessToken;
+  if (witnessToken !== undefined && witnessToken !== null) {
+    if (typeof witnessToken === 'string') {
+      const trimmedWit = witnessToken.trim();
+      if (trimmedWit) normalizedWitnessToken = trimmedWit;
+    } else if (typeof witnessToken === 'object' && !Array.isArray(witnessToken)) {
+      normalizedWitnessToken = encodeWitnessToken(witnessToken);
+    } else {
+      throw new TypeError('witnessToken must be a base64url string or paxiom.witness.v0 object');
+    }
+  }
+
   const reqBody = {
     origin,
     receipt,
     ...(encodedObservedBase64 !== undefined ? { observedBodyBase64: encodedObservedBase64 } : {}),
     ...(observedOutput !== undefined ? { observedOutput } : {}),
+    ...(normalizedWitnessToken !== undefined ? { witnessToken: normalizedWitnessToken } : {}),
     ...(buyerRecipient ? { buyerRecipient: String(buyerRecipient).trim() } : {}),
     ...(fraudEvidence ? { fraudEvidence } : {})
   };
@@ -2288,6 +2303,10 @@ async function submitFraudProof(
     ok,
     status,
     slashed: Boolean(isObj && body.slashed),
+    disputeRecorded: Boolean(isObj && body.disputeRecorded),
+    reasonCode: isObj && typeof body.reasonCode === 'string' ? body.reasonCode : null,
+    voucherSkippedReason:
+      isObj && typeof body.voucherSkippedReason === 'string' ? body.voucherSkippedReason : null,
     refundVoucher: (isObj && body.refundVoucher) || null,
     reputation: (isObj && body.reputation) || null,
     result: isObj ? body : null,
@@ -2422,6 +2441,17 @@ exports.decodeAttestationHeader = decodeAttestationHeader;
 exports.validateAttestationSchema = validateAttestationSchema;
 exports.verifyTrustAttestationSync = verifyTrustAttestationSync;
 exports.verifyTrustAttestation = verifyTrustAttestation;
+exports.WITNESS_VERSION = WITNESS_VERSION;
+exports.MAX_WITNESS_TOKEN_CHARS = MAX_WITNESS_TOKEN_CHARS;
+exports.DEFAULT_MAX_WITNESS_AGE_MS = DEFAULT_MAX_WITNESS_AGE_MS;
+exports.DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS = DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS;
+exports.ALLOWED_WITNESS_METHODS = ALLOWED_WITNESS_METHODS;
+exports.WITNESS_SCHEMA = WITNESS_SCHEMA;
+exports.encodeWitnessToken = encodeWitnessToken;
+exports.decodeWitnessToken = decodeWitnessToken;
+exports.validateWitnessSchema = validateWitnessSchema;
+exports.verifyDeliveryWitnessSync = verifyDeliveryWitnessSync;
+exports.verifyDeliveryWitness = verifyDeliveryWitness;
 exports.STANDARD_RECEIPT_HEADER_NAME = STANDARD_RECEIPT_HEADER_NAME;
 exports.RECEIPT_HEADER_NAME = RECEIPT_HEADER_NAME;
 exports.ATTESTATION_HEADER_NAME = ATTESTATION_HEADER_NAME;

@@ -16,7 +16,7 @@ const validOutput = JSON.parse(readFileSync(new URL('valid.output.json', EX), 'u
 test('MCP initialize + tools/list exposes offline and live x402 buyer tools', () => {
   const init = handleJsonRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
   assert.equal(init.result.serverInfo.name, 'paxiom-receipt-mcp');
-  assert.equal(init.result.serverInfo.version, '0.7.0');
+  assert.equal(init.result.serverInfo.version, '0.7.1');
 
   const list = handleJsonRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const names = list.result.tools.map((t) => t.name);

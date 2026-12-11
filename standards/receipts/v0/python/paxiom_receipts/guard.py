@@ -19,9 +19,10 @@ from .attestation import (
     verify_trust_attestation,
 )
 from .canonicalize import hash_canonical, sha256_hex
-from .client import DEFAULT_PAXIOM_API_URL, submit_fraud_proof
+from .client import DEFAULT_PAXIOM_API_URL, resolve_safe_api_origin, submit_fraud_proof
 from .issue import decode_receipt_header
 from .verify import verify_receipt
+from .witness import verify_delivery_witness
 
 DEC_UINT_RE = re.compile(r"^[0-9]+$")
 EVM_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
@@ -474,7 +475,7 @@ class MemorySpendLedger:
         self._seq = 0
         self._origins: dict[str, _OriginState] = {}
         self._reservations: dict[str, dict[str, Any]] = {}
-        self._seen_receipts: dict[str, None] = {}
+        self._seen_receipts: dict[str, int] = {}
 
     def _now_ms(self, now_ms: int | None) -> int:
         return int(now_ms) if now_ms is not None else int(time.time() * 1000)
@@ -629,7 +630,8 @@ class MemorySpendLedger:
     def has_seen_receipt(self, receipt_hash: str) -> bool:
         return bool(receipt_hash) and receipt_hash.lower() in self._seen_receipts
 
-    def record_receipt(self, receipt_hash: str) -> None:
+    def record_receipt(self, receipt_hash: str, now_ms: int | None = None) -> None:
+        t = self._now_ms(now_ms)
         if not receipt_hash:
             return
         norm = receipt_hash.lower()
@@ -638,7 +640,7 @@ class MemorySpendLedger:
         if len(self._seen_receipts) >= self._max_receipts:
             oldest = next(iter(self._seen_receipts))
             del self._seen_receipts[oldest]
-        self._seen_receipts[norm] = None
+        self._seen_receipts[norm] = t
 
     def snapshot(self, now_ms: int | None = None) -> dict[str, Any]:
         t = self._now_ms(now_ms)
@@ -1094,7 +1096,14 @@ def evaluate_delivery_arbiter(
                     now_ms=t_ms,
                 )
         checks = (verification or {}).get("checks") or {}
-        non_repudiable = checks.get("signature") == "pass" and checks.get("outputHash") == "pass"
+        non_repudiable = (
+            checks.get("signature") == "pass"
+            and checks.get("issuerAuthorization") != "fail"
+            and (
+                checks.get("outputHash") == "pass"
+                or (verification or {}).get("trustState") == "output_hash_mismatch"
+            )
+        )
         sig_block = (receipt or {}).get("signature") or {}
         payload_block = (receipt or {}).get("payload") or {}
         fraud = {
@@ -1398,12 +1407,49 @@ def _invoke_opener(
         return status, resp_headers, raw, within_limit
 
 
+def _resolve_witness_relay_endpoint(raw_relay_url: str) -> str:
+    if not isinstance(raw_relay_url, str) or not raw_relay_url.strip():
+        raise TypeError("witness_relay_url must be a non-empty https:// (or loopback http://) URL string")
+    trimmed = raw_relay_url.strip()
+    origin = resolve_safe_api_origin(trimmed)
+    parsed = urlsplit(trimmed)
+    clean_path = (parsed.path or "").rstrip("/")
+    if clean_path.endswith("/v1/witness/relay"):
+        return f"{origin}{clean_path}"
+    return f"{origin}{clean_path}/v1/witness/relay"
+
+
+def _resolve_matching_payer_recipient(raw_buyer_recipient: Any, receipt: Any) -> str | None:
+    if raw_buyer_recipient is None or not str(raw_buyer_recipient).strip():
+        return None
+    candidate = str(raw_buyer_recipient).strip()
+    if not isinstance(receipt, dict):
+        return None
+    payload = receipt.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    payment = payload.get("payment")
+    if not isinstance(payment, dict):
+        return None
+    payer_raw = payment.get("payer")
+    if not isinstance(payer_raw, str) or not payer_raw.strip():
+        return None
+    payer = payer_raw.strip()
+    norm_cand = candidate.lower() if EVM_ADDRESS_RE.match(candidate) else candidate
+    norm_payer = payer.lower() if EVM_ADDRESS_RE.match(payer) else payer
+    return candidate if norm_cand == norm_payer else None
+
+
 def create_guarded_opener(
     *,
     policy: dict[str, Any],
     sign_payment: Callable[[dict[str, Any]], str | dict[str, Any]],
     ledger: MemorySpendLedger | None = None,
     opener: Any = None,
+    witness_relay_url: str | None = None,
+    witness_opener: Any = None,
+    trusted_witness_public_keys: list[str] | tuple[str, ...] | set[str] | None = None,
+    witness: dict[str, Any] | None = None,
     expected_issuer_public_keys: list[str] | set[str] | Callable[[str], list[str] | set[str]] | None = None,
     trusted_verifier_public_keys: list[str] | None = None,
     trusted_root_public_keys: list[str] | set[str] | None = None,
@@ -1422,6 +1468,11 @@ def create_guarded_opener(
     _, padlock_cfg = _parse_policy_caps_and_padlock(policy)
     if not callable(sign_payment):
         raise TypeError("create_guarded_opener requires a callable sign_payment({challenge, preSign, request})")
+    default_relay_url = witness_relay_url
+    if default_relay_url is None and isinstance(witness, dict) and witness.get("enabled") is not False:
+        default_relay_url = witness.get("relayUrl") or witness.get("relay_url")
+    if default_relay_url is not None:
+        _resolve_witness_relay_endpoint(default_relay_url)
     eff_ledger = ledger if ledger is not None else MemorySpendLedger()
     eff_max_failures = int(
         _get_policy_opt(policy, "maxConsecutiveFailures", "max_consecutive_failures", DEFAULT_MAX_CONSECUTIVE_FAILURES)
@@ -1468,6 +1519,8 @@ def create_guarded_opener(
                 "response": None,
                 "bodyBytes": b"",
                 "data": None,
+                "witnessToken": None,
+                "witness": None,
             }
 
         cb = eff_ledger.is_circuit_open(orig_check["origin"], eff_now_ms)
@@ -1489,6 +1542,8 @@ def create_guarded_opener(
                 "response": None,
                 "bodyBytes": b"",
                 "data": None,
+                "witnessToken": None,
+                "witness": None,
             }
 
         base_headers = dict(headers or {})
@@ -1514,6 +1569,8 @@ def create_guarded_opener(
                 "response": {"status": init_status, "headers": init_headers},
                 "bodyBytes": safe_bytes,
                 "data": None,
+                "witnessToken": None,
+                "witness": None,
             }
 
         parsed_402_body = None
@@ -1543,6 +1600,8 @@ def create_guarded_opener(
                 "response": {"status": 402, "headers": init_headers},
                 "bodyBytes": b"",
                 "data": parsed_402_body,
+                "witnessToken": None,
+                "witness": None,
             }
 
         signed_headers: dict[str, str] = {}
@@ -1570,24 +1629,127 @@ def create_guarded_opener(
                 eff_ledger.release(pre_sign["reservationId"], record_failure=False, now_ms=eff_now_ms)
             raise
 
+        eff_witness_cfg = call_overrides.get("witness", witness)
+        eff_relay_url = call_overrides.get("witness_relay_url", witness_relay_url)
+        if eff_relay_url is None and isinstance(eff_witness_cfg, dict) and eff_witness_cfg.get("enabled") is not False:
+            eff_relay_url = eff_witness_cfg.get("relayUrl") or eff_witness_cfg.get("relay_url")
+        if eff_witness_cfg is False:
+            eff_relay_url = None
+        eff_witness_opener = call_overrides.get(
+            "witness_opener",
+            (eff_witness_cfg.get("opener") if isinstance(eff_witness_cfg, dict) and "opener" in eff_witness_cfg else witness_opener)
+            or opener,
+        )
+        eff_trusted_witness_keys = call_overrides.get(
+            "trusted_witness_public_keys",
+            (
+                eff_witness_cfg.get("trustedWitnessPublicKeys")
+                if isinstance(eff_witness_cfg, dict) and "trustedWitnessPublicKeys" in eff_witness_cfg
+                else (
+                    eff_witness_cfg.get("trusted_witness_public_keys")
+                    if isinstance(eff_witness_cfg, dict) and "trusted_witness_public_keys" in eff_witness_cfg
+                    else trusted_witness_public_keys
+                )
+            ),
+        )
+        use_witness = bool(eff_relay_url)
+
         paid_req_headers = {**base_headers, **signed_headers}
+        witness_token: str | None = None
+        witness_obj: dict[str, Any] | None = None
         try:
-            paid_status, paid_headers, paid_raw, paid_within = _invoke_opener(
-                url,
-                method=method_up,
-                headers=paid_req_headers,
-                body_bytes=req_body_bytes,
-                timeout_seconds=eff_timeout,
-                max_bytes=max_response_bytes,
-                opener=opener,
-            )
+            if use_witness:
+                assert eff_relay_url is not None
+                relay_endpoint = _resolve_witness_relay_endpoint(eff_relay_url)
+                forward_hdrs = {str(k).lower(): str(v) for k, v in paid_req_headers.items() if v is not None}
+                relay_payload = {
+                    "url": url,
+                    "method": method_up,
+                    "headers": forward_hdrs,
+                    "bodyBase64": (
+                        base64.b64encode(req_body_bytes).decode("ascii") if req_body_bytes is not None else None
+                    ),
+                }
+                max_relay_env_bytes = ((max_response_bytes * 4) // 3) + 131072
+                rel_status, _rel_hdrs, rel_raw, rel_within = _invoke_opener(
+                    relay_endpoint,
+                    method="POST",
+                    headers={"accept": "application/json", "content-type": "application/json"},
+                    body_bytes=json.dumps(relay_payload).encode("utf-8"),
+                    timeout_seconds=eff_timeout,
+                    max_bytes=max_relay_env_bytes,
+                    opener=eff_witness_opener,
+                )
+                if not rel_within:
+                    raise RuntimeError("Witness relay response exceeded size limit")
+                try:
+                    rel_json = json.loads(rel_raw.decode("utf-8")) if rel_raw else None
+                except Exception:
+                    rel_json = None
+                if (
+                    rel_status < 200
+                    or rel_status >= 300
+                    or not isinstance(rel_json, dict)
+                    or rel_json.get("ok") is not True
+                    or not isinstance(rel_json.get("response"), dict)
+                    or not isinstance(rel_json.get("witnessToken"), str)
+                    or not rel_json["witnessToken"].strip()
+                ):
+                    err_code = (
+                        rel_json["error"].get("code")
+                        if isinstance(rel_json, dict) and isinstance(rel_json.get("error"), dict)
+                        else f"http_{rel_status}"
+                    )
+                    raise RuntimeError(f"Witness relay failed ({err_code})")
+
+                up_resp = rel_json["response"]
+                raw_body_b64 = up_resp.get("bodyBase64")
+                if raw_body_b64 is None or raw_body_b64 == "":
+                    decoded_paid_raw = b""
+                elif isinstance(raw_body_b64, str):
+                    decoded_paid_raw = base64.b64decode(raw_body_b64.strip(), validate=True)
+                else:
+                    raise RuntimeError("Witness relay returned invalid response.bodyBase64")
+
+                wit_check = verify_delivery_witness(
+                    rel_json["witnessToken"].strip(),
+                    trusted_witness_public_keys=eff_trusted_witness_keys,
+                    expected_body_bytes=decoded_paid_raw,
+                    expected_url=url,
+                    expected_method=method_up,
+                    now_ms=eff_now_ms,
+                )
+                if not wit_check["valid"]:
+                    raise RuntimeError(f"Witness verification failed ({wit_check['code']}): {wit_check['reason']}")
+
+                witness_token = rel_json["witnessToken"].strip()
+                witness_obj = wit_check["witness"]
+                paid_status = int(up_resp.get("status", 502))
+                raw_up_hdrs = up_resp.get("headers")
+                paid_headers = (
+                    {str(k).lower(): str(v) for k, v in raw_up_hdrs.items() if v is not None}
+                    if isinstance(raw_up_hdrs, dict)
+                    else {}
+                )
+                paid_within = len(decoded_paid_raw) <= max_response_bytes
+                paid_raw = decoded_paid_raw if paid_within else decoded_paid_raw[: max_response_bytes + 1]
+            else:
+                paid_status, paid_headers, paid_raw, paid_within = _invoke_opener(
+                    url,
+                    method=method_up,
+                    headers=paid_req_headers,
+                    body_bytes=req_body_bytes,
+                    timeout_seconds=eff_timeout,
+                    max_bytes=max_response_bytes,
+                    opener=opener,
+                )
         except Exception:
             if pre_sign["reservationId"]:
                 is_exact = (pre_sign.get("challenge") or {}).get("scheme") == "exact"
                 eff_ledger.release(
                     pre_sign["reservationId"],
                     record_failure=True,
-                    failure_reason="network_error_after_sign",
+                    failure_reason="witness_relay_error" if use_witness else "network_error_after_sign",
                     retain_outlay_in_budget=is_exact,
                     max_consecutive_failures=eff_max_failures,
                     cooldown_ms=eff_cooldown_ms,
@@ -1635,10 +1797,15 @@ def create_guarded_opener(
             now_ms=eff_now_ms,
         )
 
+        arbiter["witnessToken"] = witness_token
+        arbiter["witness"] = witness_obj
+        fraud_ev = arbiter.get("fraudEvidence")
+        if isinstance(fraud_ev, dict) and witness_token is not None:
+            fraud_ev["witnessToken"] = witness_token
+
         fraud_report: dict[str, Any] | None = None
         refund_voucher: dict[str, Any] | None = None
         eff_auto_report = call_overrides.get("auto_report_fraud", auto_report_fraud)
-        fraud_ev = arbiter.get("fraudEvidence")
         if (
             arbiter["action"] == "VOID"
             and isinstance(arbiter.get("receipt"), dict)
@@ -1655,19 +1822,23 @@ def create_guarded_opener(
             rep_opener = cfg["opener"] if "opener" in cfg else opener
             on_voucher = _get_policy_opt(cfg, "onRefundVoucher", "on_refund_voucher", None)
 
+            safe_buyer_recipient = _resolve_matching_payer_recipient(rep_buyer, arbiter.get("receipt"))
             obs_out = arbiter.get("parsedOutput")
             submit_kwargs: dict[str, Any] = {
                 "origin": orig_check["origin"],
                 "receipt": arbiter.get("receipt"),
-                "observed_body_bytes": paid_raw if paid_within else None,
-                "buyer_recipient": str(rep_buyer) if rep_buyer is not None else None,
+                "observed_body_base64": (
+                    base64.b64encode(paid_raw).decode("ascii") if paid_within else None
+                ),
+                "witness_token": witness_token,
+                "buyer_recipient": safe_buyer_recipient,
                 "fraud_evidence": fraud_ev,
                 "api_url": str(rep_api_url),
                 "api_key": str(rep_api_key) if rep_api_key is not None else None,
                 "timeout_ms": rep_timeout_ms,
                 "opener": rep_opener,
             }
-            if not isinstance(obs_out, (bytes, bytearray, memoryview)):
+            if not isinstance(obs_out, (bytes, bytearray, memoryview)) and obs_out is not None:
                 submit_kwargs["observed_output"] = obs_out
 
             try:
@@ -1677,6 +1848,9 @@ def create_guarded_opener(
                     "ok": False,
                     "status": 0,
                     "slashed": False,
+                    "disputeRecorded": False,
+                    "reasonCode": None,
+                    "voucherSkippedReason": None,
                     "refundVoucher": None,
                     "reputation": None,
                     "result": None,
@@ -1708,6 +1882,8 @@ def create_guarded_opener(
             "response": {"status": paid_status, "headers": paid_headers},
             "bodyBytes": paid_raw if paid_within else b"",
             "data": arbiter["parsedOutput"],
+            "witnessToken": witness_token,
+            "witness": witness_obj,
             "fraudReport": fraud_report,
             "refundVoucher": refund_voucher,
         }

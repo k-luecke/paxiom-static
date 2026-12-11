@@ -10,6 +10,7 @@ import type {
   RootFinalityTier
 } from './proofs.mjs';
 import type { PaxiomTrustAttestationV0 } from './attestation.mjs';
+import type { PaxiomDeliveryWitnessV0 } from './witness.mjs';
 
 export const RECEIPT_VERSION: 'paxiom.receipt.v0';
 export const RECEIPT_SCHEMA: Readonly<Record<string, unknown>>;
@@ -385,6 +386,7 @@ export interface SubmitFraudProofPayload {
   observedBodyBytes?: ArrayBufferView | ArrayBuffer | string;
   observedBodyBase64?: string;
   observedOutput?: unknown;
+  witnessToken?: string | PaxiomDeliveryWitnessV0;
   buyerRecipient?: string;
   fraudEvidence?: Record<string, unknown> | null;
 }
@@ -402,6 +404,9 @@ export interface SubmitFraudProofResult {
   ok: boolean;
   status: number;
   slashed: boolean;
+  disputeRecorded?: boolean;
+  reasonCode?: string | null;
+  voucherSkippedReason?: string | null;
   refundVoucher: Record<string, unknown> | null;
   reputation: Record<string, unknown> | null;
   result: Record<string, unknown> | null;
@@ -530,3 +535,4 @@ export * from './guard.mjs';
 export * from './proofs.mjs';
 export * from './cloud.mjs';
 export * from './attestation.mjs';
+export * from './witness.mjs';

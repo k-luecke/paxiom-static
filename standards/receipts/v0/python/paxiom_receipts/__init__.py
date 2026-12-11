@@ -109,8 +109,20 @@ from .proofs import (
     verify_usdc_settlement_proof,
 )
 from .verify import RECEIPT_VERSION, explain, verify_from_files, verify_receipt
+from .witness import (
+    ALLOWED_WITNESS_METHODS,
+    DEFAULT_MAX_WITNESS_AGE_MS,
+    DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS,
+    MAX_WITNESS_TOKEN_CHARS,
+    WITNESS_SCHEMA,
+    WITNESS_VERSION,
+    decode_witness_token,
+    encode_witness_token,
+    validate_witness_schema,
+    verify_delivery_witness,
+)
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"
 
 __all__ = [
     "__version__",
@@ -140,6 +152,16 @@ __all__ = [
     "decode_attestation_header",
     "validate_attestation_schema",
     "verify_trust_attestation",
+    "WITNESS_VERSION",
+    "ALLOWED_WITNESS_METHODS",
+    "MAX_WITNESS_TOKEN_CHARS",
+    "DEFAULT_MAX_WITNESS_AGE_MS",
+    "DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS",
+    "WITNESS_SCHEMA",
+    "encode_witness_token",
+    "decode_witness_token",
+    "validate_witness_schema",
+    "verify_delivery_witness",
     "verify_receipt",
     "verify_from_files",
     "explain",

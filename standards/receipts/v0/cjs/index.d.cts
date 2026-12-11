@@ -475,3 +475,4 @@ export * from './guard.cjs';
 export * from './proofs.cjs';
 export * from './cloud.cjs';
 export * from './attestation.cjs';
+export * from './witness.cjs';
