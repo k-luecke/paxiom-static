@@ -297,6 +297,46 @@ test('gateway returns 502 authority_unavailable when upstream is unreachable', a
   );
 });
 
+test('gateway returns 503 authority_warming_up + Retry-After when upstream exceeds PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS', async () => {
+  // Upstream that accepts the connection but never answers (simulates a cold-starting instance)
+  const pending = new Set();
+  await withHttpServer(
+    (req, res) => {
+      pending.add(res);
+    },
+    async (slowBase, slowSrv) => {
+      await withGatewayServer(
+        {
+          env: {
+            PAXIOM_AUTHORITY_UPSTREAM_URL: slowBase,
+            PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS: '1000'
+          }
+        },
+        async (gatewayBase) => {
+          const t0 = Date.now();
+          const res = await fetch(`${gatewayBase}/v1/reputation/leaderboard`);
+          const elapsed = Date.now() - t0;
+          assert.equal(res.status, 503);
+          assert.equal(res.headers.get('retry-after'), '15');
+          assert.deepEqual(await res.json(), { ok: false, error: { code: 'authority_warming_up' } });
+          assert.ok(elapsed >= 900 && elapsed < 5000, `timeout honored (${elapsed}ms)`);
+        }
+      );
+      for (const r of pending) r.destroy();
+      slowSrv.closeAllConnections?.();
+    }
+  );
+});
+
+test('resolveAuthorityProxyTimeoutMs clamps env override to 1s..90s and defaults to 10s', async () => {
+  const { resolveAuthorityProxyTimeoutMs } = await import('../server.mjs');
+  assert.equal(resolveAuthorityProxyTimeoutMs({}), 10_000);
+  assert.equal(resolveAuthorityProxyTimeoutMs({ PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS: 'abc' }), 10_000);
+  assert.equal(resolveAuthorityProxyTimeoutMs({ PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS: '50' }), 1_000);
+  assert.equal(resolveAuthorityProxyTimeoutMs({ PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS: '60000' }), 60_000);
+  assert.equal(resolveAuthorityProxyTimeoutMs({ PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS: '999999' }), 90_000);
+});
+
 test('POST /v1/receipt/verify-live fires HMAC-SHA256-authenticated telemetry ingest to upstream authority on verified settlement', async () => {
   const sellerKp = generateReceiptKeyPair({ keyId: 'telemetry-seller-01' });
   const verifierKp = generateReceiptKeyPair({ keyId: 'paxiom-live-verifier-001' });

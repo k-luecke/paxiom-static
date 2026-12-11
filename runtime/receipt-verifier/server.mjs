@@ -92,6 +92,16 @@ function isAuthorityProxyRoute(method, pathname) {
   return false;
 }
 
+/**
+ * Upstream proxy timeout, overridable via `PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS` (clamped to 1s..90s)
+ * so hosts whose upstream may cold-start can wait long enough instead of failing the first request.
+ */
+export function resolveAuthorityProxyTimeoutMs(env = {}) {
+  const raw = Number(env && env.PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS);
+  if (!Number.isFinite(raw) || raw <= 0) return AUTHORITY_PROXY_TIMEOUT_MS;
+  return Math.min(90_000, Math.max(1_000, Math.trunc(raw)));
+}
+
 const EX = new URL('../../standards/receipts/v0/examples/', import.meta.url);
 const demoReceipt = JSON.parse(readFileSync(new URL('valid.receipt.json', EX), 'utf8'));
 const demoOutput = JSON.parse(readFileSync(new URL('valid.output.json', EX), 'utf8'));
@@ -1218,7 +1228,8 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
   }
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), AUTHORITY_PROXY_TIMEOUT_MS);
+  const proxyTimeoutMs = resolveAuthorityProxyTimeoutMs(env);
+  const timer = setTimeout(() => ctrl.abort(), proxyTimeoutMs);
   if (timer && typeof timer.unref === 'function') timer.unref();
 
   try {
@@ -1293,6 +1304,15 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     res.writeHead(Number(upRes.status) || 502, outHeaders);
     return res.end(method === 'HEAD' ? undefined : upBodyBuf);
   } catch {
+    if (ctrl.signal.aborted) {
+      // Upstream did not answer within the proxy window (e.g. cold-starting instance): tell clients to retry.
+      return send(
+        res,
+        503,
+        { ok: false, error: { code: 'authority_warming_up' } },
+        { 'Retry-After': '15' }
+      );
+    }
     return send(res, 502, {
       ok: false,
       error: { code: 'authority_unavailable' }
