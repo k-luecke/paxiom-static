@@ -588,3 +588,6 @@ exports.discoverIssuerKeys = discoverIssuerKeys;
 exports.verifyResponseReceipt = verifyResponseReceipt;
 exports.preflightX402 = preflightX402;
 exports.verifyReceiptLive = verifyReceiptLive;
+const _reexport_1 = require('./web.cjs');
+Object.defineProperty(exports, 'submitFraudProof', { enumerable: true, get: function () { return _reexport_1.submitFraudProof; } });
+Object.defineProperty(exports, 'getBondStatus', { enumerable: true, get: function () { return _reexport_1.getBondStatus; } });

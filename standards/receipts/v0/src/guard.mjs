@@ -5,8 +5,15 @@ import {
   verifyReceipt,
   decodeReceiptHeader,
   sha256Hex,
-  hashCanonical
+  hashCanonical,
+  DEFAULT_PAXIOM_API_URL,
+  submitFraudProof
 } from './web.mjs';
+import {
+  verifyTrustAttestationSync,
+  encodeAttestationHeader,
+  PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS
+} from './attestation.mjs';
 import {
   isByteArray,
   asUint8Array,
@@ -47,6 +54,12 @@ export const DEFAULT_ALLOWED_SCHEMES = Object.freeze([
   'mpp-charge',
   'mpp-session'
 ]);
+
+export const STRICT_BUYER_PADLOCK_POLICY = Object.freeze({
+  requireTrustAttestationAboveAtomic: '50000',
+  minSellerOrganicScore: 50,
+  minSellerFulfillmentBps: 9800
+});
 
 function isEscrowScheme(scheme) {
   return ESCROW_SCHEMES.includes(String(scheme || '').toLowerCase());
@@ -161,7 +174,22 @@ function extractHeader(responseOrHeaders, name) {
   return undefined;
 }
 
-function normalizeSingleRequirement(reqObj, rawEnvelope = null) {
+function coerceAttestationToken(raw) {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    try {
+      return encodeAttestationHeader(raw);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function normalizeSingleRequirement(reqObj, rawEnvelope = null, fallbackAttestationToken = null) {
   if (!reqObj || typeof reqObj !== 'object' || Array.isArray(reqObj)) return null;
   const scheme = canonicalSchemeName(reqObj.scheme || (rawEnvelope && rawEnvelope.scheme));
   const network = normalizeCaip2NetworkId(reqObj.network || reqObj.networkId || (rawEnvelope && rawEnvelope.network));
@@ -178,6 +206,25 @@ function normalizeSingleRequirement(reqObj, rawEnvelope = null) {
   const paymentInfo = (extra.paymentInfo && typeof extra.paymentInfo === 'object' && !Array.isArray(extra.paymentInfo))
     ? extra.paymentInfo
     : extra;
+
+  const reqExtDr = (reqObj.extensions && typeof reqObj.extensions === 'object' && !Array.isArray(reqObj.extensions))
+    ? reqObj.extensions['delivery-receipt']
+    : null;
+  const envExtDr = (rawEnvelope && rawEnvelope.extensions && typeof rawEnvelope.extensions === 'object' && !Array.isArray(rawEnvelope.extensions))
+    ? rawEnvelope.extensions['delivery-receipt']
+    : null;
+  const envExtra = (rawEnvelope && rawEnvelope.extra && typeof rawEnvelope.extra === 'object' && !Array.isArray(rawEnvelope.extra))
+    ? rawEnvelope.extra
+    : null;
+  const rawAttestation =
+    (reqExtDr && typeof reqExtDr === 'object' ? reqExtDr.attestation : undefined) ??
+    (envExtDr && typeof envExtDr === 'object' ? envExtDr.attestation : undefined) ??
+    extra.paxiomAttestation ??
+    (envExtra ? envExtra.paxiomAttestation : undefined) ??
+    reqObj.attestationToken ??
+    fallbackAttestationToken ??
+    null;
+  const attestationToken = coerceAttestationToken(rawAttestation);
 
   let authCapture = null;
   if (scheme === 'auth-capture' || paymentInfo.operator || reqObj.operator) {
@@ -215,12 +262,13 @@ function normalizeSingleRequirement(reqObj, rawEnvelope = null) {
     payTo,
     amountAtomic: amountBig,
     amountAtomicString: amountBig !== null ? amountBig.toString() : null,
+    attestationToken,
     authCapture,
     rawRequirement: reqObj
   };
 }
 
-function parseMppWwwAuthenticateChallenges(rawWwwAuth) {
+function parseMppWwwAuthenticateChallenges(rawWwwAuth, fallbackAttestationToken = null) {
   if (typeof rawWwwAuth !== 'string' || !rawWwwAuth.trim()) return [];
   const trimmed = rawWwwAuth.trim();
   if (!/^payment\s+/i.test(trimmed)) return [];
@@ -266,16 +314,30 @@ function parseMppWwwAuthenticateChallenges(rawWwwAuth) {
     }
   }
 
-  const normalized = normalizeSingleRequirement({
-    scheme,
-    network: netNormalized,
-    asset: rawAsset ? String(rawAsset) : undefined,
-    payTo: rawPayTo ? String(rawPayTo) : undefined,
-    amount: atomicVal !== undefined && atomicVal !== null ? String(atomicVal) : undefined,
-    mppChallengeId: params.id || null,
-    mppMethod: methodLower || null,
-    mppIntent: intentLower
-  });
+  const reqExtDr = reqDecoded && reqDecoded.extensions && typeof reqDecoded.extensions === 'object'
+    ? reqDecoded.extensions['delivery-receipt']
+    : null;
+  const mppAttestationToken = coerceAttestationToken(
+    params.paxiom_attestation ??
+    (reqExtDr && typeof reqExtDr === 'object' ? reqExtDr.attestation : undefined) ??
+    (reqDecoded && (reqDecoded.paxiomAttestation ?? reqDecoded.paxiom_attestation)) ??
+    fallbackAttestationToken
+  );
+
+  const normalized = normalizeSingleRequirement(
+    {
+      scheme,
+      network: netNormalized,
+      asset: rawAsset ? String(rawAsset) : undefined,
+      payTo: rawPayTo ? String(rawPayTo) : undefined,
+      amount: atomicVal !== undefined && atomicVal !== null ? String(atomicVal) : undefined,
+      mppChallengeId: params.id || null,
+      mppMethod: methodLower || null,
+      mppIntent: intentLower
+    },
+    null,
+    mppAttestationToken
+  );
   return normalized ? [normalized] : [];
 }
 
@@ -287,9 +349,10 @@ function parseMppWwwAuthenticateChallenges(rawWwwAuth) {
 export function extractPaymentChallenges(source) {
   if (!source) return [];
   let obj = null;
+  let headerAttestation = null;
   if (typeof source === 'string') {
     if (/^payment\s+/i.test(source.trim())) {
-      return parseMppWwwAuthenticateChallenges(source);
+      return parseMppWwwAuthenticateChallenges(source, null);
     }
     obj = decodeFlexibleBase64JsonObject(source);
     if (!obj) {
@@ -301,6 +364,9 @@ export function extractPaymentChallenges(source) {
       }
     }
   } else if (typeof source === 'object') {
+    headerAttestation = coerceAttestationToken(
+      extractHeader(source, 'x-paxiom-attestation') ?? extractHeader(source, 'payment-attestation')
+    );
     const hdr = extractHeader(source, 'payment-required') || extractHeader(source, 'x-payment-required');
     if (hdr) {
       obj = decodeFlexibleBase64JsonObject(hdr);
@@ -308,7 +374,7 @@ export function extractPaymentChallenges(source) {
     if (!obj) {
       const wwwAuth = extractHeader(source, 'www-authenticate');
       if (wwwAuth && /^payment\s+/i.test(wwwAuth.trim())) {
-        const mppChallenges = parseMppWwwAuthenticateChallenges(wwwAuth);
+        const mppChallenges = parseMppWwwAuthenticateChallenges(wwwAuth, headerAttestation);
         if (mppChallenges.length > 0) return mppChallenges;
       }
     }
@@ -323,10 +389,10 @@ export function extractPaymentChallenges(source) {
   if (!obj || typeof obj !== 'object') return [];
   if (Array.isArray(obj.accepts)) {
     return obj.accepts
-      .map((item) => normalizeSingleRequirement(item, obj))
+      .map((item) => normalizeSingleRequirement(item, obj, headerAttestation))
       .filter(Boolean);
   }
-  const single = normalizeSingleRequirement(obj, obj);
+  const single = normalizeSingleRequirement(obj, obj, headerAttestation);
   return single ? [single] : [];
 }
 
@@ -583,7 +649,15 @@ function validatePolicyConfig(policy) {
       : null,
     maxAllowedFeeBps: policy.maxAllowedFeeBps !== undefined && policy.maxAllowedFeeBps !== null
       ? parseAtomicBigInt(policy.maxAllowedFeeBps, 'policy.maxAllowedFeeBps')
-      : MAX_FEE_BPS_CEILING
+      : MAX_FEE_BPS_CEILING,
+    requireTrustAttestationAboveAtomic:
+      policy.requireTrustAttestationAboveAtomic !== undefined && policy.requireTrustAttestationAboveAtomic !== null
+        ? parseAtomicBigInt(policy.requireTrustAttestationAboveAtomic, 'requireTrustAttestationAboveAtomic')
+        : null,
+    requireBondedTierAboveAtomic:
+      policy.requireBondedTierAboveAtomic !== undefined && policy.requireBondedTierAboveAtomic !== null
+        ? parseAtomicBigInt(policy.requireBondedTierAboveAtomic, 'requireBondedTierAboveAtomic')
+        : null
   };
   if (caps.maxAllowedFeeBps > MAX_FEE_BPS_CEILING) {
     throw new RangeError('policy.maxAllowedFeeBps cannot exceed 10000 (100%)');
@@ -783,6 +857,7 @@ export function evaluatePreSignPolicy(input = {}, policy = {}, ledger = null) {
     reason,
     origin: extra.origin ?? null,
     challenge: extra.challenge ?? null,
+    attestation: extra.attestation ?? null,
     reservationId: null,
     reservedAtomic: 0n
   });
@@ -855,6 +930,93 @@ export function evaluatePreSignPolicy(input = {}, policy = {}, ledger = null) {
     });
   }
 
+  // Rolling Trust Attestation ("Buyer Padlock") evaluation BEFORE ledger.reserve so denied calls never leak/lock budget.
+  const requireBonded =
+    Boolean(policy.requireBondedTier) ||
+    (caps.requireBondedTierAboveAtomic !== null && selected.amountAtomic > caps.requireBondedTierAboveAtomic);
+  const requireAtt =
+    Boolean(policy.requireTrustAttestation) ||
+    requireBonded ||
+    (caps.requireTrustAttestationAboveAtomic !== null && selected.amountAtomic > caps.requireTrustAttestationAboveAtomic) ||
+    policy.minSellerOrganicScore != null ||
+    policy.minSellerFulfillmentBps != null;
+
+  const effectiveTrustedAttesters =
+    policy.trustedAttesterPublicKeys !== undefined && policy.trustedAttesterPublicKeys !== null
+      ? policy.trustedAttesterPublicKeys
+      : PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS;
+
+  const attCheck = selected.attestationToken
+    ? verifyTrustAttestationSync(selected.attestationToken, {
+        expectedOrigin: origin,
+        expectedPayTo: selected.payTo,
+        expectedNetwork: selected.network,
+        trustedAttesterPublicKeys: effectiveTrustedAttesters,
+        allowLoopbackHttp: Boolean(policy.allowLoopbackHttp),
+        nowMs
+      })
+    : null;
+
+  if (requireAtt) {
+    if (!selected.attestationToken) {
+      return deny(
+        'missing_trust_attestation',
+        `402 challenge from ${origin} for ${selected.amountAtomic} atomic units requires a valid Paxiom trust attestation badge.`,
+        { origin, challenge: selected, attestation: null }
+      );
+    }
+    if (!attCheck.valid) {
+      return deny(attCheck.code, attCheck.reason, {
+        origin,
+        challenge: selected,
+        attestation: attCheck
+      });
+    }
+  } else if (selected.attestationToken && !attCheck.valid && policy.rejectInvalidAttestation === true) {
+    // Default when !requireAtt: keep zero-config calls non-breaking (still surfacing attCheck on PreSignDecision)
+    // unless policy.rejectInvalidAttestation === true is explicitly configured.
+    return deny(attCheck.code, attCheck.reason, {
+      origin,
+      challenge: selected,
+      attestation: attCheck
+    });
+  }
+
+  if (attCheck && attCheck.valid) {
+    if (
+      policy.minSellerOrganicScore != null &&
+      attCheck.attestation.payload.organicScore < policy.minSellerOrganicScore
+    ) {
+      return deny(
+        'seller_organic_score_below_min',
+        `Seller organicScore (${attCheck.attestation.payload.organicScore}) is below policy.minSellerOrganicScore (${policy.minSellerOrganicScore}).`,
+        { origin, challenge: selected, attestation: attCheck }
+      );
+    }
+    if (
+      policy.minSellerFulfillmentBps != null &&
+      attCheck.attestation.payload.fulfillmentBps < policy.minSellerFulfillmentBps
+    ) {
+      return deny(
+        'seller_fulfillment_below_min',
+        `Seller fulfillmentBps (${attCheck.attestation.payload.fulfillmentBps}) is below policy.minSellerFulfillmentBps (${policy.minSellerFulfillmentBps}).`,
+        { origin, challenge: selected, attestation: attCheck }
+      );
+    }
+    if (requireBonded) {
+      const isBondedCovered =
+        attCheck.attestation.payload.tier === 'bonded' &&
+        BigInt(attCheck.attestation.payload.bondedMaxPerCallAtomic) >= selected.amountAtomic;
+      if (!isBondedCovered) {
+        return deny(
+          'seller_not_bonded',
+          `Seller attestation tier="${attCheck.attestation.payload.tier}" (bondedMaxPerCallAtomic=${attCheck.attestation.payload.bondedMaxPerCallAtomic}) does not cover required bonded call of ${selected.amountAtomic} atomic units.`,
+          { origin, challenge: selected, attestation: attCheck }
+        );
+      }
+    }
+  }
+
   if (ledger && typeof ledger.getUsage === 'function') {
     const usage = ledger.getUsage(origin, nowMs);
     if (
@@ -864,7 +1026,7 @@ export function evaluatePreSignPolicy(input = {}, policy = {}, ledger = null) {
       return deny(
         'origin_window_cap_exceeded',
         `Origin ${origin} spend (${usage.activeOriginWindowAtomic} + ${selected.amountAtomic}) exceeds maxPerOriginWindowAtomic (${caps.maxPerOriginWindowAtomic}).`,
-        { origin, challenge: selected }
+        { origin, challenge: selected, attestation: attCheck }
       );
     }
     if (
@@ -874,7 +1036,7 @@ export function evaluatePreSignPolicy(input = {}, policy = {}, ledger = null) {
       return deny(
         'session_budget_exceeded',
         `Session spend (${usage.activeSessionAtomic} + ${selected.amountAtomic}) exceeds maxSessionAtomic (${caps.maxSessionAtomic}).`,
-        { origin, challenge: selected }
+        { origin, challenge: selected, attestation: attCheck }
       );
     }
   }
@@ -894,6 +1056,7 @@ export function evaluatePreSignPolicy(input = {}, policy = {}, ledger = null) {
     reason: `Authorized ${selected.scheme} challenge for ${selected.amountAtomic} atomic units on ${selected.network}.`,
     origin,
     challenge: selected,
+    attestation: attCheck,
     reservationId,
     reservedAtomic: selected.amountAtomic
   };
@@ -1114,7 +1277,8 @@ export async function evaluateDeliveryArbiter(input = {}, options = {}) {
       verification &&
       verification.checks &&
       verification.checks.signature === 'pass' &&
-      verification.checks.outputHash === 'pass'
+      verification.checks.issuerAuthorization !== 'fail' &&
+      (verification.checks.outputHash === 'pass' || verification.trustState === 'output_hash_mismatch')
     );
 
     const fraudEvidence = {
@@ -1467,10 +1631,12 @@ export function createGuardedFetch(options = {}) {
     allowUncheckedSettlementClaim,
     requireReceipt = true,
     validateContent,
+    autoReportFraud,
     onCapture,
     onVoid,
     maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
     timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+    nowMs: defaultNowMs,
     crypto
   } = options;
 
@@ -1483,6 +1649,7 @@ export function createGuardedFetch(options = {}) {
   }
 
   return async function guardedFetch(urlOrRequest, init = {}, callOverrides = {}) {
+    const effectiveNowMs = callOverrides.nowMs !== undefined ? callOverrides.nowMs : defaultNowMs;
     const targetUrl = typeof urlOrRequest === 'string'
       ? urlOrRequest
       : (urlOrRequest && typeof urlOrRequest.url === 'string' ? urlOrRequest.url : String(urlOrRequest));
@@ -1505,17 +1672,20 @@ export function createGuardedFetch(options = {}) {
           reason: originCheck.reason,
           origin: null,
           challenge: null,
+          attestation: null,
           reservationId: null,
           reservedAtomic: 0n
         },
         arbiter: null,
         response: null,
         bodyBytes: new Uint8Array(0),
-        data: null
+        data: null,
+        fraudReport: null,
+        refundVoucher: null
       };
     }
 
-    const cb = ledger.isCircuitOpen(originCheck.origin);
+    const cb = ledger.isCircuitOpen(originCheck.origin, effectiveNowMs);
     if (cb.open) {
       return {
         ok: false,
@@ -1526,13 +1696,16 @@ export function createGuardedFetch(options = {}) {
           reason: `Circuit breaker open for ${originCheck.origin}.`,
           origin: originCheck.origin,
           challenge: null,
+          attestation: null,
           reservationId: null,
           reservedAtomic: 0n
         },
         arbiter: null,
         response: null,
         bodyBytes: new Uint8Array(0),
-        data: null
+        data: null,
+        fraudReport: null,
+        refundVoucher: null
       };
     }
 
@@ -1571,7 +1744,9 @@ export function createGuardedFetch(options = {}) {
         arbiter: null,
         response: initialRes,
         bodyBytes: rawBytes,
-        data: null
+        data: null,
+        fraudReport: null,
+        refundVoucher: null
       };
     }
 
@@ -1590,7 +1765,8 @@ export function createGuardedFetch(options = {}) {
     const preSign = evaluatePreSignPolicy(
       {
         url: targetUrl,
-        response: { headers: initialRes.headers, body: parsed402Body }
+        response: { headers: initialRes.headers, body: parsed402Body },
+        ...(effectiveNowMs !== undefined ? { nowMs: effectiveNowMs } : {})
       },
       policy,
       ledger
@@ -1604,7 +1780,9 @@ export function createGuardedFetch(options = {}) {
         arbiter: null,
         response: initialRes,
         bodyBytes: new Uint8Array(0),
-        data: null
+        data: null,
+        fraudReport: null,
+        refundVoucher: null
       };
     }
 
@@ -1692,9 +1870,60 @@ export function createGuardedFetch(options = {}) {
         maxResponseBytes,
         maxConsecutiveFailures: policy.maxConsecutiveFailures,
         cooldownMs: policy.cooldownMs,
+        ...(effectiveNowMs !== undefined ? { nowMs: effectiveNowMs } : {}),
         crypto
       }
     );
+
+    const effectiveAutoReport =
+      callOverrides.autoReportFraud !== undefined ? callOverrides.autoReportFraud : autoReportFraud;
+    let fraudReport = null;
+    let refundVoucher = null;
+    if (
+      arbiter.action === 'VOID' &&
+      arbiter.receipt &&
+      arbiter.fraudEvidence &&
+      arbiter.fraudEvidence.nonRepudiable === true &&
+      effectiveAutoReport
+    ) {
+      const autoOpts = typeof effectiveAutoReport === 'object' ? effectiveAutoReport : {};
+      if (autoOpts.enabled !== false) {
+        try {
+          const reportFetchImpl = autoOpts.fetchImpl || autoOpts.fetch || fetchImpl;
+          const report = await submitFraudProof(
+            {
+              origin: originCheck.origin,
+              receipt: arbiter.receipt,
+              ...(paidBodyRead.ok ? { observedBodyBytes: rawPaidBytes } : {}),
+              ...(!isByteArray(arbiter.parsedOutput) && arbiter.parsedOutput !== undefined
+                ? { observedOutput: arbiter.parsedOutput }
+                : {}),
+              ...(typeof autoOpts.buyerRecipient === 'string' && autoOpts.buyerRecipient.trim()
+                ? { buyerRecipient: autoOpts.buyerRecipient.trim() }
+                : {}),
+              fraudEvidence: arbiter.fraudEvidence
+            },
+            {
+              baseUrl: autoOpts.apiUrl || autoOpts.baseUrl || DEFAULT_PAXIOM_API_URL,
+              apiKey: autoOpts.apiKey,
+              timeoutMs: autoOpts.timeoutMs ?? timeoutMs,
+              fetchImpl: reportFetchImpl
+            }
+          );
+          fraudReport = report;
+          refundVoucher = (report && report.refundVoucher) || null;
+          if (refundVoucher && typeof autoOpts.onRefundVoucher === 'function') {
+            await autoOpts.onRefundVoucher(refundVoucher, report);
+          }
+        } catch {
+          // Fail-open: network errors to the authority API never crash guardedFetch
+          fraudReport = fraudReport || null;
+          refundVoucher = refundVoucher || null;
+        }
+      }
+    }
+    arbiter.fraudReport = fraudReport;
+    arbiter.refundVoucher = refundVoucher;
 
     if (arbiter.action === 'CAPTURE' && typeof onCapture === 'function') {
       await onCapture(arbiter);
@@ -1709,7 +1938,9 @@ export function createGuardedFetch(options = {}) {
       arbiter,
       response: paidRes,
       bodyBytes: paidBodyRead.ok ? rawPaidBytes : new Uint8Array(0),
-      data: arbiter.parsedOutput
+      data: arbiter.parsedOutput,
+      fraudReport,
+      refundVoucher
     };
   };
 }

@@ -9,6 +9,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .attestation import (
+    ATTESTATION_HEADER_NAME,
+    ATTESTATION_VERSION,
+    decode_attestation_header,
+    encode_attestation_header,
+    verify_trust_attestation,
+)
 from .canonicalize import sha256_hex
 from .issue import decode_receipt_header
 from .verify import verify_receipt
@@ -141,7 +148,7 @@ def _build_json_headers(api_key: str | None, payment_header: str | None) -> dict
     headers = {
         "accept": "application/json",
         "content-type": "application/json",
-        "user-agent": "paxiom-receipts-python/0.2.0",
+        "user-agent": "paxiom-receipts-python/0.7.0",
     }
     if api_key is not None and str(api_key).strip():
         headers["x-api-key"] = str(api_key).strip()
@@ -197,7 +204,7 @@ def discover_issuer_keys(
         if transport is not None:
             status, _hdrs, body_text = transport(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.2.0"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.0"},
                 None,
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
@@ -205,14 +212,14 @@ def discover_issuer_keys(
         elif get_transport is not None:
             status, _hdrs, body_text = get_transport(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.2.0"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.0"},
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
             )
         else:
             status, _hdrs, body_text = _default_urllib_request(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.2.0"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.0"},
                 None,
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
@@ -576,4 +583,415 @@ def verify_receipt_live(
         "counterAttestedReceipt": counter_rcpt,
         "counterAttestedVerification": counter_ver,
         "paymentResponse": pay_resp,
+    }
+
+
+def _execute_request_with_opener(
+    url: str,
+    headers: dict[str, str],
+    body_bytes: bytes | None,
+    timeout_seconds: float,
+    max_bytes: int,
+    *,
+    method: str = "GET",
+    opener: Any = None,
+) -> tuple[int, dict[str, str], str]:
+    if opener is None:
+        return _default_urllib_request(url, headers, body_bytes, timeout_seconds, max_bytes, method=method)
+
+    req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+
+    def _read_bounded(stream: Any) -> str:
+        raw = stream.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise ValueError(f"Response exceeded {max_bytes} bytes")
+        return raw.decode("utf-8")
+
+    def _hdr_map(obj: Any) -> dict[str, str]:
+        raw_h = getattr(obj, "headers", None)
+        if isinstance(raw_h, dict):
+            return {str(k).lower(): str(v) for k, v in raw_h.items() if v is not None}
+        if raw_h is not None and hasattr(raw_h, "items"):
+            return {str(k).lower(): str(v) for k, v in raw_h.items() if v is not None}
+        return {}
+
+    try:
+        ctx = opener.open(req, timeout=timeout_seconds) if hasattr(opener, "open") and callable(opener.open) else opener(req, timeout=timeout_seconds)
+        with ctx as resp:
+            status = int(getattr(resp, "status", getattr(resp, "code", 200)))
+            if 300 <= status < 400:
+                raise RuntimeError(f"Refusing HTTP {status} redirect from Paxiom endpoint")
+            return status, _hdr_map(resp), _read_bounded(resp)
+    except urllib.error.HTTPError as http_err:
+        status = int(http_err.code)
+        if 300 <= status < 400:
+            raise RuntimeError(f"Refusing HTTP {status} redirect from Paxiom endpoint") from http_err
+        body_text = _read_bounded(http_err.fp) if http_err.fp is not None else ""
+        return status, _hdr_map(http_err), body_text
+
+
+def _execute_get_with_opener(
+    url: str,
+    headers: dict[str, str],
+    timeout_seconds: float,
+    max_bytes: int,
+    opener: Any = None,
+) -> tuple[int, dict[str, str], str]:
+    return _execute_request_with_opener(
+        url,
+        headers,
+        None,
+        timeout_seconds,
+        max_bytes,
+        method="GET",
+        opener=opener,
+    )
+
+
+def get_seller_reputation(
+    *,
+    origin: str | None = None,
+    pay_to: str | None = None,
+    api_url: str = DEFAULT_PAXIOM_API_URL,
+    timeout_ms: int = 10000,
+    opener: Any = None,
+    api_key: str | None = None,
+    trusted_attester_public_keys: list[str] | tuple[str, ...] | set[str] | None = None,
+    allow_loopback_http: bool = False,
+    now_ms: int | None = None,
+) -> dict[str, Any]:
+    """Query `GET /v1/reputation` with SSRF-safe URL resolution and offline attestation verification."""
+    norm_origin: str | None = None
+    if origin is not None and str(origin).strip():
+        norm_origin = resolve_safe_api_origin(str(origin).strip()).lower()
+
+    clean_pay_to: str | None = None
+    if pay_to is not None and str(pay_to).strip():
+        clean_pay_to = str(pay_to).strip()
+        if re.search(r"\s", clean_pay_to):
+            raise TypeError("pay_to must not contain whitespace")
+
+    if not norm_origin and not clean_pay_to:
+        raise TypeError("get_seller_reputation requires origin and/or pay_to")
+
+    api_origin = resolve_safe_api_origin(api_url)
+    params: dict[str, str] = {}
+    if norm_origin:
+        params["origin"] = norm_origin
+    if clean_pay_to:
+        params["payTo"] = clean_pay_to
+    target_url = f"{api_origin}/v1/reputation?{urllib.parse.urlencode(params)}"
+
+    req_headers: dict[str, str] = {
+        "accept": "application/json",
+        "user-agent": "paxiom-receipts-python/0.7.0",
+    }
+    if api_key is not None and str(api_key).strip():
+        req_headers["x-api-key"] = str(api_key).strip()
+
+    eff_timeout_sec = max(0.1, float(timeout_ms) / 1000.0) if timeout_ms and timeout_ms > 0 else DEFAULT_CLIENT_TIMEOUT_SECONDS
+    status, resp_headers, body_text = _execute_get_with_opener(
+        target_url,
+        req_headers,
+        eff_timeout_sec,
+        MAX_CLIENT_RESPONSE_BYTES,
+        opener=opener,
+    )
+    if 300 <= status < 400:
+        raise RuntimeError(f"Refusing HTTP {status} redirect from Paxiom reputation endpoint")
+
+    try:
+        body_json = json.loads(body_text) if body_text else None
+    except Exception:
+        body_json = None
+
+    if status < 200 or status >= 300 or not isinstance(body_json, dict):
+        err_obj = (
+            body_json.get("error")
+            if isinstance(body_json, dict) and isinstance(body_json.get("error"), dict)
+            else {"code": "reputation_http_error", "message": f"HTTP {status}"}
+        )
+        return {
+            "ok": False,
+            "status": status,
+            "error": err_obj,
+            "reputation": None,
+            "attestation": None,
+            "attestationToken": None,
+            "attestationVerification": None,
+        }
+
+    raw_att: Any = (
+        body_json.get("attestation")
+        or body_json.get("attestationToken")
+        or body_json.get("attestationHeader")
+        or (body_json if body_json.get("attestationVersion") == ATTESTATION_VERSION else None)
+        or _extract_header_value(resp_headers, ATTESTATION_HEADER_NAME)
+    )
+    att_obj: dict[str, Any] | None = None
+    att_tok: str | None = None
+    att_ver: dict[str, Any] | None = None
+
+    if isinstance(raw_att, dict):
+        att_obj = raw_att
+        att_tok = encode_attestation_header(raw_att)
+    elif isinstance(raw_att, str) and raw_att.strip():
+        att_tok = raw_att.strip()
+        att_obj = decode_attestation_header(att_tok)
+
+    if att_tok is not None:
+        eff_allow_loopback = allow_loopback_http or bool(norm_origin and norm_origin.startswith("http://"))
+        att_ver = verify_trust_attestation(
+            att_tok,
+            expected_origin=norm_origin,
+            expected_pay_to=clean_pay_to,
+            trusted_attester_public_keys=trusted_attester_public_keys,
+            allow_loopback_http=eff_allow_loopback,
+            now_ms=now_ms,
+        )
+
+    rep_summary = body_json["reputation"] if isinstance(body_json.get("reputation"), dict) else body_json
+
+    return {
+        **(rep_summary if isinstance(rep_summary, dict) else {}),
+        **body_json,
+        "ok": bool(body_json.get("ok", True)),
+        "status": status,
+        "reputation": rep_summary,
+        "attestation": att_obj,
+        "attestationToken": att_tok,
+        "attestationVerification": att_ver,
+    }
+
+
+def submit_fraud_proof(
+    *,
+    origin: str,
+    receipt: dict[str, Any] | None = None,
+    observed_body_bytes: bytes | bytearray | memoryview | None = None,
+    observed_output: Any = _SENTINEL,
+    buyer_recipient: str | None = None,
+    fraud_evidence: dict[str, Any] | None = None,
+    api_url: str = DEFAULT_PAXIOM_API_URL,
+    api_key: str | None = None,
+    timeout_ms: int = 10000,
+    opener: Any = None,
+) -> dict[str, Any]:
+    """Submit a cryptographic delivery fraud proof to `POST /v1/reputation/fraud-proof` with SSRF-safe URL resolution."""
+    if not isinstance(origin, str) or not origin.strip():
+        raise TypeError("submit_fraud_proof requires a non-empty seller origin URL")
+    norm_origin = resolve_safe_api_origin(origin.strip()).lower()
+
+    if receipt is not None and not isinstance(receipt, dict):
+        raise TypeError("receipt must be a parsed paxiom.receipt.v0 dict")
+    if fraud_evidence is not None and not isinstance(fraud_evidence, dict):
+        raise TypeError("fraud_evidence must be a dict")
+    if receipt is None and fraud_evidence is None:
+        raise TypeError("submit_fraud_proof requires receipt and/or fraud_evidence")
+
+    req_body: dict[str, Any] = {"origin": norm_origin}
+    if receipt is not None:
+        req_body["receipt"] = receipt
+
+    if observed_body_bytes is not None:
+        if not isinstance(observed_body_bytes, (bytes, bytearray, memoryview)):
+            raise TypeError("observed_body_bytes must be bytes, bytearray, or memoryview")
+        req_body["observedBodyBase64"] = base64.b64encode(bytes(observed_body_bytes)).decode("ascii")
+
+    if observed_output is not _SENTINEL:
+        if isinstance(observed_output, (bytes, bytearray, memoryview)):
+            req_body.setdefault("observedBodyBase64", base64.b64encode(bytes(observed_output)).decode("ascii"))
+        else:
+            req_body["observedOutput"] = observed_output
+
+    if buyer_recipient is not None and str(buyer_recipient).strip():
+        clean_buyer = str(buyer_recipient).strip()
+        if not _EVM_ADDRESS_RE.match(clean_buyer):
+            raise TypeError("buyer_recipient must be a 0x-prefixed 20-byte EVM hex address")
+        req_body["buyerRecipient"] = clean_buyer
+
+    if fraud_evidence is not None:
+        req_body["fraudEvidence"] = fraud_evidence
+
+    api_origin = resolve_safe_api_origin(api_url)
+    eff_timeout_sec = max(0.1, float(timeout_ms) / 1000.0) if timeout_ms and timeout_ms > 0 else DEFAULT_CLIENT_TIMEOUT_SECONDS
+    status, _resp_headers, body_text = _execute_request_with_opener(
+        f"{api_origin}/v1/reputation/fraud-proof",
+        _build_json_headers(api_key, None),
+        json.dumps(req_body).encode("utf-8"),
+        eff_timeout_sec,
+        MAX_CLIENT_RESPONSE_BYTES,
+        method="POST",
+        opener=opener,
+    )
+    if 300 <= status < 400:
+        raise RuntimeError(f"Refusing HTTP {status} redirect from Paxiom fraud-proof endpoint")
+
+    try:
+        body_json = json.loads(body_text) if body_text else None
+    except Exception:
+        body_json = None
+
+    if status < 200 or status >= 300 or not isinstance(body_json, dict):
+        err_obj = (
+            body_json.get("error")
+            if isinstance(body_json, dict) and isinstance(body_json.get("error"), dict)
+            else {"code": "fraud_proof_http_error", "message": f"HTTP {status}"}
+        )
+        return {
+            "ok": False,
+            "status": status,
+            "slashed": False,
+            "refundVoucher": None,
+            "reputation": None,
+            "result": body_json if isinstance(body_json, dict) else None,
+            "error": err_obj,
+        }
+
+    voucher = body_json.get("refundVoucher") if isinstance(body_json.get("refundVoucher"), dict) else None
+    rep = body_json.get("reputation") if isinstance(body_json.get("reputation"), dict) else None
+    err_obj = body_json.get("error") if isinstance(body_json.get("error"), dict) else None
+    return {
+        "ok": bool(body_json.get("ok", True)),
+        "status": status,
+        "slashed": bool(body_json.get("slashed", False)),
+        "refundVoucher": voucher,
+        "reputation": rep,
+        "result": body_json,
+        "error": err_obj,
+    }
+
+
+def get_bond_status(
+    *,
+    origin: str | None = None,
+    pay_to: str | None = None,
+    api_url: str = DEFAULT_PAXIOM_API_URL,
+    api_key: str | None = None,
+    timeout_ms: int = 10000,
+    opener: Any = None,
+) -> dict[str, Any]:
+    """Query `GET /v1/bonds/status` with SSRF-safe URL resolution."""
+    norm_origin: str | None = None
+    if origin is not None and str(origin).strip():
+        norm_origin = resolve_safe_api_origin(str(origin).strip()).lower()
+
+    clean_pay_to: str | None = None
+    if pay_to is not None and str(pay_to).strip():
+        clean_pay_to = str(pay_to).strip()
+        if re.search(r"\s", clean_pay_to):
+            raise TypeError("pay_to must not contain whitespace")
+
+    if not norm_origin and not clean_pay_to:
+        raise TypeError("get_bond_status requires origin and/or pay_to")
+
+    api_origin = resolve_safe_api_origin(api_url)
+    params: dict[str, str] = {}
+    if norm_origin:
+        params["origin"] = norm_origin
+    if clean_pay_to:
+        params["payTo"] = clean_pay_to
+    target_url = f"{api_origin}/v1/bonds/status?{urllib.parse.urlencode(params)}"
+
+    req_headers: dict[str, str] = {
+        "accept": "application/json",
+        "user-agent": "paxiom-receipts-python/0.7.0",
+    }
+    if api_key is not None and str(api_key).strip():
+        req_headers["x-api-key"] = str(api_key).strip()
+
+    eff_timeout_sec = max(0.1, float(timeout_ms) / 1000.0) if timeout_ms and timeout_ms > 0 else DEFAULT_CLIENT_TIMEOUT_SECONDS
+    status, _resp_headers, body_text = _execute_request_with_opener(
+        target_url,
+        req_headers,
+        None,
+        eff_timeout_sec,
+        MAX_CLIENT_RESPONSE_BYTES,
+        method="GET",
+        opener=opener,
+    )
+    if 300 <= status < 400:
+        raise RuntimeError(f"Refusing HTTP {status} redirect from Paxiom bond status endpoint")
+
+    try:
+        body_json = json.loads(body_text) if body_text else None
+    except Exception:
+        body_json = None
+
+    if status < 200 or status >= 300 or not isinstance(body_json, dict):
+        err_obj = (
+            body_json.get("error")
+            if isinstance(body_json, dict) and isinstance(body_json.get("error"), dict)
+            else {"code": "bond_status_http_error", "message": f"HTTP {status}"}
+        )
+        return {
+            "ok": False,
+            "status": status,
+            "origin": norm_origin,
+            "payTo": clean_pay_to,
+            "bonded": False,
+            "tier": None,
+            "bondedMaxPerCallAtomic": "0",
+            "availableBondAtomic": None,
+            "bond": None,
+            "result": body_json if isinstance(body_json, dict) else None,
+            "error": err_obj,
+        }
+
+    ok_flag = bool(body_json.get("ok", True))
+    bond_summary = body_json["bond"] if isinstance(body_json.get("bond"), dict) else body_json
+    tier_val = (
+        bond_summary.get("tier")
+        if isinstance(bond_summary.get("tier"), str)
+        else (body_json.get("tier") if isinstance(body_json.get("tier"), str) else None)
+    )
+    raw_max_val = (
+        bond_summary["bondedMaxPerCallAtomic"]
+        if bond_summary.get("bondedMaxPerCallAtomic") is not None
+        else (body_json["bondedMaxPerCallAtomic"] if body_json.get("bondedMaxPerCallAtomic") is not None else "0")
+    )
+    max_per_call_str = str(raw_max_val).strip()
+    cap_positive = bool(_DEC_UINT_RE.match(max_per_call_str) and int(max_per_call_str, 10) > 0)
+    raw_avail = (
+        bond_summary.get("availableBondAtomic")
+        if bond_summary.get("availableBondAtomic") is not None
+        else (
+            bond_summary.get("availableAtomic")
+            if bond_summary.get("availableAtomic") is not None
+            else bond_summary.get("collateralAtomic")
+        )
+    )
+    avail_str = str(raw_avail) if raw_avail is not None else None
+    is_bonded = bool(
+        ok_flag
+        and (
+            bond_summary.get("bonded") is True
+            or body_json.get("bonded") is True
+            or tier_val == "bonded"
+            or cap_positive
+        )
+    )
+    err_obj = (
+        None
+        if ok_flag
+        else (
+            body_json.get("error")
+            if isinstance(body_json.get("error"), dict)
+            else {"code": "bond_status_http_error", "message": f"HTTP {status}"}
+        )
+    )
+    return {
+        **(bond_summary if isinstance(bond_summary, dict) else {}),
+        **body_json,
+        "ok": ok_flag,
+        "status": status,
+        "origin": bond_summary.get("origin") or body_json.get("origin") or norm_origin,
+        "payTo": bond_summary.get("payTo") or body_json.get("payTo") or clean_pay_to,
+        "bonded": is_bonded,
+        "tier": tier_val,
+        "bondedMaxPerCallAtomic": max_per_call_str,
+        "availableBondAtomic": avail_str,
+        "bond": bond_summary if ok_flag else None,
+        "result": body_json,
+        "error": err_obj,
     }

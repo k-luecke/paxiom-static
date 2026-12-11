@@ -16,6 +16,7 @@ const validOutput = JSON.parse(readFileSync(new URL('valid.output.json', EX), 'u
 test('MCP initialize + tools/list exposes offline and live x402 buyer tools', () => {
   const init = handleJsonRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
   assert.equal(init.result.serverInfo.name, 'paxiom-receipt-mcp');
+  assert.equal(init.result.serverInfo.version, '0.7.0');
 
   const list = handleJsonRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const names = list.result.tools.map((t) => t.name);
@@ -24,7 +25,10 @@ test('MCP initialize + tools/list exposes offline and live x402 buyer tools', ()
     'explain_receipt',
     'issue_receipt',
     'preflight_x402_seller',
-    'verify_receipt_live'
+    'verify_receipt_live',
+    'verify_trust_attestation',
+    'check_seller_reputation',
+    'submit_fraud_proof'
   ]);
 
   // Non-conforming JSON-RPC id (object / array / boolean) returns -32600 with id: null
@@ -180,4 +184,106 @@ test('MCP stdio entrypoint runs when invoked via npm/npx .bin symlink', async ()
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('MCP verify_trust_attestation and check_seller_reputation tools work offline and with injectable fetchImpl', async () => {
+  const validAttestation = JSON.parse(readFileSync(new URL('valid.attestation.json', EX), 'utf8'));
+  const attRes = handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 50,
+    method: 'tools/call',
+    params: {
+      name: 'verify_trust_attestation',
+      arguments: {
+        attestation: validAttestation,
+        expectedOrigin: 'https://api.seller.example',
+        expectedPayTo: '0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4',
+        expectedNetwork: 'eip155:8453',
+        trustedAttesterPublicKeys: [validAttestation.signature.publicKey],
+        nowMs: Date.parse('2026-12-11T00:30:00Z')
+      }
+    }
+  });
+  assert.equal(attRes.result.isError, false);
+  assert.equal(attRes.result.structuredContent.valid, true);
+  assert.equal(attRes.result.structuredContent.code, 'verified');
+
+  const repMsg = await handleJsonRpcMessage(
+    {
+      jsonrpc: '2.0',
+      id: 51,
+      method: 'tools/call',
+      params: {
+        name: 'check_seller_reputation',
+        arguments: { origin: 'https://api.seller.example/v1/tool' }
+      }
+    },
+    { PAXIOM_API_KEY: 'pax_rep_key', PAXIOM_API_URL: 'https://api.paxiom.org' },
+    {
+      fetchImpl: async (url, init) => {
+        assert.equal(url, 'https://api.paxiom.org/v1/reputation?origin=https%3A%2F%2Fapi.seller.example');
+        assert.equal(init.method, 'GET');
+        assert.equal(init.headers['x-api-key'], 'pax_rep_key');
+        return new Response(
+          JSON.stringify({
+            origin: 'https://api.seller.example',
+            tier: 'verified',
+            organicScore: 94,
+            fulfillmentBps: 9994
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+    }
+  );
+  assert.equal(repMsg.result.isError, false);
+  assert.equal(repMsg.result.structuredContent.ok, true);
+  assert.equal(repMsg.result.structuredContent.tier, 'verified');
+  assert.equal(repMsg.result.structuredContent.organicScore, 94);
+
+  const fraudMsg = await handleJsonRpcMessage(
+    {
+      jsonrpc: '2.0',
+      id: 52,
+      method: 'tools/call',
+      params: {
+        name: 'submit_fraud_proof',
+        arguments: {
+          origin: 'https://api.seller.example',
+          receipt: validReceipt,
+          observedOutput: { tampered: true },
+          buyerRecipient: '0x2222222222222222222222222222222222222222',
+          apiUrl: 'http://127.0.0.1:19876'
+        }
+      }
+    },
+    { PAXIOM_API_KEY: 'pax_fraud_key' },
+    {
+      fetchImpl: async (url, init) => {
+        assert.equal(url, 'http://127.0.0.1:19876/v1/reputation/fraud-proof');
+        assert.equal(init.method, 'POST');
+        assert.equal(init.headers['x-api-key'], 'pax_fraud_key');
+        const sent = JSON.parse(init.body);
+        assert.equal(sent.origin, 'https://api.seller.example');
+        assert.equal(sent.buyerRecipient, '0x2222222222222222222222222222222222222222');
+        assert.deepEqual(sent.observedOutput, { tampered: true });
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            slashed: true,
+            refundVoucher: {
+              voucherId: 'vch_01',
+              buyer: '0x2222222222222222222222222222222222222222',
+              amountAtomic: '25000'
+            }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+    }
+  );
+  assert.equal(fraudMsg.result.isError, false);
+  assert.equal(fraudMsg.result.structuredContent.ok, true);
+  assert.equal(fraudMsg.result.structuredContent.slashed, true);
+  assert.equal(fraudMsg.result.structuredContent.refundVoucher.voucherId, 'vch_01');
 });

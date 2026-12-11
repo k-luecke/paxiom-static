@@ -1,4 +1,4 @@
-// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.5.0):
+// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.7.0):
 //   - Offline routes (`/health`, `/version`, `/v1/receipt/demo`, `POST /v1/receipt/verify`,
 //     `GET /.well-known/x402-keys.json`, `GET /.well-known/paxiom-keys.json`, `POST /mcp`)
 //     are always active with zero env vars and zero external calls.
@@ -6,12 +6,14 @@
 //     `POST /v1/x402/preflight`) activate when `LIVE_VERIFY_ENABLED=true` (enabled by
 //     default on Render). Commercial x402/API-key gating is disabled by default on the
 //     public reference host unless `PAXIOM_COMMERCIAL_GATE_ENABLED=true` is explicitly set.
+import crypto from 'node:crypto';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { verifyReceipt, RECEIPT_VERSION } from '../../standards/receipts/v0/src/verify.mjs';
 import { issueReceipt, publicKeyFromPrivateKey } from '../../standards/receipts/v0/src/issue.mjs';
 import { sha256Hex } from '../../standards/receipts/v0/src/hash.mjs';
+import { normalizeAttestationOrigin } from '../../standards/receipts/v0/src/attestation.mjs';
 import {
   verifyOnchainUsdcSettlement,
   getSupportedNetworkConfig,
@@ -45,10 +47,50 @@ import { createCloudAuditVault } from './cloud-vault.mjs';
 import { createVaultReplicaHub } from './vault-replica.mjs';
 import { createQuantApiService } from './quant-api.mjs';
 
-export const RUNTIME_VERSION = '0.5.0';
+export const RUNTIME_VERSION = '0.7.0';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 const MAX_DRAIN_AFTER_413 = 64 * 1024; // bounded post-413 drain window before destroying socket
 const MAX_RATE_LIMIT_BUCKETS = 4096;
+const AUTHORITY_PROXY_TIMEOUT_MS = 10_000;
+const AUTHORITY_TELEMETRY_TIMEOUT_MS = 5_000;
+
+const AUTHORITY_PROXY_POST_PATHS = new Set([
+  '/v1/attestation/renew',
+  '/v1/reputation/fraud-proof',
+  '/v1/bonds/sync'
+]);
+
+const AUTHORITY_PROXY_GET_PATHS = new Set([
+  '/v1/reputation',
+  '/v1/reputation/leaderboard',
+  '/v1/bonds/status',
+  '/v1/directory/feed',
+  '/v1/badge.svg'
+]);
+
+function resolveSafeAuthorityUpstreamBase(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.username || parsed.password) return null;
+  const bareHost = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const isLoopback = bareHost === '127.0.0.1' || bareHost === 'localhost' || bareHost === '::1';
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
+    return null;
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${cleanPath}`;
+}
+
+function isAuthorityProxyRoute(method, pathname) {
+  if (method === 'POST') return AUTHORITY_PROXY_POST_PATHS.has(pathname);
+  if (method === 'GET' || method === 'HEAD') return AUTHORITY_PROXY_GET_PATHS.has(pathname);
+  return false;
+}
 
 const EX = new URL('../../standards/receipts/v0/examples/', import.meta.url);
 const demoReceipt = JSON.parse(readFileSync(new URL('valid.receipt.json', EX), 'utf8'));
@@ -412,8 +454,8 @@ function isFlagEnabled(val) {
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
-  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining'
+  'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
+  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining'
 };
 
 function send(res, status, body, extraHeaders = {}) {
@@ -834,6 +876,78 @@ async function handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimi
     counterAttestationSkippedReason = 'expectedPayTo_required_for_counter_attestation';
   }
 
+  // Automatic Live Settlement Telemetry Hook (non-blocking, fire-and-forget)
+  const authorityUpstreamBase = resolveSafeAuthorityUpstreamBase(env.PAXIOM_AUTHORITY_UPSTREAM_URL);
+  const ingestHmacSecret =
+    typeof env.PAXIOM_INGEST_HMAC_SECRET === 'string' && env.PAXIOM_INGEST_HMAC_SECRET.trim()
+      ? env.PAXIOM_INGEST_HMAC_SECRET.trim()
+      : null;
+  if (finalTrustState === 'verified' && authorityUpstreamBase && ingestHmacSecret) {
+    const sellerIssuerUri = normalizeAttestationOrigin(
+      parsed.receipt?.payload?.issuer?.uri,
+      { allowLoopbackHttp: true }
+    );
+    if (sellerIssuerUri) {
+      const ingestPayload = {
+        events: [
+          {
+            origin: sellerIssuerUri,
+            payTo:
+              (onchain.matchedTransfer && onchain.matchedTransfer.to) ||
+              normalizedExpectedPayTo ||
+              parsed.receipt?.payload?.payment?.payTo ||
+              parsed.receipt?.payload?.issuer?.payTo ||
+              null,
+            payer:
+              (onchain.matchedTransfer && onchain.matchedTransfer.from) ||
+              normalizedExpectedPayer ||
+              parsed.receipt?.payload?.payment?.payer ||
+              null,
+            network: onchain.network || parsed.receipt?.payload?.payment?.network || 'eip155:8453',
+            amountAtomic: String(
+              (onchain.matchedTransfer && onchain.matchedTransfer.amountAtomic) ??
+              parsed.receipt?.payload?.payment?.amountAtomic ??
+              '0'
+            ),
+            txHash:
+              onchain.transactionHash ||
+              parsed.receipt?.payload?.payment?.settlement?.transactionHash ||
+              null,
+            deliveredOk: true,
+            timestampMs: Date.now()
+          }
+        ]
+      };
+      const ingestBodyText = JSON.stringify(ingestPayload);
+      const hmacSig = crypto
+        .createHmac('sha256', ingestHmacSecret)
+        .update(ingestBodyText, 'utf8')
+        .digest('hex');
+      Promise.resolve()
+        .then(async () => {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), AUTHORITY_TELEMETRY_TIMEOUT_MS);
+          if (timer && typeof timer.unref === 'function') timer.unref();
+          try {
+            await fetchImpl(`${authorityUpstreamBase}/v1/reputation/ingest`, {
+              method: 'POST',
+              headers: {
+                accept: 'application/json',
+                'content-type': 'application/json',
+                'x-paxiom-signature': `sha256=${hmacSig}`
+              },
+              body: ingestBodyText,
+              redirect: 'manual',
+              signal: ctrl.signal
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
   return send(res, 200, {
     valid: finalTrustState === 'verified',
     trustState: finalTrustState,
@@ -1064,6 +1178,128 @@ async function handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats
   }
 
   return send(res, 200, report, extraHeaders);
+}
+
+async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search, env, fetchImpl }) {
+  const method = req.method || 'GET';
+  let rawBodyText;
+  if (method === 'POST') {
+    try {
+      rawBodyText = await readBody(req);
+    } catch (err) {
+      if (err && err.code === 'body_too_large') {
+        return send(
+          res,
+          413,
+          { ok: false, error: { code: 'body_too_large', message: `Request body exceeds ${MAX_BODY_BYTES / 1024} KiB` } },
+          { connection: 'close' }
+        );
+      }
+      return send(res, 400, { ok: false, error: { code: 'read_error', message: 'Failed to read request body' } });
+    }
+  }
+
+  const forwardHeaders = {
+    accept: String((req.headers && req.headers.accept) || '*/*'),
+    'x-forwarded-for': resolveClientIp(req, env)
+  };
+  for (const hName of [
+    'content-type',
+    'authorization',
+    'x-api-key',
+    'x-paxiom-signature',
+    'x-paxiom-timestamp',
+    'user-agent'
+  ]) {
+    const val = req.headers && req.headers[hName];
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      forwardHeaders[hName] = Array.isArray(val) ? String(val[0]) : String(val);
+    }
+  }
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), AUTHORITY_PROXY_TIMEOUT_MS);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+
+  try {
+    const upRes = await fetchImpl(`${upstreamBase}${pathname}${search}`, {
+      method,
+      headers: forwardHeaders,
+      ...(method === 'POST' ? { body: rawBodyText } : {}),
+      redirect: 'manual',
+      signal: ctrl.signal
+    });
+
+    if (!upRes || (upRes.status >= 300 && upRes.status < 400)) {
+      return send(res, 502, {
+        ok: false,
+        error: { code: 'authority_unavailable' }
+      });
+    }
+
+    let upBodyBuf = Buffer.alloc(0);
+    if (upRes.body && typeof upRes.body.getReader === 'function') {
+      const reader = upRes.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        total += buf.length;
+        if (total > MAX_BODY_BYTES) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw new Error('authority_response_too_large');
+        }
+        chunks.push(buf);
+      }
+      upBodyBuf = Buffer.concat(chunks);
+    } else if (typeof upRes.arrayBuffer === 'function') {
+      const ab = await upRes.arrayBuffer();
+      if (ab.byteLength > MAX_BODY_BYTES) {
+        throw new Error('authority_response_too_large');
+      }
+      upBodyBuf = Buffer.from(ab);
+    } else if (typeof upRes.text === 'function') {
+      const txt = await upRes.text();
+      upBodyBuf = Buffer.from(txt, 'utf8');
+      if (upBodyBuf.length > MAX_BODY_BYTES) {
+        throw new Error('authority_response_too_large');
+      }
+    }
+
+    const outHeaders = {
+      'content-type': (upRes.headers && upRes.headers.get('content-type')) || 'application/json',
+      'x-content-type-options': 'nosniff',
+      ...CORS
+    };
+    if (upRes.headers && typeof upRes.headers.get === 'function') {
+      for (const preserveName of [
+        'cache-control',
+        'content-security-policy',
+        'etag',
+        'retry-after',
+        'x-ratelimit-limit',
+        'x-ratelimit-remaining',
+        'x-paxiom-attestation'
+      ]) {
+        const hv = upRes.headers.get(preserveName);
+        if (hv !== null && hv !== undefined && hv !== '') {
+          outHeaders[preserveName] = hv;
+        }
+      }
+    }
+
+    res.writeHead(Number(upRes.status) || 502, outHeaders);
+    return res.end(method === 'HEAD' ? undefined : upBodyBuf);
+  } catch {
+    return send(res, 502, {
+      ok: false,
+      error: { code: 'authority_unavailable' }
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function createHandler({
@@ -1873,6 +2109,21 @@ export function createHandler({
       } finally {
         if (!succeeded) refundOnce();
       }
+    }
+
+    // ─── Thin Upstream Authority Forwarder (opt-in via PAXIOM_AUTHORITY_UPSTREAM_URL) ───
+    const authorityUpstreamBase = resolveSafeAuthorityUpstreamBase(env.PAXIOM_AUTHORITY_UPSTREAM_URL);
+    if (authorityUpstreamBase && isAuthorityProxyRoute(method, path)) {
+      const rawUrl = req.url || path;
+      const qIdx = rawUrl.indexOf('?');
+      const search = qIdx >= 0 ? rawUrl.slice(qIdx) : '';
+      return await proxyAuthorityRequest(req, res, {
+        upstreamBase: authorityUpstreamBase,
+        pathname: path,
+        search,
+        env,
+        fetchImpl
+      });
     }
 
     return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));

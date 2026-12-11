@@ -1,0 +1,30 @@
+{
+  "attestationVersion": "paxiom.attestation.v0",
+  "payload": {
+    "attestationId": "att_example_01JFV060GOLDEN",
+    "origin": "https://api.seller.example",
+    "payTo": "0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4",
+    "networks": [
+      "eip155:8453"
+    ],
+    "tier": "verified",
+    "verifiedDeliveries30d": 48210,
+    "uniquePayers30d": 612,
+    "organicScore": 94,
+    "fulfillmentBps": 9994,
+    "bondedMaxPerCallAtomic": "0",
+    "issuedAt": "2026-12-11T00:00:00Z",
+    "expiresAt": "2026-12-11T01:00:00Z",
+    "attester": {
+      "name": "Paxiom Example Test Authority",
+      "uri": "https://api.paxiom.org",
+      "keyId": "paxiom-example-attester-key-1"
+    }
+  },
+  "signature": {
+    "algorithm": "ed25519",
+    "keyId": "paxiom-example-attester-key-1",
+    "publicKey": "BjcJKSRhyQpajW7CNgLZdo5WeWnK7MLhfL8zFrKoIRM=",
+    "value": "cvc4gVHDGt1ITyqij5qd5ljtihS++esMXRWlONpABPMxMWjPEl2zr7fDzYHsmyJuJn0SVnXKTUvSDzuL+e6uAA=="
+  }
+}

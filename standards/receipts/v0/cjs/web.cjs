@@ -9,11 +9,13 @@ const { RECEIPT_VERSION, RECEIPT_SCHEMA, normalizePayToId, validateReceiptSchema
 const { isByteArray, asUint8Array, utf8ToBytes, bytesToUtf8, bytesToHex, hexToBytes, concatBytes, bytesToBase64, base64ToBytes, strictDecodeBase64Bytes, bytesToBase64Url, base64UrlToBytes, decodeFlexibleBase64JsonObject } = require('./bytes.cjs');
 const { explain } = require('./explain.cjs');
 const { ALLOWED_FINALITY_TIERS, verifyRootAttestation, evaluateReceiptOfflineProofsSync } = require('./proofs.cjs');
+const { ATTESTATION_VERSION, PAXIOM_LIVE_ATTESTER_PUBLIC_KEY, PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS, MAX_ATTESTATION_HEADER_CHARS, MAX_ATTESTATION_TTL_MS, ALLOWED_ATTESTATION_TIERS, ATTESTATION_SCHEMA, normalizeAttestationOrigin, encodeAttestationHeader, decodeAttestationHeader, validateAttestationSchema, verifyTrustAttestationSync, verifyTrustAttestation } = require('./attestation.cjs');
 
 
 
 const STANDARD_RECEIPT_HEADER_NAME = 'payment-receipt';
 const RECEIPT_HEADER_NAME = 'x-paxiom-receipt';
+const ATTESTATION_HEADER_NAME = 'x-paxiom-attestation';
 const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 const PAXIOM_LIVE_VERIFIER_PUBLIC_KEY = 'hsRfDKd2AWxv0KwTs3gsDLMY7nPtVGky1Tc6NWgSxIY=';
 const PAXIOM_TRUSTED_VERIFIER_PUBLIC_KEYS = Object.freeze([PAXIOM_LIVE_VERIFIER_PUBLIC_KEY]);
@@ -1053,6 +1055,338 @@ function appendExposeHeaders(existing, headerNames) {
   return parts.join(', ');
 }
 
+function resolveAttestationTokenString(attestationOrToken) {
+  if (typeof attestationOrToken === 'string') {
+    const trimmed = attestationOrToken.trim();
+    if (!trimmed) {
+      throw new TypeError('attestationOrToken must be a non-empty token string or paxiom.attestation.v0 object');
+    }
+    return trimmed;
+  }
+  if (attestationOrToken && typeof attestationOrToken === 'object' && !Array.isArray(attestationOrToken)) {
+    return encodeAttestationHeader(attestationOrToken);
+  }
+  throw new TypeError('attestationOrToken must be a non-empty token string or paxiom.attestation.v0 object');
+}
+
+function tryCoerceAttestationToken(val) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (typeof val === 'object' && !Array.isArray(val)) {
+    try {
+      return encodeAttestationHeader(val);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Shallow-clone an MCP tool definition and attach a Paxiom Rolling Trust Attestation badge
+ * at `_meta.paxiom.{ attestationVersion, attestation }`.
+ */
+function attachPaxiomMcpBadge(toolDef, attestationOrToken) {
+  if (!toolDef || typeof toolDef !== 'object' || Array.isArray(toolDef)) {
+    throw new TypeError('toolDef must be an MCP tool definition object');
+  }
+  const tokenStr = resolveAttestationTokenString(attestationOrToken);
+  const prevMeta =
+    toolDef._meta && typeof toolDef._meta === 'object' && !Array.isArray(toolDef._meta)
+      ? toolDef._meta
+      : {};
+  const prevPaxiom =
+    prevMeta.paxiom && typeof prevMeta.paxiom === 'object' && !Array.isArray(prevMeta.paxiom)
+      ? prevMeta.paxiom
+      : {};
+  return {
+    ...toolDef,
+    _meta: {
+      ...prevMeta,
+      paxiom: {
+        ...prevPaxiom,
+        attestationVersion: ATTESTATION_VERSION,
+        attestation: tokenStr
+      }
+    }
+  };
+}
+
+/**
+ * Non-destructively inject `extensions["delivery-receipt"].attestation = tokenStr`
+ * into an x402 `PaymentRequired` challenge object.
+ */
+function injectAttestationInto402Challenge(challengeObj, attestationOrToken) {
+  if (!challengeObj || typeof challengeObj !== 'object' || Array.isArray(challengeObj)) {
+    throw new TypeError('challengeObj must be an x402 PaymentRequired JSON object');
+  }
+  const tokenStr = resolveAttestationTokenString(attestationOrToken);
+  const prevExtensions =
+    challengeObj.extensions && typeof challengeObj.extensions === 'object' && !Array.isArray(challengeObj.extensions)
+      ? challengeObj.extensions
+      : {};
+  const prevDeliveryReceipt =
+    prevExtensions['delivery-receipt'] &&
+    typeof prevExtensions['delivery-receipt'] === 'object' &&
+    !Array.isArray(prevExtensions['delivery-receipt'])
+      ? prevExtensions['delivery-receipt']
+      : {};
+  return {
+    ...challengeObj,
+    extensions: {
+      ...prevExtensions,
+      'delivery-receipt': {
+        ...prevDeliveryReceipt,
+        attestation: tokenStr
+      }
+    }
+  };
+}
+
+function appendMppAttestationParam(wwwAuthValue, tokenStr) {
+  const trimmed = wwwAuthValue.trim();
+  if (!/^payment(?:\s|$)/i.test(trimmed)) return wwwAuthValue;
+  if (/\bpaxiom_attestation\s*=/i.test(trimmed)) return wwwAuthValue;
+  if (/^payment$/i.test(trimmed)) {
+    return `${trimmed} paxiom_attestation="${tokenStr}"`;
+  }
+  return `${trimmed}, paxiom_attestation="${tokenStr}"`;
+}
+
+function inferPayToFrom402Headers(headers) {
+  const payReqRaw = extractHeader(headers, 'payment-required');
+  if (payReqRaw) {
+    const decoded = decodeFlexibleBase64JsonObject(payReqRaw);
+    if (decoded) {
+      const first = Array.isArray(decoded.accepts) && decoded.accepts.length > 0 ? decoded.accepts[0] : decoded;
+      const cand = first && (first.payTo || first.receiver);
+      if (typeof cand === 'string' && cand.trim()) return cand.trim();
+    }
+  }
+  const wwwAuth = extractHeader(headers, 'www-authenticate');
+  if (typeof wwwAuth === 'string' && /^payment\s+/i.test(wwwAuth.trim())) {
+    const m = /\brealm\s*=\s*"([^"]+)"/i.exec(wwwAuth);
+    if (m && m[1].trim()) return m[1].trim();
+  }
+  return null;
+}
+
+/**
+ * Thin, opt-in HTTP renewal client for `POST ${apiUrl}/v1/attestation/renew`.
+ * Fail-open by design: network or CA errors return `null` and never crash seller endpoints.
+ */
+function createAutoAttestationClient({
+  origin,
+  payTo,
+  keyId,
+  privateKey,
+  signRenewalProof,
+  apiUrl = DEFAULT_PAXIOM_API_URL,
+  refreshIntervalMs = 45 * 60 * 1000,
+  fetchImpl,
+  apiKey,
+  timeoutMs = DEFAULT_CLIENT_TIMEOUT_MS,
+  trustedAttesterPublicKeys,
+  nowMs,
+  eagerRefresh = false,
+  crypto: explicitCrypto
+} = {}) {
+  const normOrigin = normalizeAttestationOrigin(origin, { allowLoopbackHttp: true });
+  if (!normOrigin) {
+    throw new TypeError('createAutoAttestationClient requires a canonical https:// (or loopback http://) origin');
+  }
+  if (typeof payTo !== 'string' || !payTo.trim()) {
+    throw new TypeError('createAutoAttestationClient requires payTo');
+  }
+  if (typeof keyId !== 'string' || !keyId.trim()) {
+    throw new TypeError('createAutoAttestationClient requires keyId');
+  }
+  if (!privateKey && typeof signRenewalProof !== 'function') {
+    throw new TypeError('createAutoAttestationClient requires privateKey or signRenewalProof');
+  }
+
+  const safeApiOrigin = resolveSafeApiOrigin(apiUrl);
+  const cleanPayTo = payTo.trim();
+  const cleanKeyId = keyId.trim();
+
+  let cachedToken = null;
+  let cachedExpiresAtMs = null;
+  let stopped = false;
+  let timer = null;
+  let inFlight = null;
+
+  const getNowMs = () => {
+    if (typeof nowMs === 'function') return nowMs();
+    if (typeof nowMs === 'number' && Number.isFinite(nowMs)) return nowMs;
+    return Date.now();
+  };
+
+  function getToken() {
+    if (!cachedToken) return null;
+    if (cachedExpiresAtMs !== null && getNowMs() >= cachedExpiresAtMs) {
+      return null;
+    }
+    return cachedToken;
+  }
+
+  async function refreshNow() {
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      try {
+        const currentMs = getNowMs();
+        const timestamp = new Date(currentMs).toISOString();
+        const canonicalPayload = canonicalize({
+          action: 'paxiom.attestation.renew.v0',
+          origin: normOrigin,
+          payTo: cleanPayTo,
+          timestamp
+        });
+        const payloadBytes = utf8ToBytes(canonicalPayload);
+
+        let proofSignature;
+        if (typeof signRenewalProof === 'function') {
+          const rawSig = await signRenewalProof(canonicalPayload, {
+            action: 'paxiom.attestation.renew.v0',
+            origin: normOrigin,
+            payTo: cleanPayTo,
+            keyId: cleanKeyId,
+            timestamp,
+            canonicalPayload,
+            payloadBytes
+          });
+          if (typeof rawSig === 'string' && rawSig.trim()) {
+            proofSignature = rawSig.trim();
+          } else if (isByteArray(rawSig)) {
+            proofSignature = bytesToBase64(asUint8Array(rawSig));
+          } else if (rawSig instanceof ArrayBuffer) {
+            proofSignature = bytesToBase64(new Uint8Array(rawSig));
+          } else {
+            return null;
+          }
+        } else {
+          const webCrypto = getWebCrypto(explicitCrypto);
+          const { cryptoKey } = await resolveWebPrivateKey(privateKey, webCrypto);
+          const sigBytes = new Uint8Array(
+            await webCrypto.subtle.sign({ name: 'Ed25519' }, cryptoKey, payloadBytes)
+          );
+          proofSignature = bytesToBase64(sigBytes);
+        }
+
+        const effectiveFetch = fetchImpl || globalThis.fetch;
+        const { response, status, bodyText } = await readBoundedFetchResponse(
+          effectiveFetch,
+          `${safeApiOrigin}/v1/attestation/renew`,
+          {
+            method: 'POST',
+            headers: buildJsonHeaders({ apiKey }),
+            body: JSON.stringify({
+              origin: normOrigin,
+              payTo: cleanPayTo,
+              keyId: cleanKeyId,
+              timestamp,
+              proofSignature
+            })
+          },
+          { timeoutMs }
+        );
+        if (status < 200 || status >= 300) {
+          return null;
+        }
+
+        const bodyJson = bodyText ? JSON.parse(bodyText) : null;
+        let candidateToken = null;
+        if (bodyJson && typeof bodyJson === 'object' && !Array.isArray(bodyJson)) {
+          if (typeof bodyJson.attestationToken === 'string' && bodyJson.attestationToken.trim()) {
+            candidateToken = bodyJson.attestationToken.trim();
+          } else if (typeof bodyJson.attestationHeader === 'string' && bodyJson.attestationHeader.trim()) {
+            candidateToken = bodyJson.attestationHeader.trim();
+          } else if (typeof bodyJson.token === 'string' && bodyJson.token.trim()) {
+            candidateToken = bodyJson.token.trim();
+          } else if (typeof bodyJson.attestation === 'string' && bodyJson.attestation.trim()) {
+            candidateToken = bodyJson.attestation.trim();
+          } else if (bodyJson.attestation && typeof bodyJson.attestation === 'object' && !Array.isArray(bodyJson.attestation)) {
+            candidateToken = encodeAttestationHeader(bodyJson.attestation);
+          } else if (bodyJson.attestationVersion === ATTESTATION_VERSION) {
+            candidateToken = encodeAttestationHeader(bodyJson);
+          }
+        }
+        if (!candidateToken) {
+          const hdrTok =
+            extractHeaderValue(response, 'x-paxiom-attestation') ||
+            extractHeaderValue(response, 'payment-attestation');
+          if (hdrTok && hdrTok.trim()) candidateToken = hdrTok.trim();
+        }
+        if (!candidateToken) return null;
+
+        const decodedCandidate = decodeAttestationHeader(candidateToken);
+        if (!decodedCandidate) return null;
+
+        const keysToTrust =
+          trustedAttesterPublicKeys !== undefined && trustedAttesterPublicKeys !== null
+            ? trustedAttesterPublicKeys
+            : (safeApiOrigin === DEFAULT_PAXIOM_API_URL
+              ? PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS
+              : (decodedCandidate.signature && typeof decodedCandidate.signature.publicKey === 'string'
+                ? [decodedCandidate.signature.publicKey]
+                : PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS));
+
+        const verified = verifyTrustAttestationSync(candidateToken, {
+          expectedOrigin: normOrigin,
+          expectedPayTo: cleanPayTo,
+          trustedAttesterPublicKeys: keysToTrust,
+          allowLoopbackHttp: true,
+          nowMs: getNowMs()
+        });
+        if (!verified.valid || !verified.attestation) {
+          return null;
+        }
+
+        const expMs = Date.parse(verified.attestation.payload.expiresAt);
+        cachedToken = candidateToken;
+        cachedExpiresAtMs = Number.isFinite(expMs) ? expMs : null;
+        return cachedToken;
+      } catch {
+        return null;
+      } finally {
+        inFlight = null;
+      }
+    })();
+    return inFlight;
+  }
+
+  if (Number.isFinite(refreshIntervalMs) && refreshIntervalMs > 0) {
+    timer = setInterval(() => {
+      if (!stopped) {
+        void refreshNow();
+      }
+    }, Math.floor(refreshIntervalMs));
+    if (timer && typeof timer === 'object' && typeof timer.unref === 'function') {
+      timer.unref();
+    }
+  }
+
+  if (eagerRefresh) {
+    void refreshNow();
+  }
+
+  function stop() {
+    stopped = true;
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  return {
+    getToken,
+    refreshNow,
+    stop
+  };
+}
+
 /**
  * Wrap a Web Standard `(request: Request, ...rest) => Promise<Response>` handler (Cloudflare
  * Workers, Hono, Vercel Edge, Deno Deploy, Bun) using pure WebCrypto (`crypto.subtle`).
@@ -1066,6 +1400,8 @@ function withPaxiomReceipt(handler, options = {}) {
     paymentDefaults = {},
     resolvePayment,
     onReceipt,
+    attestation,
+    autoAttest,
     crypto: explicitCrypto
   } = options;
   const privateKey = rawPrivateKey || privateKeyPem;
@@ -1074,10 +1410,109 @@ function withPaxiomReceipt(handler, options = {}) {
     throw new TypeError('withPaxiomReceipt requires options.issuer { name, keyId }');
   }
 
+  let autoClient =
+    autoAttest && typeof autoAttest === 'object' && typeof autoAttest.getToken === 'function'
+      ? autoAttest
+      : null;
+
+  const ensureAutoClient = (requestUrl, responseHeaders) => {
+    if (autoClient) return autoClient;
+    if (!autoAttest) return null;
+    const autoOpts = typeof autoAttest === 'object' ? autoAttest : {};
+    if (autoOpts.enabled === false) return null;
+    let derivedOrigin = autoOpts.origin || issuer.uri || null;
+    if (!derivedOrigin && requestUrl) {
+      try {
+        derivedOrigin = new URL(requestUrl).origin;
+      } catch {
+        derivedOrigin = null;
+      }
+    }
+    const derivedPayTo =
+      autoOpts.payTo ||
+      issuer.payTo ||
+      paymentDefaults.payTo ||
+      inferPayToFrom402Headers(responseHeaders) ||
+      null;
+    if (!derivedOrigin || !derivedPayTo) return null;
+    try {
+      autoClient = createAutoAttestationClient({
+        ...autoOpts,
+        origin: derivedOrigin,
+        payTo: String(derivedPayTo),
+        keyId: autoOpts.keyId || issuer.keyId,
+        privateKey: autoOpts.privateKey || privateKey,
+        crypto: autoOpts.crypto || explicitCrypto
+      });
+      return autoClient;
+    } catch {
+      return null;
+    }
+  };
+
   return async function paxiomWebWrappedFetchHandler(request, ...rest) {
     const clonedReq = request.clone();
     const rawReqBytes = new Uint8Array(await clonedReq.arrayBuffer());
     const response = await handler(request, ...rest);
+
+    if (response && response.status === 402) {
+      let attToken = null;
+      if (typeof attestation === 'function') {
+        try {
+          attToken = tryCoerceAttestationToken(await attestation({ request, response }));
+        } catch {
+          attToken = null;
+        }
+      } else if (attestation !== undefined && attestation !== null) {
+        attToken = tryCoerceAttestationToken(attestation);
+      }
+      if (!attToken && autoAttest) {
+        const client = ensureAutoClient(request && request.url, response.headers);
+        if (client) {
+          attToken = client.getToken();
+          if (!attToken && typeof client.refreshNow === 'function') {
+            attToken = await client.refreshNow();
+          }
+        }
+      }
+      if (!attToken) {
+        return response;
+      }
+
+      const headers402 = new Headers(response.headers);
+      headers402.set('X-Paxiom-Attestation', attToken);
+
+      const rawPayReq = headers402.get('payment-required');
+      if (rawPayReq) {
+        const decodedChallenge = decodeFlexibleBase64JsonObject(rawPayReq);
+        if (decodedChallenge) {
+          const badgedChallenge = injectAttestationInto402Challenge(decodedChallenge, attToken);
+          headers402.set(
+            'Payment-Required',
+            bytesToBase64(utf8ToBytes(JSON.stringify(badgedChallenge)))
+          );
+        }
+      }
+
+      const rawWwwAuth = headers402.get('www-authenticate');
+      if (rawWwwAuth && /^payment(?:\s|$)/i.test(rawWwwAuth.trim())) {
+        headers402.set('WWW-Authenticate', appendMppAttestationParam(rawWwwAuth, attToken));
+      }
+
+      headers402.set(
+        'access-control-expose-headers',
+        appendExposeHeaders(headers402.get('access-control-expose-headers'), [
+          'X-Paxiom-Attestation',
+          ...(headers402.has('payment-required') ? ['Payment-Required'] : [])
+        ])
+      );
+
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: headers402
+      });
+    }
 
     if (!response || response.status < 200 || response.status >= 300) {
       return response;
@@ -1765,6 +2200,199 @@ async function verifyReceiptLive(receipt, options = {}) {
   };
 }
 
+/**
+ * Submit a non-repudiable cryptographic delivery fraud proof (`POST /v1/reputation/fraud-proof`)
+ * to record reputation slashing and request a bonded refund voucher when covered.
+ */
+async function submitFraudProof(
+  {
+    origin: rawOrigin,
+    receipt,
+    observedBodyBytes,
+    observedBodyBase64,
+    observedOutput,
+    buyerRecipient,
+    fraudEvidence
+  } = {},
+  {
+    baseUrl = DEFAULT_PAXIOM_API_URL,
+    apiUrl,
+    apiKey,
+    timeoutMs,
+    fetch: legacyFetch,
+    fetchImpl
+  } = {}
+) {
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) {
+    throw new TypeError('submitFraudProof requires a parsed paxiom.receipt.v0 receipt object');
+  }
+  const originCandidate =
+    rawOrigin ??
+    (fraudEvidence && typeof fraudEvidence === 'object' ? fraudEvidence.origin : undefined) ??
+    (receipt.payload && receipt.payload.issuer ? receipt.payload.issuer.uri : undefined);
+  if (typeof originCandidate !== 'string' || !originCandidate.trim()) {
+    throw new TypeError('submitFraudProof requires a valid https:// (or loopback http://) seller origin');
+  }
+  const origin = resolveSafeApiOrigin(originCandidate).toLowerCase();
+  const safeOrigin = resolveSafeApiOrigin(apiUrl ?? baseUrl ?? DEFAULT_PAXIOM_API_URL);
+  const effectiveFetch = fetchImpl || legacyFetch || globalThis.fetch;
+
+  let encodedObservedBase64;
+  if (observedBodyBytes !== undefined && observedBodyBytes !== null) {
+    encodedObservedBase64 = bytesToBase64(
+      typeof observedBodyBytes === 'string'
+        ? utf8ToBytes(observedBodyBytes)
+        : asUint8Array(observedBodyBytes)
+    );
+  } else if (observedBodyBase64 !== undefined && observedBodyBase64 !== null) {
+    if (typeof observedBodyBase64 !== 'string') {
+      throw new TypeError('observedBodyBase64 must be an RFC 4648 base64 string');
+    }
+    encodedObservedBase64 = bytesToBase64(base64ToBytes(observedBodyBase64.trim()));
+  }
+
+  const reqBody = {
+    origin,
+    receipt,
+    ...(encodedObservedBase64 !== undefined ? { observedBodyBase64: encodedObservedBase64 } : {}),
+    ...(observedOutput !== undefined ? { observedOutput } : {}),
+    ...(buyerRecipient ? { buyerRecipient: String(buyerRecipient).trim() } : {}),
+    ...(fraudEvidence ? { fraudEvidence } : {})
+  };
+
+  const { status, bodyText } = await readBoundedFetchResponse(
+    effectiveFetch,
+    `${safeOrigin}/v1/reputation/fraud-proof`,
+    {
+      method: 'POST',
+      headers: buildJsonHeaders({ apiKey }),
+      body: JSON.stringify(reqBody)
+    },
+    { timeoutMs }
+  );
+
+  let body = null;
+  try {
+    body = bodyText ? JSON.parse(bodyText) : null;
+  } catch {
+    body = null;
+  }
+
+  const isObj = Boolean(body && typeof body === 'object' && !Array.isArray(body));
+  const ok = status >= 200 && status < 300 && isObj && body.ok !== false;
+  const error = ok
+    ? null
+    : ((isObj && body.error) || { code: 'fraud_proof_http_error', message: `HTTP ${status}` });
+
+  return {
+    ok,
+    status,
+    slashed: Boolean(isObj && body.slashed),
+    refundVoucher: (isObj && body.refundVoucher) || null,
+    reputation: (isObj && body.reputation) || null,
+    result: isObj ? body : null,
+    error
+  };
+}
+
+/**
+ * Query active seller bond coverage metadata (`GET /v1/bonds/status?origin=...&payTo=...`).
+ */
+async function getBondStatus(
+  { origin: rawOrigin, payTo } = {},
+  {
+    baseUrl = DEFAULT_PAXIOM_API_URL,
+    apiUrl,
+    apiKey,
+    timeoutMs,
+    fetch: legacyFetch,
+    fetchImpl
+  } = {}
+) {
+  const hasOrigin = rawOrigin !== undefined && rawOrigin !== null && String(rawOrigin).trim() !== '';
+  const hasPayTo = payTo !== undefined && payTo !== null && String(payTo).trim() !== '';
+  if (!hasOrigin && !hasPayTo) {
+    throw new TypeError('getBondStatus requires origin and/or payTo');
+  }
+
+  const normOrigin = hasOrigin ? resolveSafeApiOrigin(String(rawOrigin)).toLowerCase() : null;
+  const cleanPayTo = hasPayTo ? String(payTo).trim() : null;
+  const safeOrigin = resolveSafeApiOrigin(apiUrl ?? baseUrl ?? DEFAULT_PAXIOM_API_URL);
+  const effectiveFetch = fetchImpl || legacyFetch || globalThis.fetch;
+
+  const qs = new URLSearchParams();
+  if (normOrigin) qs.set('origin', normOrigin);
+  if (cleanPayTo) qs.set('payTo', cleanPayTo);
+
+  const headers = { accept: 'application/json' };
+  if (apiKey !== undefined && apiKey !== null && String(apiKey).trim() !== '') {
+    headers['x-api-key'] = String(apiKey).trim();
+  }
+
+  const { status, bodyText } = await readBoundedFetchResponse(
+    effectiveFetch,
+    `${safeOrigin}/v1/bonds/status?${qs.toString()}`,
+    { method: 'GET', headers },
+    { timeoutMs }
+  );
+
+  let body = null;
+  try {
+    body = bodyText ? JSON.parse(bodyText) : null;
+  } catch {
+    body = null;
+  }
+
+  const isObj = Boolean(body && typeof body === 'object' && !Array.isArray(body));
+  const ok = status >= 200 && status < 300 && isObj && body.ok !== false;
+  const bondObj =
+    isObj && body.bond && typeof body.bond === 'object' && !Array.isArray(body.bond)
+      ? body.bond
+      : (isObj ? body : null);
+  const tier =
+    (bondObj && typeof bondObj.tier === 'string'
+      ? bondObj.tier
+      : (isObj && typeof body.tier === 'string' ? body.tier : null));
+  const rawMaxPerCall =
+    (bondObj && bondObj.bondedMaxPerCallAtomic !== undefined && bondObj.bondedMaxPerCallAtomic !== null)
+      ? bondObj.bondedMaxPerCallAtomic
+      : (isObj && body.bondedMaxPerCallAtomic !== undefined && body.bondedMaxPerCallAtomic !== null
+        ? body.bondedMaxPerCallAtomic
+        : '0');
+  const bondedMaxPerCallAtomic = String(rawMaxPerCall);
+  const rawAvailable =
+    bondObj
+      ? (bondObj.availableBondAtomic ?? bondObj.availableAtomic ?? bondObj.collateralAtomic)
+      : undefined;
+  const availableBondAtomic =
+    rawAvailable !== undefined && rawAvailable !== null ? String(rawAvailable) : null;
+  const bonded = Boolean(
+    ok && (
+      (bondObj && bondObj.bonded === true) ||
+      (isObj && body.bonded === true) ||
+      tier === 'bonded' ||
+      (DEC_UINT_RE.test(bondedMaxPerCallAtomic) && BigInt(bondedMaxPerCallAtomic) > 0n)
+    )
+  );
+  const error = ok
+    ? null
+    : ((isObj && body.error) || { code: 'bond_status_http_error', message: `HTTP ${status}` });
+
+  return {
+    ok,
+    status,
+    origin: (bondObj && bondObj.origin) || (isObj && body.origin) || normOrigin || null,
+    payTo: (bondObj && bondObj.payTo) || (isObj && body.payTo) || cleanPayTo || null,
+    bonded,
+    tier,
+    bondedMaxPerCallAtomic,
+    availableBondAtomic,
+    bond: ok ? bondObj : null,
+    result: isObj ? body : null,
+    error
+  };
+}
+
 exports.RECEIPT_VERSION = RECEIPT_VERSION;
 exports.RECEIPT_SCHEMA = RECEIPT_SCHEMA;
 exports.MAX_DEPTH = MAX_DEPTH;
@@ -1781,8 +2409,22 @@ exports.bytesToBase64 = bytesToBase64;
 exports.base64ToBytes = base64ToBytes;
 exports.bytesToBase64Url = bytesToBase64Url;
 exports.base64UrlToBytes = base64UrlToBytes;
+exports.ATTESTATION_VERSION = ATTESTATION_VERSION;
+exports.PAXIOM_LIVE_ATTESTER_PUBLIC_KEY = PAXIOM_LIVE_ATTESTER_PUBLIC_KEY;
+exports.PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS = PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS;
+exports.MAX_ATTESTATION_HEADER_CHARS = MAX_ATTESTATION_HEADER_CHARS;
+exports.MAX_ATTESTATION_TTL_MS = MAX_ATTESTATION_TTL_MS;
+exports.ALLOWED_ATTESTATION_TIERS = ALLOWED_ATTESTATION_TIERS;
+exports.ATTESTATION_SCHEMA = ATTESTATION_SCHEMA;
+exports.normalizeAttestationOrigin = normalizeAttestationOrigin;
+exports.encodeAttestationHeader = encodeAttestationHeader;
+exports.decodeAttestationHeader = decodeAttestationHeader;
+exports.validateAttestationSchema = validateAttestationSchema;
+exports.verifyTrustAttestationSync = verifyTrustAttestationSync;
+exports.verifyTrustAttestation = verifyTrustAttestation;
 exports.STANDARD_RECEIPT_HEADER_NAME = STANDARD_RECEIPT_HEADER_NAME;
 exports.RECEIPT_HEADER_NAME = RECEIPT_HEADER_NAME;
+exports.ATTESTATION_HEADER_NAME = ATTESTATION_HEADER_NAME;
 exports.DEFAULT_PAXIOM_API_URL = DEFAULT_PAXIOM_API_URL;
 exports.PAXIOM_LIVE_VERIFIER_PUBLIC_KEY = PAXIOM_LIVE_VERIFIER_PUBLIC_KEY;
 exports.PAXIOM_TRUSTED_VERIFIER_PUBLIC_KEYS = PAXIOM_TRUSTED_VERIFIER_PUBLIC_KEYS;
@@ -1798,15 +2440,21 @@ exports.verifyReceipt = verifyReceipt;
 exports.parseX402Headers = parseX402Headers;
 exports.decodeMppReceiptHeader = decodeMppReceiptHeader;
 exports.parseMppHeaders = parseMppHeaders;
+exports.attachPaxiomMcpBadge = attachPaxiomMcpBadge;
+exports.injectAttestationInto402Challenge = injectAttestationInto402Challenge;
+exports.createAutoAttestationClient = createAutoAttestationClient;
 exports.withPaxiomReceipt = withPaxiomReceipt;
 exports.resolveSafeApiOrigin = resolveSafeApiOrigin;
 exports.discoverIssuerKeys = discoverIssuerKeys;
 exports.verifyResponseReceipt = verifyResponseReceipt;
 exports.preflightX402 = preflightX402;
 exports.verifyReceiptLive = verifyReceiptLive;
+exports.submitFraudProof = submitFraudProof;
+exports.getBondStatus = getBondStatus;
 const _reexport_1 = require('./guard.cjs');
 Object.defineProperty(exports, 'ESCROW_SCHEMES', { enumerable: true, get: function () { return _reexport_1.ESCROW_SCHEMES; } });
 Object.defineProperty(exports, 'DEFAULT_ALLOWED_SCHEMES', { enumerable: true, get: function () { return _reexport_1.DEFAULT_ALLOWED_SCHEMES; } });
+Object.defineProperty(exports, 'STRICT_BUYER_PADLOCK_POLICY', { enumerable: true, get: function () { return _reexport_1.STRICT_BUYER_PADLOCK_POLICY; } });
 Object.defineProperty(exports, 'normalizeCaip2NetworkId', { enumerable: true, get: function () { return _reexport_1.normalizeCaip2NetworkId; } });
 Object.defineProperty(exports, 'parseAtomicBigInt', { enumerable: true, get: function () { return _reexport_1.parseAtomicBigInt; } });
 Object.defineProperty(exports, 'resolveFirewallOrigin', { enumerable: true, get: function () { return _reexport_1.resolveFirewallOrigin; } });
