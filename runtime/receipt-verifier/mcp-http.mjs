@@ -918,6 +918,18 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
                 structuredContent: fallback
               });
             }
+            if (out.ok && out.reputation && typeof out.reputation === 'object') {
+              const emp = lookupSellerRating(
+                { origin: out.origin || args.origin, payTo: typeof args.payTo === 'string' ? args.payTo : undefined },
+                env
+              );
+              if (emp && emp.found && emp.rating) {
+                out.reputation = {
+                  ...out.reputation,
+                  empiricalRating: emp.rating
+                };
+              }
+            }
             return jsonRpcResult(id, {
               isError: !out.ok,
               content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
