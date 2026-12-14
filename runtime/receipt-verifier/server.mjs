@@ -95,7 +95,10 @@ const AUTHORITY_PROXY_POST_PATHS = new Set([
   '/v1/reputation/fraud-proof',
   '/v1/bonds/sync',
   '/v1/facilitator/preflight',
-  '/v1/clearing/execute-dvp'
+  '/v1/clearing/execute-dvp',
+  '/v1/infer/credits/buy',
+  '/v1/infer/fast',
+  '/v1/infer/chat'
 ]);
 
 const AUTHORITY_PROXY_GET_PATHS = new Set([
@@ -104,7 +107,18 @@ const AUTHORITY_PROXY_GET_PATHS = new Set([
   '/v1/bonds/status',
   '/v1/directory/feed',
   '/v1/badge.svg',
-  '/v1/clearing/epoch/proof'
+  '/v1/clearing/epoch/proof',
+  '/v1/x402/chain/block-status',
+  '/v1/x402/ping',
+  '/v1/x402/markets/gas-and-rates',
+  '/v1/x402/markets/regime-pulse',
+  '/v1/x402/recommend',
+  '/v1/x402/domain/hygiene',
+  '/v1/x402/intelligence/wallet-risk',
+  '/v1/infer/credits/buy',
+  '/v1/infer/fast',
+  '/v1/infer/chat',
+  '/v1/internal/desk/metrics'
 ]);
 
 function resolveSafeAuthorityUpstreamBase(rawUrl) {
@@ -1290,14 +1304,36 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     }
   }
 
+  const orderedRawNames = [];
+  if (req && Array.isArray(req.rawHeaders) && req.rawHeaders.length >= 2) {
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const hn = String(req.rawHeaders[i]);
+      const hl = hn.toLowerCase();
+      if (hl !== 'payment-signature' && hl !== 'x-payment' && hl !== 'content-length') {
+        orderedRawNames.push(hn);
+      }
+    }
+  }
   const forwardHeaders = {
     accept: String((req.headers && req.headers.accept) || '*/*'),
-    'x-forwarded-for': resolveClientIp(req, env)
+    'x-forwarded-for': resolveClientIp(req, env),
+    ...(orderedRawNames.length > 0
+      ? {
+          'x-forwarded-horder': crypto
+            .createHash('sha256')
+            .update(orderedRawNames.join('|'), 'utf8')
+            .digest('hex')
+            .slice(0, 12)
+        }
+      : {})
   };
   for (const hName of [
     'content-type',
     'authorization',
     'x-api-key',
+    'payment-signature',
+    'x-payment',
+    'cf-ipcountry',
     'x-paxiom-signature',
     'x-paxiom-timestamp',
     'user-agent'
@@ -1309,7 +1345,12 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
   }
 
   const ctrl = new AbortController();
-  const proxyTimeoutMs = resolveAuthorityProxyTimeoutMs(env);
+  const baseProxyTimeoutMs = resolveAuthorityProxyTimeoutMs(env);
+  const isSettlementRoute = pathname.startsWith('/v1/x402/') || pathname.startsWith('/v1/infer/');
+  const proxyTimeoutMs =
+    isSettlementRoute && !(env && env.PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS)
+      ? Math.max(baseProxyTimeoutMs, 25_000)
+      : baseProxyTimeoutMs;
   const timer = setTimeout(() => ctrl.abort(), proxyTimeoutMs);
   if (timer && typeof timer.unref === 'function') timer.unref();
 
@@ -1367,13 +1408,20 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     };
     if (upRes.headers && typeof upRes.headers.get === 'function') {
       for (const preserveName of [
+        'allow',
         'cache-control',
         'content-security-policy',
         'etag',
+        'payment-receipt',
+        'payment-required',
+        'payment-response',
         'retry-after',
+        'x-paxiom-attestation',
+        'x-paxiom-receipt',
+        'x-payment-response',
+        'x-quota-remaining',
         'x-ratelimit-limit',
-        'x-ratelimit-remaining',
-        'x-paxiom-attestation'
+        'x-ratelimit-remaining'
       ]) {
         const hv = upRes.headers.get(preserveName);
         if (hv !== null && hv !== undefined && hv !== '') {
