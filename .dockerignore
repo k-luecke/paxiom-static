@@ -14,3 +14,4 @@ node_modules
 standards/receipts/v0/test
 standards/receipts/v0/python
 __pycache__
+demo

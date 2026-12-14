@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; media-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Paxiom Product Walkthrough — x402 &amp; CDP AgentKit Security Layer on Base</title>
+<meta name="description" content="97-second engineering walkthrough of Paxiom on Base (Builder Code bc_vcj18amu): 4-continent x402 security census (72,241 endpoints), pre-sign spend firewall, Ed25519 delivery receipts (paxiom.receipt.v0), bonded DvP slashing, and native ERC-8021 calldata attribution.">
+<meta property="og:title" content="Paxiom Walkthrough — x402 Pre-Sign Firewall, Ed25519 Receipts &amp; Bonded DvP on Base">
+<meta property="og:description" content="97-second technical walkthrough covering the 4,000-probe x402 security census, live api.paxiom.org pre-sign spend firewall, EIP-712 buyer refund slashing, and ERC-8021 Base Builder Code attribution (bc_vcj18amu).">
+<meta property="og:url" content="https://paxiom.org/demo.html">
+<meta property="og:image" content="https://paxiom.org/demo/poster.png">
+<meta property="og:video" content="https://paxiom.org/demo/paxiom-base-x402-walkthrough.mp4">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="1920">
+<meta property="og:video:height" content="1080">
+<meta property="og:type" content="video.other">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://paxiom.org/demo/poster.png">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #FAFAF8;
+  --ink: #18181B;
+  --muted: #52525B;
+  --faint: #71717A;
+  --line: #E4E4E7;
+  --code-bg: #F4F4F1;
+  --pre-bg: #0A0E17;
+  --pre-ink: #E4E4E7;
+  --link: #1E3A8A;
+  --base-blue: #0052FF;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+}
+a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a:hover { color: var(--ink); }
+code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background: var(--code-bg);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: var(--ink);
+}
+.wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+.topbar { border-bottom: 1px solid var(--line); }
+.topbar-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+.brand svg { width: 22px; height: 22px; display: block; }
+.topnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  font-size: 14.5px;
+}
+.topnav a { color: var(--muted); text-decoration: none; }
+.topnav a:hover { color: var(--ink); text-decoration: underline; }
+
+.intro { padding: 40px 0 28px; border-bottom: 1px solid var(--line); }
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12.5px;
+}
+.badge {
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  padding: 3px 9px;
+  border-radius: 4px;
+  color: var(--ink);
+}
+.badge-blue {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #1D4ED8;
+  font-weight: 500;
+}
+.intro h1 {
+  font-size: clamp(24px, 3.4vw, 34px);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  margin-bottom: 12px;
+}
+.intro p {
+  font-size: 16.5px;
+  color: var(--muted);
+  max-width: 72ch;
+}
+
+.player-section { padding: 28px 0 36px; border-bottom: 1px solid var(--line); }
+.video-frame {
+  background: var(--pre-bg);
+  border: 1px solid #27272A;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+}
+.video-frame video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #0A0E17;
+}
+.meta-bar {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 20px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.sec { padding: 34px 0; border-bottom: 1px solid var(--line); }
+.sec h2 { font-size: 19px; font-weight: 700; margin-bottom: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th, td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+th { font-weight: 600; color: var(--ink); background: var(--code-bg); }
+td:first-child {
+  white-space: nowrap;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--ink);
+}
+footer {
+  padding: 28px 0 48px;
+  font-size: 14px;
+  color: var(--muted);
+}
+@media (max-width: 780px) {
+  td:first-child { white-space: normal; }
+  .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="paxiom-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square"><circle cx="50" cy="50" r="40"/><path d="M50 14 L76 64 L24 64 Z"/><line x1="50" y1="30" x2="50" y2="80"/><line x1="38" y1="80" x2="62" y2="80"/><circle cx="50" cy="30" r="3.5" fill="currentColor" stroke="none"/></symbol></svg>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg>
+      <span>Paxiom</span>
+    </a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="/receipts.html">Specification</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="/api.html">API &amp; SDK</a>
+      <a href="/cloud.html">Cloud</a>
+      <a href="/trust-states.html">Trust States</a>
+      <a href="/journal.html">Build Journal</a>
+      <a href="/contact.html">Contact</a>
+      <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="intro">
+    <div class="badge-row">
+      <span class="badge badge-blue">Base Builder Code: bc_vcj18amu</span>
+      <span class="badge">MIT Open Standard (paxiom.receipt.v0)</span>
+      <span class="badge">1080p Walkthrough &middot; 1m 37s</span>
+    </div>
+    <h1>Product Walkthrough: Pre-Sign Spend Firewall, Ed25519 Delivery Receipts &amp; Bonded DvP on Base</h1>
+    <p>Technical walkthrough demonstrating Paxiom's 4-continent empirical <code>x402</code> security census (72,241 endpoints), live <code>api.paxiom.org</code> pre-sign quote firewall, cryptographic HTTP delivery non-repudiation, deterministic bait-and-switch bond slashing, and native <code>ERC-8021</code> Base calldata attribution.</p>
+  </section>
+
+  <section class="player-section" aria-label="Product Walkthrough Video">
+    <div class="video-frame">
+      <video controls playsinline preload="metadata" poster="/demo/poster.png">
+        <source src="/demo/paxiom-base-x402-walkthrough.mp4" type="video/mp4">
+        Your browser does not support HTML5 MP4 playback. Download the walkthrough directly at <a href="/demo/paxiom-base-x402-walkthrough.mp4">/demo/paxiom-base-x402-walkthrough.mp4</a>.
+      </video>
+    </div>
+    <div class="meta-bar">
+      <span>Direct MP4: <a href="/demo/paxiom-base-x402-walkthrough.mp4">/demo/paxiom-base-x402-walkthrough.mp4</a> (6.06 MB &middot; 1920&times;1080 H.264/AAC)</span>
+      <span>Live Verifier: <a href="https://api.paxiom.org/version">https://api.paxiom.org</a> &middot; <a href="https://github.com/coinbase/agentkit/pull/1660">coinbase/agentkit#1660</a></span>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>Walkthrough Chapters &amp; Verification Links</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Stage</th>
+          <th>Verified Production Evidence</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>0:00 &ndash; 0:17</td>
+          <td><strong>Overview &amp; Live Base Traction</strong></td>
+          <td><code>@paxiom/receipts</code> (<a href="https://www.npmjs.com/package/@paxiom/receipts">npm</a>: 2,126 downloads/30d) &amp; <code>paxiom-receipts</code> (<a href="https://pypi.org/project/paxiom-receipts/">PyPI</a>), live verifier &amp; remote MCP at <a href="https://api.paxiom.org/stats">api.paxiom.org</a> (2,656 MCP JSON-RPC calls), upstream <a href="https://github.com/coinbase/agentkit/pull/1660">coinbase/agentkit PR #1660</a> &amp; <a href="https://github.com/x402-foundation/x402/pull/4289">x402-foundation/x402 PR #4289</a>.</td>
+        </tr>
+        <tr>
+          <td>0:17 &ndash; 0:40</td>
+          <td><strong>Act 1: 4-Continent x402 Security Census</strong></td>
+          <td>4,000 live multi-region probes (Ashburn, Oregon, Frankfurt, Tokyo) across 500 seller hosts sampled from 72,241 CDP Bazaar &amp; PayAI endpoints: <strong>0 / 500</strong> publish delivery-signing keys (100% non-repudiation vacuum) and <strong>36 / 500 (7.2%)</strong> mutate <code>payTo</code> or price on the live <code>402</code> wire (including 400&times; price traps).</td>
+        </tr>
+        <tr>
+          <td>0:40 &ndash; 0:58</td>
+          <td><strong>Act 2: Pre-Sign Spend Firewall</strong></td>
+          <td>Intercepts 18-decimal wei quote bombs (<code>10^16</code> atomic units) and undeclared <code>payTo</code> / price inflation <em>before</em> an autonomous wallet signs an <code>EIP-3009</code> authorization (<code>HTTP 403 BLOCK</code>, <code>$0.00 USDC</code> buyer wallet loss).</td>
+        </tr>
+        <tr>
+          <td>0:58 &ndash; 1:20</td>
+          <td><strong>Act 3: 4-Gate Bonded DvP &amp; Slashing</strong></td>
+          <td>Verifies Ed25519 <code>paxiom.receipt.v0</code> JCS payload digests against strict JSON schemas, compresses payouts via Sparse Merkle netting epochs on Base L2, and deterministically slashes post-payment bait-and-switch sellers via signed <code>EIP-712</code> buyer refund vouchers.</td>
+        </tr>
+        <tr>
+          <td>1:20 &ndash; 1:37</td>
+          <td><strong>Act 4: Native ERC-8021 Base Attribution</strong></td>
+          <td>Zero-contract-change Schema 0 calldata suffix attribution for registered Base Builder Codes <code>bc_vcj18amu</code> (Treasury <code>0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4</code>) and <code>bc_ahisffch</code> (Prototyping <code>0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3</code>).</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    <p>Paxiom (<code>paxiom.receipt.v0</code>) is open-source under the MIT License and maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>. Questions or grant inquiries: <a href="/contact.html">Contact</a> (<a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>).</p>
+  </footer>
+</main>
+</body>
+</html>
