@@ -252,3 +252,11 @@ npm --prefix standards/receipts/v0 test
 # Run Python 3.10+ zero-dependency SDK + Node<->Python cross-language tests:
 python3 -m unittest discover -s standards/receipts/v0/python/tests -v
 ```
+
+### Reverse-Proxy & Middleware Operator Notes (`nginx` + `@x402/express`)
+- **Middleware ordering:** Mount `createReceiptMiddleware(...)` **before** `@x402/express` payment middleware so the receipt wrapper intercepts the response *after* settlement and sees `PAYMENT-RESPONSE`.
+- **nginx `proxy_buffer_size`:** Emitting both `Payment-Receipt` and `X-Paxiom-Receipt` adds ~`4.6 KB` of response headers (`~2.3 KB` each), which overflows nginx's default `4k` `proxy_buffer_size` and turns paid `200` responses into `502 Bad Gateway` after settlement. Increase nginx proxy header buffers on your seller upstream:
+  ```nginx
+  proxy_buffer_size 16k;
+  proxy_buffers 4 16k;
+  ```
