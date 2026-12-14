@@ -19,6 +19,7 @@ import {
   resolveSafeApiOrigin,
   submitFraudProof
 } from '../../standards/receipts/v0/src/client.mjs';
+import { lookupSellerRating } from './seller-ratings.mjs';
 
 export const DEFAULT_MCP_HTTP_PROTOCOL_VERSION = '2025-03-26';
 export const SUPPORTED_MCP_HTTP_VERSIONS = new Set([
@@ -31,7 +32,7 @@ export const MAX_MCP_BATCH_SIZE = 32;
 export const REMOTE_MCP_SERVER_INFO = Object.freeze({
   name: 'io.github.k-luecke/paxiom-receipts',
   title: 'Paxiom Receipts MCP',
-  version: '0.7.1'
+  version: '0.7.2'
 });
 
 const TRUST_STATE_ENUM = [
@@ -828,6 +829,48 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
           return jsonRpcResult(id, {
             isError: true,
             content: [{ type: 'text', text: 'Missing required string argument: origin' }]
+          });
+        }
+        const hasRemoteAuthority = Boolean(
+          (typeof env.PAXIOM_AUTHORITY_UPSTREAM_URL === 'string' && env.PAXIOM_AUTHORITY_UPSTREAM_URL.trim())
+        );
+        if (!hasRemoteAuthority) {
+          let normalizedOrigin = args.origin.trim();
+          try {
+            normalizedOrigin = resolveSafeApiOrigin(args.origin).toLowerCase();
+          } catch {
+            // allow bare domain lookup
+          }
+          const empirical = lookupSellerRating(
+            {
+              origin: normalizedOrigin,
+              payTo: typeof args.payTo === 'string' ? args.payTo : undefined
+            },
+            env
+          );
+          const out = {
+            ok: true,
+            status: 200,
+            origin: normalizedOrigin,
+            reputation: empirical.found
+              ? {
+                  ...empirical.rating,
+                  matchType: empirical.matchType
+                }
+              : {
+                  found: false,
+                  grade: 'UNRATED',
+                  score: null,
+                  flags: ['NOT_IN_EMPIRICAL_INDEX'],
+                  source: empirical.source,
+                  schemaVersion: empirical.schemaVersion,
+                  generatedAt: empirical.generatedAt
+                }
+          };
+          return jsonRpcResult(id, {
+            isError: false,
+            content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+            structuredContent: out
           });
         }
         return queryRemoteSellerReputation(args.origin, {

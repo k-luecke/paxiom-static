@@ -1,4 +1,4 @@
-// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.7.1):
+// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.7.2):
 //   - Offline routes (`/health`, `/version`, `/v1/receipt/demo`, `POST /v1/receipt/verify`,
 //     `GET /.well-known/x402-keys.json`, `GET /.well-known/paxiom-keys.json`, `POST /mcp`)
 //     are always active with zero env vars and zero external calls.
@@ -57,8 +57,9 @@ import { createCloudAuditVault } from './cloud-vault.mjs';
 import { createVaultReplicaHub } from './vault-replica.mjs';
 import { createQuantApiService } from './quant-api.mjs';
 import { handleTestnetX402Echo } from './x402-testnet-echo.mjs';
+import { getRatingsSummary, lookupSellerRating, getRatingsLeaderboard } from './seller-ratings.mjs';
 
-export const RUNTIME_VERSION = '0.7.1';
+export const RUNTIME_VERSION = '0.7.2';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 const MAX_DRAIN_AFTER_413 = 64 * 1024; // bounded post-413 drain window before destroying socket
 const MAX_RATE_LIMIT_BUCKETS = 4096;
@@ -390,6 +391,9 @@ function buildRootServiceIndex(env = process.env) {
       vaultExport: 'GET /v1/vault/export',
       evmDemo: 'GET /v1/evm/demo',
       evmPreflight: 'POST /v1/evm/preflight',
+          ratingsSummary: 'GET /v1/ratings/summary',
+          ratingsLeaderboard: 'GET /v1/ratings/leaderboard',
+          ratingsSeller: 'GET /v1/ratings/seller',
       testnetX402Echo: 'POST /v1/testnet/x402/echo'
     }
   };
@@ -506,6 +510,9 @@ function buildVersionPayload(env = process.env) {
       vaultExport: 'GET /v1/vault/export',
       evmDemo: 'GET /v1/evm/demo',
       evmPreflight: 'POST /v1/evm/preflight',
+          ratingsSummary: 'GET /v1/ratings/summary',
+          ratingsLeaderboard: 'GET /v1/ratings/leaderboard',
+          ratingsSeller: 'GET /v1/ratings/seller',
       testnetX402Echo: 'POST /v1/testnet/x402/echo'
     },
     x402Enabled,
@@ -2866,6 +2873,62 @@ export function createHandler({
         fetchImpl
       });
       return send(res, echoRes.status, echoRes.body, echoRes.headers);
+    }
+
+    // ─── Empirical x402 Seller Ratings (offline, zero-dependency, paxiom.x402.ratings.v1.1) ───
+    if (method === 'GET' && path === '/v1/ratings/summary') {
+      return send(res, 200, getRatingsSummary(env), {
+        'cache-control': 'public, max-age=300'
+      });
+    }
+
+    if (method === 'GET' && path === '/v1/ratings/leaderboard') {
+      const qs = new URL(req.url || path, 'https://api.paxiom.org').searchParams;
+      const out = getRatingsLeaderboard(
+        {
+          grade: qs.get('grade') || undefined,
+          flag: qs.get('flag') || undefined,
+          cohort: qs.get('cohort') || undefined,
+          sort: qs.get('sort') || 'score',
+          limit: qs.get('limit') ? Number(qs.get('limit')) : 40,
+          offset: qs.get('offset') ? Number(qs.get('offset')) : 0
+        },
+        env
+      );
+      return send(res, 200, out, {
+        'cache-control': 'public, max-age=300'
+      });
+    }
+
+    if (method === 'GET' && path === '/v1/ratings/seller') {
+      const qs = new URL(req.url || path, 'https://api.paxiom.org').searchParams;
+      const domain = qs.get('domain') || '';
+      const origin = qs.get('origin') || '';
+      const payTo = qs.get('payTo') || qs.get('payto') || qs.get('wallet') || '';
+      if (!domain.trim() && !origin.trim() && !payTo.trim()) {
+        return send(
+          res,
+          400,
+          errBody('missing_query', 'Provide at least one query parameter: domain, origin, or payTo.')
+        );
+      }
+      const out = lookupSellerRating({ domain, origin, payTo }, env);
+      if (!out.found) {
+        return send(res, 404, {
+          ok: false,
+          found: false,
+          error: {
+            code: 'seller_not_found',
+            message: 'No empirical x402 rating found for the requested seller domain or payTo wallet.'
+          },
+          query: out.query,
+          schemaVersion: out.schemaVersion,
+          generatedAt: out.generatedAt
+        });
+      }
+      return send(res, 200, out, {
+        'cache-control': 'public, max-age=300'
+      });
     }
 
     // ─── Thin Upstream Authority Forwarder (opt-in via PAXIOM_AUTHORITY_UPSTREAM_URL) ───

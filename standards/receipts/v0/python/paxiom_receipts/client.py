@@ -149,7 +149,7 @@ def _build_json_headers(api_key: str | None, payment_header: str | None) -> dict
     headers = {
         "accept": "application/json",
         "content-type": "application/json",
-        "user-agent": "paxiom-receipts-python/0.7.1",
+        "user-agent": "paxiom-receipts-python/0.7.2",
     }
     if api_key is not None and str(api_key).strip():
         headers["x-api-key"] = str(api_key).strip()
@@ -205,7 +205,7 @@ def discover_issuer_keys(
         if transport is not None:
             status, _hdrs, body_text = transport(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.1"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.2"},
                 None,
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
@@ -213,14 +213,14 @@ def discover_issuer_keys(
         elif get_transport is not None:
             status, _hdrs, body_text = get_transport(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.1"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.2"},
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
             )
         else:
             status, _hdrs, body_text = _default_urllib_request(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.1"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.2"},
                 None,
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
@@ -685,7 +685,7 @@ def get_seller_reputation(
 
     req_headers: dict[str, str] = {
         "accept": "application/json",
-        "user-agent": "paxiom-receipts-python/0.7.1",
+        "user-agent": "paxiom-receipts-python/0.7.2",
     }
     if api_key is not None and str(api_key).strip():
         req_headers["x-api-key"] = str(api_key).strip()
@@ -933,7 +933,7 @@ def get_bond_status(
 
     req_headers: dict[str, str] = {
         "accept": "application/json",
-        "user-agent": "paxiom-receipts-python/0.7.1",
+        "user-agent": "paxiom-receipts-python/0.7.2",
     }
     if api_key is not None and str(api_key).strip():
         req_headers["x-api-key"] = str(api_key).strip()

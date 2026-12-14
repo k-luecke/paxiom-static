@@ -9,7 +9,7 @@
 
 Open MIT specification, `x402` v2 `delivery-receipt` extension draft, zero-dependency TypeScript/Node & Python SDKs, MCP servers, free public reference verification runtime (`https://api.paxiom.org`), and specification site (`https://paxiom.org`) maintained by **Driftbound Labs** (`https://driftboundlabs.com`).
 
-## Shipped Packages & Free Public Reference Endpoints (`v0.5.0`)
+## Shipped Packages & Free Public Reference Endpoints (`v0.7.2`)
 
 | Surface | Location | Install / Endpoint |
 |---|---|---|
@@ -37,7 +37,7 @@ cd standards/receipts/v0 && python3 -m unittest discover -s python/tests -v
 cd runtime/receipt-verifier && npm test
 ```
 
-## Explicit Boundaries (What `v0.5.0` Checks vs. Does Not Claim)
+## Explicit Boundaries (What `v0.7.2` Checks vs. Does Not Claim)
 
 - **Offline verification (`verifyReceipt` / `@paxiom/receipts/proofs` / `POST /v1/receipt/verify`)** verifies schema conformance, deterministic canonical JSON (`jcs-sha256`) or raw byte (`raw-sha256`) payload digests, Ed25519 signatures, optional seller key / `payTo` authorization (`unauthorized_issuer`), counter-attestation key pinning (`trustedVerifierPublicKeys`), and self-verifying `evm_receipt_trie_v0` Merkle-Patricia receipt trie proofs against block `receiptsRoot` when attached—reporting bare on-chain tx hashes without proof bundles honestly as `settlement_claimed_not_checked` without touching RPC.
 - **Live verification (`POST /v1/receipt/verify-live`)** is operated as a free, rate-limited public reference utility (and is 100% MIT self-hostable via `runtime/receipt-verifier/server.mjs`). It verifies canonical Base (`eip155:8453`) and Base Sepolia (`eip155:84532`) USDC `Transfer` logs on-chain via multi-RPC failover and issues an Ed25519 counter-attestation, without inspecting internal facilitator databases or off-chain archives.
