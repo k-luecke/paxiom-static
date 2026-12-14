@@ -56,6 +56,7 @@ import {
 import { createCloudAuditVault } from './cloud-vault.mjs';
 import { createVaultReplicaHub } from './vault-replica.mjs';
 import { createQuantApiService } from './quant-api.mjs';
+import { handleTestnetX402Echo } from './x402-testnet-echo.mjs';
 
 export const RUNTIME_VERSION = '0.7.1';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
@@ -91,7 +92,9 @@ const WITNESS_STRIPPED_RESPONSE_HEADERS = new Set([
 const AUTHORITY_PROXY_POST_PATHS = new Set([
   '/v1/attestation/renew',
   '/v1/reputation/fraud-proof',
-  '/v1/bonds/sync'
+  '/v1/bonds/sync',
+  '/v1/facilitator/preflight',
+  '/v1/clearing/execute-dvp'
 ]);
 
 const AUTHORITY_PROXY_GET_PATHS = new Set([
@@ -99,7 +102,8 @@ const AUTHORITY_PROXY_GET_PATHS = new Set([
   '/v1/reputation/leaderboard',
   '/v1/bonds/status',
   '/v1/directory/feed',
-  '/v1/badge.svg'
+  '/v1/badge.svg',
+  '/v1/clearing/epoch/proof'
 ]);
 
 function resolveSafeAuthorityUpstreamBase(rawUrl) {
@@ -385,7 +389,8 @@ function buildRootServiceIndex(env = process.env) {
       vaultEntries: 'GET /v1/vault/entries',
       vaultExport: 'GET /v1/vault/export',
       evmDemo: 'GET /v1/evm/demo',
-      evmPreflight: 'POST /v1/evm/preflight'
+      evmPreflight: 'POST /v1/evm/preflight',
+      testnetX402Echo: 'POST /v1/testnet/x402/echo'
     }
   };
 }
@@ -500,7 +505,8 @@ function buildVersionPayload(env = process.env) {
       vaultEntries: 'GET /v1/vault/entries',
       vaultExport: 'GET /v1/vault/export',
       evmDemo: 'GET /v1/evm/demo',
-      evmPreflight: 'POST /v1/evm/preflight'
+      evmPreflight: 'POST /v1/evm/preflight',
+      testnetX402Echo: 'POST /v1/testnet/x402/echo'
     },
     x402Enabled,
     note: liveEnabled
@@ -517,7 +523,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
-  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining'
+  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining'
 };
 
 function send(res, status, body, extraHeaders = {}) {
@@ -2803,6 +2809,63 @@ export function createHandler({
       } finally {
         if (!succeeded) refundOnce();
       }
+    }
+
+    // ─── Base Sepolia x402 Conformance & Receipt Echo (/v1/testnet/x402/echo) ───
+    if ((method === 'POST' || method === 'GET') && path === '/v1/testnet/x402/echo') {
+      const limitPerMin = parseRateLimit(env.RATE_LIMIT_TESTNET_ECHO_PER_MIN, 60);
+      if (limitPerMin > 0) {
+        const ip = resolveClientIp(req, env);
+        const rl = checkRateLimit(`testnet-echo:${ip}`, limitPerMin);
+        if (!rl.allowed) {
+          return send(
+            res,
+            429,
+            {
+              ok: false,
+              ...errBody(
+                'rate_limit_exceeded',
+                `Rate limit exceeded (${rl.limit} requests/min per IP on /v1/testnet/x402/echo). Retry after ${rl.retryAfterSeconds}s.`
+              )
+            },
+            {
+              'Retry-After': String(rl.retryAfterSeconds),
+              'X-RateLimit-Limit': String(rl.limit),
+              'X-RateLimit-Remaining': '0'
+            }
+          );
+        }
+      }
+
+      let rawBodyText = '';
+      if (method === 'POST') {
+        try {
+          rawBodyText = await readBody(req);
+        } catch (err) {
+          if (err && err.code === 'body_too_large') {
+            return send(
+              res,
+              413,
+              { ok: false, ...errBody('body_too_large', `Request body exceeds ${MAX_BODY_BYTES / 1024} KiB`) },
+              { connection: 'close' }
+            );
+          }
+          return send(res, 400, { ok: false, ...errBody('read_error', 'Failed to read request body') });
+        }
+      }
+
+      const urlObj = new URL(req.url || path, 'https://api.paxiom.org');
+      const signingKey = quant.resolveSigningIdentity(getConfiguredPaxiomKey(env));
+      const echoRes = await handleTestnetX402Echo({
+        method,
+        urlObj,
+        headers: req.headers || {},
+        rawBodyText,
+        signingKey,
+        env,
+        fetchImpl
+      });
+      return send(res, echoRes.status, echoRes.body, echoRes.headers);
     }
 
     // ─── Thin Upstream Authority Forwarder (opt-in via PAXIOM_AUTHORITY_UPSTREAM_URL) ───
