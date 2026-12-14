@@ -582,3 +582,122 @@ export async function verifyReceiptLive(receipt, options = {}) {
 }
 
 export { submitFraudProof, getBondStatus } from './web.mjs';
+
+/**
+ * Fetch the empirical x402 seller ratings macro summary (`GET /v1/ratings/summary`).
+ */
+export async function getRatingsSummary(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const origin = resolveSafeApiOrigin(opts.baseUrl || DEFAULT_PAXIOM_API_URL);
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  if (typeof fetchImpl !== 'function') {
+    throw new TypeError('No fetch implementation available; pass options.fetchImpl or run on Node >= 18');
+  }
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : 15_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(`${origin}/v1/ratings/summary`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      redirect: 'manual',
+      signal: controller.signal
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { json = null; }
+    return { ok: res.status === 200 && Boolean(json && json.ok), status: res.status, summary: json };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Look up an empirical x402 seller rating by domain, origin URL, or payTo wallet (`GET /v1/ratings/seller`).
+ */
+export async function getSellerRating(query, options = {}) {
+  const q = typeof query === 'string'
+    ? (query.trim().startsWith('0x') || query.trim().length > 32 && !query.includes('.') ? { payTo: query.trim() } : { origin: query.trim() })
+    : (query && typeof query === 'object' ? query : {});
+  const params = new URLSearchParams();
+  if (typeof q.domain === 'string' && q.domain.trim()) params.set('domain', q.domain.trim());
+  if (typeof q.origin === 'string' && q.origin.trim()) params.set('origin', q.origin.trim());
+  if (typeof q.payTo === 'string' && q.payTo.trim()) params.set('payTo', q.payTo.trim());
+  if (![...params.keys()].length) {
+    throw new TypeError('getSellerRating requires domain, origin, or payTo');
+  }
+  const opts = options && typeof options === 'object' ? options : {};
+  const origin = resolveSafeApiOrigin(opts.baseUrl || DEFAULT_PAXIOM_API_URL);
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  if (typeof fetchImpl !== 'function') {
+    throw new TypeError('No fetch implementation available; pass options.fetchImpl or run on Node >= 18');
+  }
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : 15_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(`${origin}/v1/ratings/seller?${params.toString()}`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      redirect: 'manual',
+      signal: controller.signal
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { json = null; }
+    return {
+      ok: res.status === 200 && Boolean(json && json.ok),
+      found: Boolean(json && json.found),
+      status: res.status,
+      matchType: (json && json.matchType) || null,
+      rating: (json && json.rating) || null,
+      raw: json
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Query the empirical x402 seller ratings leaderboard (`GET /v1/ratings/leaderboard`).
+ */
+export async function getRatingsLeaderboard(filters = {}, options = {}) {
+  const f = filters && typeof filters === 'object' ? filters : {};
+  const params = new URLSearchParams();
+  for (const key of ['grade', 'flag', 'cohort', 'sort', 'limit', 'offset']) {
+    if (f[key] !== undefined && f[key] !== null && String(f[key]).trim() !== '') {
+      params.set(key, String(f[key]).trim());
+    }
+  }
+  const opts = options && typeof options === 'object' ? options : {};
+  const origin = resolveSafeApiOrigin(opts.baseUrl || DEFAULT_PAXIOM_API_URL);
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  if (typeof fetchImpl !== 'function') {
+    throw new TypeError('No fetch implementation available; pass options.fetchImpl or run on Node >= 18');
+  }
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : 15_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const qs = params.toString();
+    const res = await fetchImpl(`${origin}/v1/ratings/leaderboard${qs ? `?${qs}` : ''}`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      redirect: 'manual',
+      signal: controller.signal
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { json = null; }
+    return {
+      ok: res.status === 200 && Boolean(json && json.ok),
+      status: res.status,
+      totalMatched: (json && json.totalMatched) ?? 0,
+      count: (json && json.count) ?? 0,
+      sellers: (json && Array.isArray(json.sellers) ? json.sellers : []),
+      raw: json
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}

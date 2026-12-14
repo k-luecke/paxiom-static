@@ -873,22 +873,65 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
             structuredContent: out
           });
         }
+        const buildEmpiricalFallback = () => {
+          let normalizedOrigin = args.origin.trim();
+          try {
+            normalizedOrigin = resolveSafeApiOrigin(args.origin).toLowerCase();
+          } catch {
+            // allow bare domain lookup
+          }
+          const empirical = lookupSellerRating(
+            {
+              origin: normalizedOrigin,
+              payTo: typeof args.payTo === 'string' ? args.payTo : undefined
+            },
+            env
+          );
+          return {
+            ok: true,
+            status: 200,
+            origin: normalizedOrigin,
+            reputation: empirical.found
+              ? { ...empirical.rating, matchType: empirical.matchType }
+              : {
+                  found: false,
+                  grade: 'UNRATED',
+                  score: null,
+                  flags: ['NOT_IN_EMPIRICAL_INDEX'],
+                  source: empirical.source,
+                  schemaVersion: empirical.schemaVersion,
+                  generatedAt: empirical.generatedAt
+                }
+          };
+        };
         return queryRemoteSellerReputation(args.origin, {
           baseUrl: resolveRemoteAuthorityApiOrigin(env),
           apiKey: env.PAXIOM_API_KEY,
           fetchImpl: runtimeOpts.fetchImpl
         }).then(
-          (out) =>
-            jsonRpcResult(id, {
+          (out) => {
+            if (!out.ok && (out.status === 404 || out.status >= 500)) {
+              const fallback = buildEmpiricalFallback();
+              return jsonRpcResult(id, {
+                isError: false,
+                content: [{ type: 'text', text: JSON.stringify(fallback, null, 2) }],
+                structuredContent: fallback
+              });
+            }
+            return jsonRpcResult(id, {
               isError: !out.ok,
               content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
               structuredContent: out
-            }),
-          (err) =>
-            jsonRpcResult(id, {
-              isError: true,
-              content: [{ type: 'text', text: `Tool error: ${(err && err.message) || err}` }]
-            })
+            });
+          },
+          () => {
+            const fallback = buildEmpiricalFallback();
+            return jsonRpcResult(id, {
+              isError: false,
+              content: [{ type: 'text', text: JSON.stringify(fallback, null, 2) }],
+              structuredContent: fallback
+            });
+          }
         );
       }
 

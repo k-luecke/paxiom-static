@@ -17,7 +17,9 @@ const DNS_TIMEOUT_MS = 4000;
 const PROBE_TIMEOUT_MS = 6000;
 const WELL_KNOWN_TIMEOUT_MS = 4000;
 const MAX_PROBE_BODY_BYTES = 64 * 1024; // 64 KiB
+import { lookupSellerRating } from './seller-ratings.mjs';
 const HIGH_SINGLE_CALL_USDC_ATOMIC = 100_000_000n; // $100.00 USDC (6 decimals)
+const DECIMAL_BOMB_THRESHOLD_6DEC = 1_000_000_000_000n; // $1,000,000 single-call ceiling on 6-dec USDC
 const DEC_UINT_RE = /^[0-9]+$/;
 
 const ZERO_OR_BURN_ADDRESSES = new Set([
@@ -628,8 +630,11 @@ export async function runX402Preflight(validatedTarget, {
     null;
 
   if (mainRes.status !== 402 || !challengeSource || challengeSource.accepts.length === 0) {
-    const code = mainRes.status === 402 ? 'malformed_402_challenge' : 'non_402_response';
-    const severity = mainRes.status >= 200 && mainRes.status < 300 ? 'medium' : 'high';
+    const isPostBodyBefore402 = upperMethod === 'POST' && mainRes.status === 400;
+    const code = mainRes.status === 402
+      ? 'malformed_402_challenge'
+      : (isPostBodyBefore402 ? 'post_validates_body_before_402' : 'non_402_response');
+    const severity = (mainRes.status >= 200 && mainRes.status < 300) || isPostBodyBefore402 ? 'medium' : 'high';
     findings.push({
       code,
       severity,
@@ -775,6 +780,12 @@ export async function runX402Preflight(validatedTarget, {
         severity: 'medium',
         message: 'Seller returned HTTP 402 with maxAmountRequired = 0.'
       });
+    } else if (parsedAmount >= DECIMAL_BOMB_THRESHOLD_6DEC) {
+      findings.push({
+        code: 'decimal_scale_bomb',
+        severity: 'high',
+        message: `Quoted price (${rawAmount} atomic) exceeds $1,000,000 on 6-decimal USDC; likely 18-decimal ERC-20 quote bomb.`
+      });
     } else if (parsedAmount > HIGH_SINGLE_CALL_USDC_ATOMIC) {
       findings.push({
         code: 'unusually_high_price',
@@ -812,6 +823,44 @@ export async function runX402Preflight(validatedTarget, {
     });
   }
 
+  let empiricalRating = null;
+  try {
+    const emp = lookupSellerRating({ origin: validatedTarget.normalizedUrl, payTo: chosen.payTo });
+    if (emp && emp.found && emp.rating) {
+      empiricalRating = {
+        grade: emp.rating.grade,
+        score: emp.rating.score,
+        cohort: emp.rating.cohort,
+        flags: emp.rating.flags,
+        source: emp.rating.source
+      };
+      const flags = emp.rating.flags || [];
+      if (flags.includes('BOILERPLATE_SCHEMA_THEATER')) {
+        findings.push({
+          code: 'boilerplate_schema_theater',
+          severity: 'low',
+          message: 'Seller uses a boilerplate Bazaar output schema shared across 23,671+ endpoints (schema theater).'
+        });
+      }
+      if (flags.includes('COORDINATED_BOT_FARM')) {
+        findings.push({
+          code: 'coordinated_bot_farm',
+          severity: 'medium',
+          message: 'Empirical 48h Base on-chain graph detected coordinated multi-wallet bot-farm activity on this seller.'
+        });
+      }
+      if (flags.includes('SYBIL_1TO1_FANIN')) {
+        findings.push({
+          code: 'sybil_1to1_fanin',
+          severity: 'medium',
+          message: 'Empirical Bazaar history flagged 1:1 Sybil fan-in demand distortion on this seller.'
+        });
+      }
+    }
+  } catch {
+    // non-fatal empirical enrichment
+  }
+
   const hasHigh = findings.some((f) => f.severity === 'high');
   const hasMedium = findings.some((f) => f.severity === 'medium');
   const riskLevel = hasHigh ? 'high' : (hasMedium ? 'medium' : 'low');
@@ -840,6 +889,7 @@ export async function runX402Preflight(validatedTarget, {
       paxiomHeaderExposed,
       paxiomWellKnownKeys: paxiomKeysCount
     },
+    empiricalRating,
     findings
   };
 }

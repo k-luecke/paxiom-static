@@ -64,7 +64,10 @@ export {
   preflightX402,
   verifyReceiptLive,
   submitFraudProof,
-  getBondStatus
+  getBondStatus,
+  getSellerRating,
+  getRatingsLeaderboard,
+  getRatingsSummary
 } from './client.mjs';
 export {
   ESCROW_SCHEMES,

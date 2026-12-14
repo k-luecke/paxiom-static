@@ -1033,3 +1033,95 @@ def get_bond_status(
         "result": body_json,
         "error": err_obj,
     }
+
+
+def get_ratings_summary(
+    *,
+    base_url: str = DEFAULT_PAXIOM_API_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    """Fetch the empirical x402 seller ratings macro summary (GET /v1/ratings/summary)."""
+    origin = resolve_safe_api_origin(base_url)
+    status, _hdrs, body = _http_request(
+        "GET",
+        f"{origin}/v1/ratings/summary",
+        headers={"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.2"},
+        timeout=timeout,
+    )
+    parsed = _safe_json_loads(body)
+    return {"ok": status == 200 and bool(isinstance(parsed, dict) and parsed.get("ok")), "status": status, "summary": parsed}
+
+
+def get_seller_rating(
+    *,
+    domain: str | None = None,
+    origin: str | None = None,
+    pay_to: str | None = None,
+    base_url: str = DEFAULT_PAXIOM_API_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    """Look up an empirical x402 seller rating by domain, origin, or payTo wallet (GET /v1/ratings/seller)."""
+    params: dict[str, str] = {}
+    if isinstance(domain, str) and domain.strip():
+        params["domain"] = domain.strip()
+    if isinstance(origin, str) and origin.strip():
+        params["origin"] = origin.strip()
+    if isinstance(pay_to, str) and pay_to.strip():
+        params["payTo"] = pay_to.strip()
+    if not params:
+        raise ValueError("get_seller_rating requires domain, origin, or pay_to")
+    api_origin = resolve_safe_api_origin(base_url)
+    qs = urllib.parse.urlencode(params)
+    status, _hdrs, body = _http_request(
+        "GET",
+        f"{api_origin}/v1/ratings/seller?{qs}",
+        headers={"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.2"},
+        timeout=timeout,
+    )
+    parsed = _safe_json_loads(body)
+    return {
+        "ok": status == 200 and bool(isinstance(parsed, dict) and parsed.get("ok")),
+        "found": bool(isinstance(parsed, dict) and parsed.get("found")),
+        "status": status,
+        "matchType": parsed.get("matchType") if isinstance(parsed, dict) else None,
+        "rating": parsed.get("rating") if isinstance(parsed, dict) else None,
+        "raw": parsed,
+    }
+
+
+def get_ratings_leaderboard(
+    *,
+    grade: str | None = None,
+    flag: str | None = None,
+    cohort: str | None = None,
+    sort: str = "score",
+    limit: int = 40,
+    offset: int = 0,
+    base_url: str = DEFAULT_PAXIOM_API_URL,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    """Query the empirical x402 seller ratings leaderboard (GET /v1/ratings/leaderboard)."""
+    params: dict[str, str] = {"sort": str(sort), "limit": str(limit), "offset": str(offset)}
+    if isinstance(grade, str) and grade.strip():
+        params["grade"] = grade.strip()
+    if isinstance(flag, str) and flag.strip():
+        params["flag"] = flag.strip()
+    if isinstance(cohort, str) and cohort.strip():
+        params["cohort"] = cohort.strip()
+    api_origin = resolve_safe_api_origin(base_url)
+    qs = urllib.parse.urlencode(params)
+    status, _hdrs, body = _http_request(
+        "GET",
+        f"{api_origin}/v1/ratings/leaderboard?{qs}",
+        headers={"accept": "application/json", "user-agent": "paxiom-receipts-python/0.7.2"},
+        timeout=timeout,
+    )
+    parsed = _safe_json_loads(body)
+    return {
+        "ok": status == 200 and bool(isinstance(parsed, dict) and parsed.get("ok")),
+        "status": status,
+        "totalMatched": parsed.get("totalMatched", 0) if isinstance(parsed, dict) else 0,
+        "count": parsed.get("count", 0) if isinstance(parsed, dict) else 0,
+        "sellers": parsed.get("sellers", []) if isinstance(parsed, dict) else [],
+        "raw": parsed,
+    }

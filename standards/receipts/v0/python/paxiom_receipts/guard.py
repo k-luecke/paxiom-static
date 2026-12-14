@@ -43,6 +43,7 @@ STRICT_BUYER_PADLOCK_POLICY: dict[str, Any] = {
 
 DEFAULT_WINDOW_MS = 60 * 60 * 1000
 DEFAULT_COOLDOWN_MS = 5 * 60 * 1000
+DECIMAL_BOMB_THRESHOLD_6DEC = 1_000_000_000_000  # $1,000,000 ceiling on 6-dec USDC
 DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
 DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024
 DEFAULT_MIN_AUTH_WINDOW_SEC = 30
@@ -798,6 +799,15 @@ def _evaluate_candidate(
     if isinstance(allowed_pay_to, list) and allowed_pay_to:
         if norm_cand_pay_to not in {_normalize_pay_to(str(x)) for x in allowed_pay_to}:
             return False, "untrusted_pay_to", f'payTo ({cand["payTo"]}) is not in allowedPayTo.', None
+
+    allow_decimal_bomb = bool(_get_policy_opt(policy, "allowDecimalScaleBomb", "allow_decimal_scale_bomb", False))
+    if not allow_decimal_bomb and amt >= DECIMAL_BOMB_THRESHOLD_6DEC:
+        return (
+            False,
+            "decimal_scale_bomb",
+            f"Amount ({amt}) meets/exceeds 6-decimal USDC safety ceiling ({DECIMAL_BOMB_THRESHOLD_6DEC}); likely 18-decimal quote bomb.",
+            None,
+        )
 
     if caps["maxPerCallAtomic"] is not None and amt > caps["maxPerCallAtomic"]:
         return False, "per_call_cap_exceeded", f"Amount ({amt}) exceeds maxPerCallAtomic ({caps['maxPerCallAtomic']}).", None

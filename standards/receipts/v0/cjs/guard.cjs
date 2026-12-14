@@ -17,6 +17,7 @@ const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const HEX32_RE = /^0x[0-9a-fA-F]{64}$/;
 const DEFAULT_WINDOW_MS = 60 * 60 * 1000; // 1 hour rolling per-origin window
 const DEFAULT_COOLDOWN_MS = 5 * 60 * 1000; // 5 minute circuit-breaker cooldown
+const DECIMAL_BOMB_THRESHOLD_6DEC = 1_000_000_000_000n; // $1,000,000 ceiling on 6-dec USDC
 const DEFAULT_MAX_CONSECUTIVE_FAILURES = 3;
 const DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024; // 1 MiB
 const DEFAULT_FETCH_TIMEOUT_MS = 15000;
@@ -738,6 +739,17 @@ function evaluateCandidateAgainstPolicy(candidate, origin, policy, caps, nowSec)
         reason: `Challenge payTo (${candidate.payTo}) is not in policy.allowedPayTo.`
       };
     }
+  }
+
+  if (
+    policy.allowDecimalScaleBomb !== true &&
+    candidate.amountAtomic >= DECIMAL_BOMB_THRESHOLD_6DEC
+  ) {
+    return {
+      ok: false,
+      code: 'decimal_scale_bomb',
+      reason: `Requested amount (${candidate.amountAtomic}) meets/exceeds 6-decimal USDC safety ceiling (${DECIMAL_BOMB_THRESHOLD_6DEC}); likely 18-decimal quote bomb.`
+    };
   }
 
   if (caps.maxPerCallAtomic !== null && candidate.amountAtomic > caps.maxPerCallAtomic) {
@@ -2105,6 +2117,7 @@ function createGuardedFetch(options = {}) {
   };
 }
 
+exports.DECIMAL_BOMB_THRESHOLD_6DEC = DECIMAL_BOMB_THRESHOLD_6DEC;
 exports.ESCROW_SCHEMES = ESCROW_SCHEMES;
 exports.DEFAULT_ALLOWED_SCHEMES = DEFAULT_ALLOWED_SCHEMES;
 exports.STRICT_BUYER_PADLOCK_POLICY = STRICT_BUYER_PADLOCK_POLICY;

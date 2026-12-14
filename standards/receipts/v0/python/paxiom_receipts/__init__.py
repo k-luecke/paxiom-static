@@ -27,6 +27,9 @@ from .attestation import (
 from .canonicalize import MAX_DEPTH, canonicalize, hash_canonical, sha256_hex, signing_input
 from .client import (
     DEFAULT_PAXIOM_API_URL,
+    get_seller_rating,
+    get_ratings_leaderboard,
+    get_ratings_summary,
     PAXIOM_LIVE_VERIFIER_PUBLIC_KEY,
     PAXIOM_TRUSTED_PUBLIC_KEYS,
     PAXIOM_TRUSTED_VERIFIER_PUBLIC_KEYS,
@@ -180,6 +183,9 @@ __all__ = [
     "discover_issuer_keys",
     "get_seller_reputation",
     "get_bond_status",
+    "get_seller_rating",
+    "get_ratings_leaderboard",
+    "get_ratings_summary",
     "submit_fraud_proof",
     "verify_response_receipt",
     "preflight_x402",
