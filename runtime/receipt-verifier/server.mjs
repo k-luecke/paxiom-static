@@ -102,6 +102,7 @@ const AUTHORITY_PROXY_POST_PATHS = new Set([
 const AUTHORITY_PROXY_GET_PATHS = new Set([
   '/v1/reputation',
   '/v1/reputation/leaderboard',
+  '/v1/reputation/agent',
   '/v1/bonds/status',
   '/v1/directory/feed',
   '/v1/badge.svg',
