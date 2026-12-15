@@ -95,7 +95,8 @@ const AUTHORITY_PROXY_POST_PATHS = new Set([
   '/v1/reputation/fraud-proof',
   '/v1/bonds/sync',
   '/v1/facilitator/preflight',
-  '/v1/clearing/execute-dvp'
+  '/v1/clearing/execute-dvp',
+  '/v1/chat/completions'
 ]);
 
 const AUTHORITY_PROXY_GET_PATHS = new Set([
@@ -1336,7 +1337,7 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
 
   const ctrl = new AbortController();
   const baseProxyTimeoutMs = resolveAuthorityProxyTimeoutMs(env);
-  const isSettlementRoute = pathname.startsWith('/v1/x402/') || pathname.startsWith('/v1/infer/');
+  const isSettlementRoute = pathname.startsWith('/v1/x402/') || pathname.startsWith('/v1/infer/') || pathname === '/v1/chat/completions';
   const proxyTimeoutMs =
     isSettlementRoute && !(env && env.PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS)
       ? Math.max(baseProxyTimeoutMs, 25_000)
