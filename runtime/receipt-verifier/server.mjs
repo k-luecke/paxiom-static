@@ -95,10 +95,7 @@ const AUTHORITY_PROXY_POST_PATHS = new Set([
   '/v1/reputation/fraud-proof',
   '/v1/bonds/sync',
   '/v1/facilitator/preflight',
-  '/v1/clearing/execute-dvp',
-  '/v1/infer/credits/buy',
-  '/v1/infer/fast',
-  '/v1/infer/chat'
+  '/v1/clearing/execute-dvp'
 ]);
 
 const AUTHORITY_PROXY_GET_PATHS = new Set([
@@ -107,29 +104,7 @@ const AUTHORITY_PROXY_GET_PATHS = new Set([
   '/v1/bonds/status',
   '/v1/directory/feed',
   '/v1/badge.svg',
-  '/v1/clearing/epoch/proof',
-  '/v1/x402/chain/block-status',
-  '/v1/x402/time',
-  '/v1/x402/ping',
-  '/v1/x402/uuid',
-  '/v1/x402/chain/usdc-peg',
-  '/v1/x402/markets/btc-eth-spot',
-  '/v1/x402/network/ip-echo',
-  '/v1/x402/bazaar/quote-shield',
-  '/v1/x402/bazaar/facilitator-stats',
-  '/v1/x402/bazaar/clean-directory',
-  '/v1/x402/crypto/hash-jcs',
-  '/v1/x402/bazaar/wash-audit',
-  '/v1/x402/intelligence/contract-verify',
-  '/v1/x402/markets/gas-and-rates',
-  '/v1/x402/markets/regime-pulse',
-  '/v1/x402/recommend',
-  '/v1/x402/domain/hygiene',
-  '/v1/x402/intelligence/wallet-risk',
-  '/v1/infer/credits/buy',
-  '/v1/infer/fast',
-  '/v1/infer/chat',
-  '/v1/internal/desk/metrics'
+  '/v1/clearing/epoch/proof'
 ]);
 
 function resolveSafeAuthorityUpstreamBase(rawUrl) {
@@ -151,8 +126,12 @@ function resolveSafeAuthorityUpstreamBase(rawUrl) {
 }
 
 function isAuthorityProxyRoute(method, pathname) {
-  if (method === 'POST') return AUTHORITY_PROXY_POST_PATHS.has(pathname);
-  if (method === 'GET' || method === 'HEAD') return AUTHORITY_PROXY_GET_PATHS.has(pathname);
+  const isUpstreamExtensionPath =
+    pathname.startsWith('/v1/x402/') ||
+    pathname.startsWith('/v1/infer/') ||
+    pathname.startsWith('/v1/internal/');
+  if (method === 'POST') return AUTHORITY_PROXY_POST_PATHS.has(pathname) || isUpstreamExtensionPath;
+  if (method === 'GET' || method === 'HEAD') return AUTHORITY_PROXY_GET_PATHS.has(pathname) || isUpstreamExtensionPath;
   return false;
 }
 
