@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom &middot; Verifier API &amp; @paxiom/receipts SDK</title>
-<meta name="description" content="Paxiom Receipt Verifier public reference HTTP API (https://api.paxiom.org) and zero-dependency @paxiom/receipts &amp; paxiom-receipts SDKs, CLI, and MCP server — free offline and live Base Mainnet x402 verification.">
-<meta property="og:title" content="Paxiom · Verifier API &amp; @paxiom/receipts SDK">
-<meta property="og:description" content="HTTP API, @paxiom/receipts npm SDK, CLI, and MCP server for proof-bound x402 receipts.">
+<title>Paxiom | Verifier API, Reputation Authority &amp; SDKs</title>
+<meta name="description" content="Public HTTP reference verifier, Sybil-filtered reputation authority, MCP server, and @paxiom/receipts (v0.7.2) Node/Python SDKs on api.paxiom.org.">
+<meta property="og:title" content="Paxiom | Verifier API, Reputation Authority &amp; SDKs">
+<meta property="og:description" content="Issue and verify Ed25519 delivery receipts offline, check Sybil-filtered x402 seller reputation, and counter-attest Base Mainnet USDC settlement.">
 <meta property="og:url" content="https://paxiom.org/api.html">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
@@ -15,162 +15,110 @@
 <link rel="stylesheet" href="/fonts.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300..700;1,300..700&family=JetBrains+Mono:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
 <style>
+:root {
+  --bg: #FAFAF8;
+  --ink: #18181B;
+  --muted: #52525B;
+  --faint: #71717A;
+  --line: #E4E4E7;
+  --card: #FFFFFF;
+  --code-bg: #F4F4F1;
+  --pre-bg: #18181B;
+  --pre-ink: #E4E4E7;
+  --link: #1E3A8A;
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
 body {
-  background: var(--paper); color: var(--ink);
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
-  font-size: 15px; line-height: 1.6;
-  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
 }
-.frame { max-width: 1080px; margin: 0 auto; padding: 20px 18px 32px; }
-
-.title-block { border-bottom: 2px solid var(--ink); padding-bottom: 16px; margin-bottom: 14px; }
-.title-mark { display: block; margin-bottom: 12px; }
-.paxiom-mark { width: 42px; height: 42px; color: var(--ink); display: block; }
-.title-block .project-mark { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 4px; }
-.title-block .project-title { font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif; font-size: 28px; font-weight: 500; line-height: 1.1; letter-spacing: -0.01em; color: var(--ink); }
-.title-block .project-subtitle { font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif; font-style: italic; font-size: 14px; color: var(--ink-mid); margin-top: 4px; max-width: 46ch; }
-.title-block .meta { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; letter-spacing: 0.04em; color: var(--ink-faint); margin-top: 12px; line-height: 1.7; }
-.title-block .meta span { display: inline-block; }
-.title-block .meta .sep { margin: 0 6px; color: var(--rule-faint); }
-
-.hero { margin-bottom: 26px; padding: 8px 0 8px; }
-.hero h1 { font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif; font-weight: 500; font-size: clamp(28px, 6vw, 40px); line-height: 1.05; letter-spacing: -0.02em; color: var(--ink); margin-bottom: 16px; max-width: 24ch; }
-.hero h1 em { font-style: italic; color: var(--ink-mid); font-weight: 400; }
-.hero .lede { font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-size: 17px; line-height: 1.55; color: var(--ink); max-width: 62ch; margin-bottom: 14px; }
-
-.status {
-  border: 1.5px solid var(--blue); border-radius: 8px; padding: 14px 16px; margin: 4px 0 28px; background: var(--paper);
-  display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+a { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--ink); }
+code, pre { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code { font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; color: var(--ink); }
+.wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+.topbar { border-bottom: 1px solid var(--line); }
+.topbar-inner {
+  max-width: 960px; margin: 0 auto; padding: 18px 24px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px;
 }
-.status .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--blue); display: inline-block; flex: none; align-self: center; }
-.status .k { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--blue); }
-.status p { font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-size: 15px; line-height: 1.5; color: var(--ink); max-width: 68ch; margin: 0; }
-.status code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; background: var(--paper-dark); padding: 1px 5px; border-radius: 2px; color: var(--blue); }
-
-.section { margin-bottom: 36px; }
-.section .section-mark { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--blue); margin-bottom: 8px; display: flex; align-items: center; gap: 12px; }
-.section .section-mark::before { content: ''; width: 24px; height: 1px; background: var(--blue); }
-.section h2 { font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif; font-weight: 500; font-size: 24px; letter-spacing: -0.01em; margin-bottom: 14px; color: var(--ink); }
-.section h2 em { font-style: italic; color: var(--ink-mid); }
-.section p { font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-size: 16px; line-height: 1.6; color: var(--ink); max-width: 64ch; margin-bottom: 14px; }
-.section p code, td code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; background: var(--paper-dark); padding: 1px 6px; border-radius: 2px; color: var(--blue); font-weight: 500; }
-
-.baseurl {
-  font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px;
-  background: var(--ink); color: var(--paper); padding: 12px 16px; border-radius: 8px;
-  display: inline-block; margin-bottom: 8px;
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 17px; letter-spacing: -0.01em; }
+.brand svg { width: 22px; height: 22px; display: block; }
+.topnav { display: flex; flex-wrap: wrap; gap: 14px 22px; font-size: 14.5px; }
+.topnav a { color: var(--muted); text-decoration: none; }
+.topnav a.active { color: var(--ink); font-weight: 600; text-decoration: underline; }
+.topnav a:hover { color: var(--ink); text-decoration: underline; }
+.intro { padding: 48px 0 36px; border-bottom: 1px solid var(--line); }
+.eyebrow { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin-bottom: 10px; }
+.intro h1 { font-size: clamp(26px, 3.6vw, 36px); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; margin-bottom: 14px; max-width: 38ch; }
+.intro p { font-size: 17px; line-height: 1.64; color: var(--muted); max-width: 68ch; margin-bottom: 14px; }
+.note-bar { margin-top: 16px; padding: 13px 16px; background: var(--code-bg); border-left: 3px solid var(--ink); font-size: 14.5px; color: var(--muted); }
+.note-bar strong { color: var(--ink); }
+.sec { padding: 40px 0; border-bottom: 1px solid var(--line); }
+.sec h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 10px; }
+.sec > p { color: var(--muted); max-width: 68ch; margin-bottom: 16px; }
+.sec ul { margin: 8px 0 4px 20px; color: var(--muted); max-width: 70ch; }
+.sec li { margin-bottom: 7px; }
+pre { background: var(--pre-bg); color: var(--pre-ink); padding: 16px; border-radius: 4px; font-size: 12.5px; line-height: 1.56; overflow-x: auto; margin: 10px 0 18px; }
+pre .c { color: #A1A1AA; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; margin-top: 8px; }
+th, td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; font-family: 'JetBrains Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); font-weight: 500; }
+td:first-child { white-space: nowrap; padding-right: 14px; }
+td:nth-child(2) { white-space: nowrap; padding-right: 16px; }
+td:nth-child(3) { white-space: nowrap; padding-right: 16px; color: var(--muted); }
+.method { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; font-weight: 600; padding: 2px 6px; border-radius: 3px; background: var(--code-bg); color: var(--ink); }
+footer { padding: 28px 0 48px; font-size: 14px; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; }
+footer a { color: var(--muted); }
+@media (max-width: 780px) {
+  td:first-child, td:nth-child(2), td:nth-child(3) { white-space: normal; padding-right: 10px; }
+  .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
 }
-.baseurl .live { color: #8FB8E0; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; margin-left: 8px; }
-
-.endpoints { width: 100%; border-collapse: collapse; margin: 4px 0 14px; font-size: 14px; }
-.endpoints th, .endpoints td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--rule-faint); vertical-align: top; }
-.endpoints th { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint); }
-.endpoints .m { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; }
-.endpoints .m.get { color: var(--blue); }
-.endpoints .m.post { color: var(--amber); }
-.endpoints .path { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; color: var(--ink); white-space: nowrap; }
-.endpoints .purpose { font-family: 'DM Sans', system-ui, -apple-system, sans-serif; color: var(--ink-mid); }
-.endpoints-wrap { overflow-x: auto; }
-
-pre.cmd { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; line-height: 1.6; background: var(--ink); color: var(--paper); padding: 16px 18px; border-radius: 8px; overflow-x: auto; margin: 6px 0 18px; max-width: 100%; white-space: pre; }
-pre.cmd .c { color: var(--rule-faint); }
-
-.note { border: 1.5px solid var(--rule-faint); border-radius: 8px; padding: 14px 16px; margin: 6px 0 22px; background: var(--paper); }
-.note .note-label { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 6px; }
-.note ul { list-style: none; }
-.note li { font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-size: 15px; line-height: 1.55; color: var(--ink); max-width: 68ch; padding: 3px 0 3px 16px; position: relative; }
-.note li::before { content: '\2013'; position: absolute; left: 0; color: var(--rule-faint); }
-.note li code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; background: var(--paper-dark); padding: 1px 5px; border-radius: 2px; color: var(--blue); }
-
-.linklist { list-style: none; margin: 4px 0 14px; }
-.linklist li { padding: 6px 0; border-bottom: 1px solid var(--rule-faint); }
-.linklist li:last-child { border-bottom: none; }
-.linklist a { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; color: var(--blue); }
-.linklist .desc { font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-style: italic; color: var(--ink-mid); font-size: 14px; }
-
-.sheet-footer { border-top: 1.5px solid var(--ink); padding: 16px 0; margin-top: 32px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint); display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; }
-.sheet-footer .sheet-id { color: var(--ink); font-weight: 600; }
-
-a { color: var(--blue); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-a:hover { color: var(--red); }
-
-@media (min-width: 768px) {
-  .frame { padding: 40px 32px 48px; }
-  body { background-image: linear-gradient(rgba(26,35,50,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(26,35,50,0.04) 1px, transparent 1px); background-size: 24px 24px; }
-  .title-block { display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 24px; padding-bottom: 20px; }
-  .title-mark { margin-bottom: 0; } .paxiom-mark { width: 54px; height: 54px; }
-  .title-block .project-title { font-size: 36px; } .title-block .meta { text-align: right; margin-top: 0; }
-  .hero h1 { font-size: clamp(34px, 5vw, 48px); } .hero .lede { font-size: 19px; }
-  .section h2 { font-size: 28px; }
-}
-@media print { body { background: white; background-image: none; } }
-
-.paxiom-bar { position: sticky; top: 0; z-index: 100; background: rgba(245,241,232,0.88); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border-bottom: 1px solid var(--rule-faint); }
-.paxiom-bar-inner { max-width: 1200px; margin: 0 auto; padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.paxiom-bar-mark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; transition: color 0.15s ease; }
-.paxiom-bar-mark svg { width: 22px; height: 22px; display: block; } .paxiom-bar-mark:hover { color: var(--blue); }
-.paxiom-bar-nav { display: flex; gap: 18px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
-.paxiom-bar-nav a { color: var(--ink-mid); text-decoration: none; transition: color 0.15s ease; padding-bottom: 2px; }
-.paxiom-bar-nav a:hover { color: var(--ink); } .paxiom-bar-nav a.active { color: var(--ink); border-bottom: 1.5px solid var(--ink); }
-@media (max-width: 600px) { .paxiom-bar-inner { padding: 8px 14px; } .paxiom-bar-mark span { display: none; } .paxiom-bar-nav { gap: 14px; font-size: 9.5px; letter-spacing: 0.11em; } }
 </style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="paxiom-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square"><circle cx="50" cy="50" r="40"/><path d="M50 14 L76 64 L24 64 Z"/><line x1="50" y1="30" x2="50" y2="80"/><line x1="38" y1="80" x2="62" y2="80"/><circle cx="50" cy="30" r="3.5" fill="currentColor" stroke="none"/></symbol></svg>
-<div class="paxiom-bar">
-  <div class="paxiom-bar-inner">
-    <a class="paxiom-bar-mark" href="/" aria-label="Paxiom — home">
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/">
       <svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg>
       <span>Paxiom</span>
     </a>
-    <nav class="paxiom-bar-nav" aria-label="Primary">
-      <a href="/receipts.html">Receipts</a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="/receipts.html">Specification</a>
       <a href="/verify.html">Inspector</a>
       <a href="/api.html" class="active">API &amp; SDK</a>
-      <a href="/journal.html">Build Journal</a>
+      <a href="/cloud.html">Cloud</a>
+      <a href="/trust-states.html">Trust States</a>
       <a href="/contact.html">Contact</a>
+      <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
     </nav>
   </div>
-</div>
-<div class="frame">
-
-  <header class="title-block">
-    <div class="title-mark"><svg class="paxiom-mark" viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg></div>
-    <div>
-      <div class="project-mark">Paxiom &middot; HTTP Verifier, SDK &amp; MCP &middot; Operated by <a href="https://driftboundlabs.com" style="color:inherit;">Driftbound Labs LLC</a></div>
-      <div class="project-title">API &amp; SDK</div>
-      <div class="project-subtitle">Issue receipts locally for free. Verify offline or on Base Mainnet.</div>
+</header>
+<main class="wrap">
+  <section class="intro">
+    <div class="eyebrow">HTTP Verifier, Reputation Authority &amp; SDKs (v0.7.2)</div>
+    <h1>Public Verifier API &amp; Reference SDKs.</h1>
+    <p>Everything needed to issue <a href="/receipts.html"><code>paxiom.receipt.v0</code></a> <code>Payment-Receipt</code> headers across <code>x402</code> and Machine Payments Protocol (<code>MPP</code>) endpoints, verify HTTP 402 Rolling Trust Badges (<code>paxiom.attestation.v0</code>), guard buyer wallets against quote-scale bombs, query Sybil-filtered seller reputation, and counter-attest Base Mainnet USDC settlement.</p>
+    <div class="note-bar">
+      <strong>Public Reference Runtime (<code>https://api.paxiom.org</code>, <code>v0.7.2</code>):</strong> Free rate-limited Base Mainnet verification, pre-payment seller preflight, reputation lookup, and remote MCP tools. No API key required for public verification routes, or self-host the MIT server directly.
     </div>
-    <div class="meta">
-      <span>Sheet PXM-API-100</span><span class="sep">&middot;</span>
-      <span>@paxiom/receipts@0.5.0</span><span class="sep">&middot;</span>
-      <span>api.paxiom.org Public Reference</span>
-    </div>
-  </header>
-
-  <section class="hero">
-    <h1>Public Verifier API &amp; <em>Reference SDKs.</em></h1>
-    <p class="lede">Everything needed to attach <a href="/receipts.html"><code>paxiom.receipt.v0</code></a> <code>Payment-Receipt</code> and <code>X-Paxiom-Receipt</code> headers across <code>x402</code> and Machine Payments Protocol (<code>MPP</code>) endpoints, pin seller public keys via <code>/.well-known/x402-keys.json</code>, scan untrusted seller URLs before paying, verify receipts inside agent workflows or MCP clients, and counter-attest Base USDC settlement.</p>
   </section>
 
-  <div class="status" role="note">
-    <span class="dot" aria-hidden="true"></span>
-    <span class="k">Public reference runtime &middot; All routes free</span>
-    <p><code>https://api.paxiom.org</code> (`0.5.0`) runs as a free, rate-limited public reference utility on Base Mainnet with <code>offlineVerification</code>, <code>signerKeyDiscovery</code>, <code>rawAndJcsPayloadBinding</code>, <code>liveSettlementVerification</code> (60 req/min/IP), <code>x402Preflight</code> (30 req/min/IP), and <code>counterAttestation</code> enabled. No API key or payment is required; inspect <code>GET /version</code> at any time, or self-host the MIT runtime directly.</p>
-  </div>
+  <section class="sec" id="sdk">
+    <h2>1. Zero-Dependency SDKs, Buyer Guard &amp; MCP</h2>
+    <p>Install <a href="https://www.npmjs.com/package/@paxiom/receipts" target="_blank" rel="noopener noreferrer"><code>@paxiom/receipts</code></a> (MIT, zero runtime dependencies, Node &ge;18 and WebCrypto Edge Workers):</p>
+<pre>npm install @paxiom/receipts</pre>
 
-  <section class="section" id="sdk">
-    <div class="section-mark">01 &middot; npm &amp; PyPI SDKs, CLI &amp; MCP</div>
-    <h2>Zero-dependency packages <em>(@paxiom/receipts &amp; paxiom-receipts).</em></h2>
-    <p>Install <a href="https://www.npmjs.com/package/@paxiom/receipts" target="_blank" rel="noopener noreferrer"><code>@paxiom/receipts</code></a> (MIT, zero external dependencies, Node &ge;18) to sign receipts on your seller endpoints or verify them locally:</p>
-<pre class="cmd">npm install @paxiom/receipts</pre>
-
-    <p><strong>Seller middleware</strong> (Fetch / Cloudflare Workers / Next.js App Router, plus <code>createReceiptMiddleware</code> for Express / Node <code>http</code> &mdash; auto-parses <code>x402</code> v2 <code>PAYMENT-SIGNATURE</code> / <code>PAYMENT-RESPONSE</code> headers and collision-free Machine Payments Protocol <code>MPP</code> headers across <code>WWW-Authenticate: Payment</code>, Stripe SPT, and Tempo <code>eip155:4217</code>, preserving upstream <code>mppx</code> <code>Payment-Receipt</code> while binding its SHA-256 digest into <code>X-Paxiom-Receipt</code>; supports optional <a href="/cloud.html">Cloud Audit Vault</a> retention via <code>onReceipt: paxiomCloud({ apiKey })</code>):</p>
-<pre class="cmd">import { withPaxiomReceipt } from '@paxiom/receipts';
+    <p><strong>Seller middleware</strong> (Fetch, Cloudflare Workers, Next.js App Router, and Express / Node <code>http</code>; supports collision-free <code>x402</code> v2 and <code>MPP</code> headers plus optional <a href="/cloud.html">Cloud Audit Vault</a> retention via <code>onReceipt: paxiomCloud({ apiKey })</code>):</p>
+<pre>import { withPaxiomReceipt } from '@paxiom/receipts';
 
 export default withPaxiomReceipt(paidHandler, {
   privateKey: process.env.PAXIOM_PRIVATE_KEY_PEM,
@@ -178,13 +126,13 @@ export default withPaxiomReceipt(paidHandler, {
   serviceName: 'Orderbook Snapshot API'
 });</pre>
 
-    <p><strong>Buyer client helpers, key discovery, TypeScript &amp; MCP server</strong> (built-in <code>.d.ts</code> declarations, zero dependencies):</p>
-<pre class="cmd">import { discoverIssuerKeys, preflightX402, verifyResponseReceipt, verifyReceiptLive } from '@paxiom/receipts';
+    <p><strong>Buyer pre-payment guard, key discovery, offline verification &amp; MCP:</strong></p>
+<pre>import { discoverIssuerKeys, preflightX402, verifyResponseReceipt, verifyReceiptLive } from '@paxiom/receipts';
 
-<span class="c">// 1. Free pre-payment seller safety &amp; key-discovery scan:</span>
+<span class="c">// 1. Pre-payment seller safety &amp; key-discovery scan:</span>
 const scan = await preflightX402('https://seller.example/v1/infer', { maxBudgetAtomic: '50000' });
 
-<span class="c">// 2. Discover seller keys from /.well-known/x402-keys.json &amp; verify offline (never throws):</span>
+<span class="c">// 2. Discover seller keys from /.well-known/x402-keys.json &amp; verify offline:</span>
 const keys = await discoverIssuerKeys('https://seller.example');
 const check = verifyResponseReceipt(paidResponse, {
   output: responseJson,
@@ -195,105 +143,62 @@ const check = verifyResponseReceipt(paidResponse, {
 <span class="c">// 3. Free live Base USDC settlement + Ed25519 counter-attestation:</span>
 const live = await verifyReceiptLive(check.receipt, { output: responseJson, expectedPayTo: '0xSeller...' });
 
-<span class="c"># Launch local stdio MCP (includes preflight_x402_seller &amp; verify_receipt_live) or remote HTTP MCP:</span>
+<span class="c"># Launch local stdio MCP or connect remote Streamable-HTTP MCP:</span>
 npx --yes --package=@paxiom/receipts paxiom-receipt-mcp
 claude mcp add --transport http paxiom https://api.paxiom.org/mcp</pre>
 
-    <p><strong>Python 3.10+ reference SDK &amp; FastAPI middleware</strong> (<a href="https://pypi.org/project/paxiom-receipts/" target="_blank" rel="noopener noreferrer"><code>paxiom-receipts</code> on PyPI</a>, zero required dependencies, dual <code>x402</code> + <code>MPP</code> support &amp; <code>paxiom_cloud</code> compliance sink):</p>
-<pre class="cmd">pip install paxiom-receipts
+    <p><strong>Python 3.10+ SDK &amp; FastAPI middleware</strong> (<a href="https://pypi.org/project/paxiom-receipts/" target="_blank" rel="noopener noreferrer"><code>paxiom-receipts</code></a> on PyPI, zero required dependencies):</p>
+<pre>pip install paxiom-receipts
 
 from fastapi import FastAPI
-from paxiom_receipts import PaxiomReceiptMiddleware, discover_issuer_keys, paxiom_cloud, preflight_x402, verify_response_receipt
+from paxiom_receipts import PaxiomReceiptMiddleware, discover_issuer_keys, preflight_x402, verify_response_receipt
 
 app = FastAPI()
 app.add_middleware(PaxiomReceiptMiddleware, private_key=PEM, issuer={'name': 'py-api', 'keyId': 'k1'})</pre>
   </section>
 
-  <section class="section" id="http">
-    <div class="section-mark">02 &middot; Public Reference HTTP API</div>
-    <h2>Routes on <em>api.paxiom.org.</em></h2>
-    <div class="baseurl">https://api.paxiom.org <span class="live">free public reference</span></div>
-    <p>You can also self-host the identical MIT server with your own verifier keys via <code>node runtime/receipt-verifier/server.mjs</code>.</p>
-
-    <div class="endpoints-wrap">
-    <table class="endpoints">
+  <section class="sec" id="http">
+    <h2>2. Public Reference Routes on api.paxiom.org</h2>
+    <table>
       <thead><tr><th>Method</th><th>Path</th><th>Access</th><th>Purpose</th></tr></thead>
       <tbody>
-        <tr><td><span class="m get">GET</span></td><td class="path">/</td><td class="purpose">Free</td><td class="purpose">Machine-readable service discovery index (SDKs, manifests, OpenAPI, MCP, active routes).</td></tr>
-        <tr><td><span class="m get">GET</span></td><td class="path">/openapi.json</td><td class="purpose">Free</td><td class="purpose">OpenAPI 3.1 specification served directly from <code>api.paxiom.org</code> for agent toolkits.</td></tr>
-        <tr><td><span class="m get">GET</span></td><td class="path">/.well-known/mcp.json</td><td class="purpose">Free</td><td class="purpose">MCP Server Card advertising <code>POST /mcp</code> and tool metadata.</td></tr>
-        <tr><td><span class="m get">GET</span></td><td class="path">/stats</td><td class="purpose">Free</td><td class="purpose">Zero-PII aggregate discovery, offline verification, and live reference counters.</td></tr>
-        <tr><td><span class="m get">GET</span></td><td class="path">/health</td><td class="purpose">Free</td><td class="purpose">Liveness check (<code>{ ok: true }</code>).</td></tr>
-        <tr><td><span class="m get">GET</span></td><td class="path">/version</td><td class="purpose">Free</td><td class="purpose">Service identity, active <code>capabilities</code>, <code>rateLimits</code>, and explicit <code>checks</code> / <code>notChecked</code> boundaries.</td></tr>
-        <tr><td><span class="m get">GET</span></td><td class="path">/v1/receipt/demo</td><td class="purpose">Free</td><td class="purpose">Returns a signed demo receipt and its delivered output payload.</td></tr>
-        <tr><td><span class="m post">POST</span></td><td class="path">/v1/receipt/verify</td><td class="purpose">Free</td><td class="purpose">Offline verification. Body <code>{ receipt, output?, expectedIssuerPublicKeys?, expectedPayTo? }</code> &rarr; 16-state verdict + per-check breakdown.</td></tr>
-        <tr><td><span class="m post">POST</span></td><td class="path">/v1/receipt/verify-live</td><td class="purpose">Free (60/min)</td><td class="purpose">Confirms Base / Base Sepolia USDC <code>Transfer</code> logs via multi-RPC failover, upgrades verdict to <code>verified</code>, and returns a counter-signed <code>Payment-Receipt</code> (plus <code>X-Paxiom-Receipt</code>).</td></tr>
-        <tr><td><span class="m post">POST</span></td><td class="path">/v1/x402/preflight</td><td class="purpose">Free (30/min)</td><td class="purpose">SSRF-hardened pre-payment seller scan. Body <code>{ url, method?, maxBudgetAtomic?, expectedNetwork? }</code> &rarr; checks canonical Base USDC asset, EIP-712 domain, <code>payTo</code> manifest match, <code>/.well-known/x402-keys.json</code>, and <code>Payment-Receipt</code> support.</td></tr>
-        <tr><td><span class="m post">POST</span></td><td class="path">/mcp</td><td class="purpose">Free</td><td class="purpose">Stateless MCP Streamable-HTTP server (<code>io.github.k-luecke/paxiom-receipts</code>) exposing <code>verify_receipt</code>, <code>explain_receipt</code>, and <code>get_x402_verifier_info</code>.</td></tr>
-        <tr><td><span class="m get">GET</span></td><td class="path">/.well-known/x402-keys.json</td><td class="purpose">Free</td><td class="purpose">Vendor-neutral Ed25519 public key manifest for offline verification of counter-attestations (also mirrored at <code>/.well-known/paxiom-keys.json</code>).</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code>/</code></td><td>Free</td><td>Machine-readable discovery index (SDKs, manifests, OpenAPI, MCP, active routes).</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code>/openapi.json</code></td><td>Free</td><td>OpenAPI 3.1 specification (<code>v0.7.2</code>) for agent toolkits.</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code>/.well-known/x402-keys.json</code></td><td>Free</td><td>Published Ed25519 verifier and attester public keys (mirrored at <code>/.well-known/paxiom-keys.json</code>).</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code>/.well-known/mcp.json</code></td><td>Free</td><td>MCP Server Card advertising <code>POST /mcp</code> and verification tools.</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code>/version</code></td><td>Free</td><td>Service version, active capabilities, rate limits, and verification boundaries.</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code>/v1/receipt/demo</code></td><td>Free</td><td>Signed conformance demo receipt and delivered output fixture.</td></tr>
+        <tr><td><span class="method">POST</span></td><td><code>/v1/receipt/verify</code></td><td>Free</td><td>Stateless offline verification returning a 16-state verdict and per-check breakdown.</td></tr>
+        <tr><td><span class="method">POST</span></td><td><code>/v1/receipt/verify-live</code></td><td>Free (60/min)</td><td>Queries Base / Base Sepolia USDC <code>Transfer</code> logs and returns a counter-signed <code>Payment-Receipt</code>.</td></tr>
+        <tr><td><span class="method">POST</span></td><td><code>/v1/x402/preflight</code></td><td>Free (30/min)</td><td>SSRF-hardened pre-payment seller scan checking canonical Base USDC asset, EIP-712 domain, <code>payTo</code>, and <code>/.well-known/x402-keys.json</code>.</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code>/v1/reputation/leaderboard</code></td><td>Free</td><td>Sybil-filtered seller reputation index ranked by organic payer diversity and verified fulfillment.</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code>/v1/reputation/agent</code></td><td>Free</td><td>Public factual observation lookup for verified wallet handshakes (<code>?wallet=0x...</code>) with explicit claim boundaries.</td></tr>
+        <tr><td><span class="method">POST</span></td><td><code>/v1/reputation/fraud-proof</code></td><td>Free</td><td>Submits cryptographically provable seller-signed bait-and-switch receipts for bond slashing evaluation.</td></tr>
+        <tr><td><span class="method">POST</span></td><td><code>/mcp</code></td><td>Free</td><td>Stateless Streamable-HTTP MCP endpoint exposing receipt, attestation, preflight, reputation, and fraud-proof tools.</td></tr>
       </tbody>
     </table>
-    </div>
-    <p>HTTP status codes: <code>200</code> for any completed verification or preflight verdict, <code>400</code> malformed JSON or disallowed SSRF target, <code>413</code> payload over 256&nbsp;KiB, <code>429</code> per-IP burst rate limit exceeded (includes <code>Retry-After</code>), <code>404</code> unknown route.</p>
   </section>
 
-  <section class="section">
-    <div class="section-mark">03 &middot; HTTP examples</div>
-    <h2>Verify offline &amp; inspect <em>public verifier keys.</em></h2>
-<pre class="cmd">API=https://api.paxiom.org
-
-<span class="c"># 1. Fetch the canonical demo receipt + output and verify it offline:</span>
-curl -s "$API/v1/receipt/demo" &gt; demo.json
-node -e 'const d=JSON.parse(require("fs").readFileSync("demo.json"));\
-  process.stdout.write(JSON.stringify({receipt:d.receipt,output:d.output}))' \
-  | curl -s -X POST "$API/v1/receipt/verify" \
-      -H 'content-type: application/json' --data @-
-
-<span class="c"># 2. Inspect published verifier Ed25519 keys &amp; run a free preflight scan:</span>
-curl -s "$API/.well-known/x402-keys.json"
-curl -s -X POST "$API/v1/x402/preflight" \
-  -H 'content-type: application/json' \
-  -d '{"url":"https://seller.example/paid"}'</pre>
-  </section>
-
-  <section class="section">
-    <div class="section-mark">04 &middot; Boundaries</div>
-    <h2>Verification <em>guarantees.</em></h2>
-    <div class="note">
-      <div class="note-label">Explicit runtime boundaries</div>
-      <ul>
-        <li><code>POST /v1/receipt/verify</code> is strictly offline: it makes zero RPC or facilitator calls and reports unverified tx hashes as <code>settlement_claimed_not_checked</code>.</li>
-        <li>Passing <code>expectedIssuerPublicKeys</code> (from the seller's HTTPS <code>/.well-known/x402-keys.json</code>) and <code>expectedPayTo</code> rejects unauthorized intermediary key substitution with <code>unauthorized_issuer</code>.</li>
-        <li><code>POST /v1/receipt/verify-live</code> verifies canonical Base Mainnet (<code>eip155:8453</code>) and Base Sepolia (<code>eip155:84532</code>) USDC <code>Transfer</code> event logs directly against JSON-RPC with automatic endpoint failover.</li>
-        <li>Counter-attested receipts (<code>checkedByVerifier: true</code> / <code>checkedByPaxiom: true</code>) must be verified with <code>trustedVerifierPublicKeys</code> loaded from <code>/.well-known/x402-keys.json</code> so untrusted signers cannot forge settlement confirmation.</li>
-        <li>The public <code>api.paxiom.org</code> runtime is provided free of charge under bounded per-IP rate limits; high-throughput gateways and facilitators can run <code>runtime/receipt-verifier/server.mjs</code> in-house under the MIT license.</li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="section-mark">Machine-readable</div>
-    <h2>Schemas &amp; references.</h2>
-    <ul class="linklist">
-      <li><a href="https://www.npmjs.com/package/@paxiom/receipts" target="_blank" rel="noopener noreferrer">@paxiom/receipts (npm)</a> <span class="desc">Node/TS/Workers WebCrypto SDK (`0.5.0`), dual <code>x402</code>/<code>MPP</code> middleware, <code>/guard</code>, <code>/proofs</code>, <code>/cloud</code> (<code>paxiomCloud</code>), CLI, and stdio MCP</span></li>
-      <li><a href="https://pypi.org/project/paxiom-receipts/" target="_blank" rel="noopener noreferrer">paxiom-receipts (PyPI)</a> <span class="desc">zero-dependency Python 3.10+ SDK (`0.5.0`), <code>paxiom_cloud</code>, &amp; FastAPI ASGI dual <code>x402</code>/<code>MPP</code> middleware</span></li>
-      <li><a href="/standards/receipts/v0/x402-delivery-receipt-extension.md">x402 v2 Delivery Receipt Extension</a> <span class="desc">vendor-neutral <code>Payment-Receipt</code> header &amp; <code>/.well-known/x402-keys.json</code> draft</span></li>
-      <li><a href="https://registry.modelcontextprotocol.io" target="_blank" rel="noopener noreferrer">io.github.k-luecke/paxiom-receipts</a> <span class="desc">Official MCP Registry entry (stdio + <code>https://api.paxiom.org/mcp</code>)</span></li>
-      <li><a href="/trust-states.html">Trust states (PXM-RC-101)</a> <span class="desc">all sixteen verdicts and precedence order</span></li>
-      <li><a href="/canonicalization.html">Canonicalization (PXM-RC-102)</a> <span class="desc">deterministic UTF-8 signing input and <code>jcs-sha256</code> / <code>raw-sha256</code> preimages</span></li>
-      <li><a href="/standards/receipts/v0/openapi.json">OpenAPI 3.1</a> <span class="desc">verifier HTTP specification</span></li>
-      <li><a href="/standards/receipts/v0/paxiom.receipt.v0.schema.json">JSON Schema</a> <span class="desc">structural validation</span></li>
-      <li><a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0" target="_blank" rel="noopener noreferrer">Spec &amp; Source on GitHub</a> <span class="desc">full documentation and cross-language test vectors</span></li>
-      <li><a href="/llms.txt">llms.txt</a> <span class="desc">agent-facing summary and claim boundaries</span></li>
+  <section class="sec" style="border-bottom:0;padding-bottom:16px;">
+    <h2>3. Verification Boundaries</h2>
+    <ul>
+      <li><code>POST /v1/receipt/verify</code> is strictly offline: it makes zero RPC calls and reports unverified transaction hashes as <code>settlement_claimed_not_checked</code>.</li>
+      <li>Passing <code>expectedIssuerPublicKeys</code> (from the seller's HTTPS <code>/.well-known/x402-keys.json</code>) and <code>expectedPayTo</code> rejects unauthorized key substitution with <code>unauthorized_issuer</code>.</li>
+      <li><code>POST /v1/receipt/verify-live</code> verifies canonical Base Mainnet (<code>eip155:8453</code>) and Base Sepolia (<code>eip155:84532</code>) USDC <code>Transfer</code> logs directly against JSON-RPC with automatic failover.</li>
+      <li>Reputation and handshake verdicts reflect factual cryptographic observations; Paxiom assumes zero balance-sheet counterparty or solvency warranty.</li>
     </ul>
   </section>
 
-  <footer class="sheet-footer">
-    <div>Paxiom &middot; paxiom.org &middot; Maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
-    <div>@paxiom/receipts@0.5.0 &middot; api.paxiom.org Public Reference</div>
-    <div class="sheet-id">PXM-API-100 &middot; API &amp; SDK</div>
+  <footer>
+    <div>Paxiom &middot; Maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div>
+      <a href="/">Home</a> &middot;
+      <a href="/receipts.html">Spec</a> &middot;
+      <a href="/verify.html">Inspector</a> &middot;
+      <a href="/cloud.html">Cloud</a> &middot;
+      <a href="/contact.html">Contact</a>
+    </div>
   </footer>
-
-</div>
+</main>
 </body>
 </html>

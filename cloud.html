@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom Cloud — Audit Vault &amp; Signed EVM Pre-Flight</title>
-<meta name="description" content="Managed SHA-256 hash-chained receipt &amp; spend-firewall compliance vault for x402 and MPP agents ($49–$199/mo), plus Ed25519-signed Base/EVM pre-flight simulation ($29–$79/mo) via Stripe.">
-<meta property="og:title" content="Paxiom Cloud — Audit Vault &amp; Signed EVM Pre-Flight">
+<title>Paxiom Cloud | Compliance Vault, Signed EVM Pre-Flight &amp; Enterprise Clearing</title>
+<meta name="description" content="Enterprise compliance retention, institutional autonomous settlement, SHA-256 hash-chained receipt vaults for x402 and MPP agents, and Ed25519-signed Base/EVM pre-flight simulation.">
+<meta property="og:title" content="Paxiom Cloud | Compliance Vault, Signed EVM Pre-Flight &amp; Enterprise Clearing">
 <meta property="og:description" content="Tamper-evident receipt &amp; spend-firewall compliance vault (onReceipt: paxiomCloud) and Paxiom-signed Base/EVM pre-flight APIs via Stripe.">
 <meta property="og:url" content="https://paxiom.org/cloud.html">
 <meta property="og:type" content="website">
@@ -305,8 +305,8 @@ footer a { color: var(--muted); }
       <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html" class="active">Cloud</a>
       <a href="/trust-states.html">Trust States</a>
-      <a href="/journal.html">Build Journal</a>
       <a href="/contact.html">Contact</a>
+      <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
     </nav>
   </div>
 </header>
@@ -314,11 +314,14 @@ footer a { color: var(--muted); }
 <main class="wrap">
 
   <section class="intro">
-    <div class="eyebrow">Sheet PXM-CL-100 &middot; Managed Compliance &amp; Reference APIs</div>
+    <div class="eyebrow">Managed Compliance, Reference APIs &amp; Enterprise Infrastructure</div>
     <h1>Hosted receipt compliance vaults and signed EVM pre-flight.</h1>
-    <p>When autonomous agents pay external APIs over <code>x402</code> (Base, Circle Arc, Solana) or <code>MPP</code> (Stripe Shared Payment Tokens &amp; Tempo), engineering and finance teams need tamper-evident records of every spend decision, settlement reference, and delivered response digest.</p>
-    <div class="guarantee-bar">
-      <strong>Open-Standard Guarantee:</strong> The <code>paxiom.receipt.v0</code> specification, <a href="https://www.npmjs.com/package/@paxiom/receipts"><code>@paxiom/receipts</code></a>, <a href="https://pypi.org/project/paxiom-receipts/"><code>paxiom-receipts</code></a>, <a href="/verify.html">local inspector</a>, and public reference verifier on <code>api.paxiom.org</code> remain 100% free under the MIT license. Commercial plans below fund hosted retention, automated RPC counter-attestation, and live EVM simulation infrastructure operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>. Already subscribed? <a href="https://api.paxiom.org/v1/billing/portal-redirect"><strong>Manage Subscription, Plans &amp; Tax Invoices &rarr;</strong></a>
+    <p>When autonomous agents and enterprise workloads transact over <code>x402</code> (Base, Circle Arc, Solana) or <code>MPP</code> (Stripe Shared Payment Tokens &amp; Tempo), engineering, risk, and finance teams require tamper-evident records of every spend decision, settlement reference, and delivered response digest.</p>
+    <div class="guarantee-bar" style="margin-bottom:12px;">
+      <strong>Institutional Clearing, Merchant Capacity &amp; Underwriting Feeds:</strong> For energized cluster onboarding, custom high-throughput clearing commitments, or actuarial loss-benchmark feeds, contact <strong>Kyle Luecke</strong> directly (<a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>).
+    </div>
+    <div class="guarantee-bar" style="margin-top:12px;">
+      <strong>Open-Standard Guarantee:</strong> The <code>paxiom.receipt.v0</code> specification, <a href="https://www.npmjs.com/package/@paxiom/receipts"><code>@paxiom/receipts</code></a>, <a href="https://pypi.org/project/paxiom-receipts/"><code>paxiom-receipts</code></a>, <a href="/verify.html">local inspector</a>, and public reference verifier on <code>api.paxiom.org</code> remain 100% free under the MIT license. Self-serve plans below fund hosted retention, automated RPC counter-attestation, and live EVM simulation operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>. Already subscribed? <a href="https://api.paxiom.org/v1/billing/portal-redirect"><strong>Manage Subscription, Plans &amp; Tax Invoices &rarr;</strong></a>
     </div>
   </section>
 
@@ -329,7 +332,7 @@ footer a { color: var(--muted); }
     <div class="tier-grid">
       <div class="tier-card">
         <div class="tier-tag">Plan ID: vault_starter</div>
-        <div class="tier-title">Cloud Audit Vault &mdash; Starter</div>
+        <div class="tier-title">Cloud Audit Vault &middot; Starter</div>
         <div class="tier-price">$49 <span>/ month (Stripe Card / ACH)</span></div>
         <ul>
           <li><strong>25,000</strong> receipts &amp; buyer-firewall events / month</li>
@@ -338,12 +341,12 @@ footer a { color: var(--muted); }
           <li>1-click CSV (formula-safe) &amp; JSON export for accounting</li>
           <li>SSRF-hardened webhook alerts on tamper or <code>VOID</code></li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="vault_starter"><button type="submit" class="subscribe-btn">Subscribe via Stripe &mdash; $49/mo &rarr;</button></form>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="vault_starter"><button type="submit" class="subscribe-btn">Subscribe via Stripe ($49/mo) &rarr;</button></form>
       </div>
 
       <div class="tier-card">
         <div class="tier-tag">Plan ID: vault_pro</div>
-        <div class="tier-title">Cloud Audit Vault &mdash; Pro</div>
+        <div class="tier-title">Cloud Audit Vault &middot; Pro</div>
         <div class="tier-price">$199 <span>/ month (Stripe Card / ACH)</span></div>
         <ul>
           <li><strong>250,000</strong> receipts &amp; buyer-firewall events / month</li>
@@ -352,7 +355,7 @@ footer a { color: var(--muted); }
           <li>Paxiom Ed25519-signed JSON compliance bundles</li>
           <li>Real-time Slack/HTTPS alerts on <code>output_hash_mismatch</code> &amp; spoofed tokens</li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="vault_pro"><button type="submit" class="subscribe-btn">Subscribe via Stripe &mdash; $199/mo &rarr;</button></form>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="vault_pro"><button type="submit" class="subscribe-btn">Subscribe via Stripe ($199/mo) &rarr;</button></form>
       </div>
     </div>
 
@@ -397,7 +400,7 @@ app.add_middleware(
     <div class="tier-grid">
       <div class="tier-card">
         <div class="tier-tag">Plan ID: quant_starter</div>
-        <div class="tier-title">Signed EVM Pre-Flight &mdash; Builder</div>
+        <div class="tier-title">Signed EVM Pre-Flight &middot; Builder</div>
         <div class="tier-price">$29 <span>/ month (Stripe Card / ACH)</span></div>
         <ul>
           <li><strong>30,000</strong> Paxiom-signed EVM simulation calls / month</li>
@@ -405,12 +408,12 @@ app.add_middleware(
           <li>Cryptographic <code>jcs-sha256</code> output digest bound on every call</li>
           <li>Verifiable offline via <code>verifyResponseReceipt</code></li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="quant_starter"><button type="submit" class="subscribe-btn">Subscribe via Stripe &mdash; $29/mo &rarr;</button></form>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="quant_starter"><button type="submit" class="subscribe-btn">Subscribe via Stripe ($29/mo) &rarr;</button></form>
       </div>
 
       <div class="tier-card">
         <div class="tier-tag">Plan ID: quant_pro</div>
-        <div class="tier-title">Signed EVM Pre-Flight &mdash; Pro</div>
+        <div class="tier-title">Signed EVM Pre-Flight &middot; Pro</div>
         <div class="tier-price">$79 <span>/ month (Stripe Card / ACH)</span></div>
         <ul>
           <li><strong>150,000</strong> Paxiom-signed EVM simulation calls / month</li>
@@ -418,36 +421,36 @@ app.add_middleware(
           <li>Optional target + calldata static execution audit</li>
           <li>Every response signed with <code>Payment-Receipt</code> &amp; <code>X-Paxiom-Receipt</code></li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="quant_pro"><button type="submit" class="subscribe-btn">Subscribe via Stripe &mdash; $79/mo &rarr;</button></form>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="quant_pro"><button type="submit" class="subscribe-btn">Subscribe via Stripe ($79/mo) &rarr;</button></form>
       </div>
     </div>
   </section>
 
   <section class="sec" id="mpp">
     <h2>3. One-Time Prepaid Credit Packs (1-Click Stripe Checkout &amp; Agent MPP)</h2>
-    <p>Prefer pay-as-you-go with zero recurring subscription? Mint a universal <code>pxm_live_...</code> credit key (<code>$5.00</code> for 5,000 credits or <code>$25.00</code> for 30,000 credits, valid across both Cloud Audit Vault and Signed EVM Pre-Flight) either via 1-click Stripe Card / Apple Pay below or programmatically via Machine Payments Protocol (<code>WWW-Authenticate: Payment method="stripe"</code> / <code>spt_...</code>). For scoped 5-day integration sprints or enterprise invoicing, contact <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
+    <p>Prefer pay-as-you-go with zero recurring subscription? Mint a universal <code>pxm_live_...</code> credit key (<code>$5.00</code> for 5,000 credits or <code>$25.00</code> for 30,000 credits, valid across both Cloud Audit Vault and Signed EVM Pre-Flight) either via 1-click Stripe Card / Apple Pay below or programmatically via Machine Payments Protocol (<code>WWW-Authenticate: Payment method="stripe"</code> / <code>spt_...</code>). For enterprise invoicing or dedicated clearing agreements, contact <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
 
     <div class="tier-grid" style="margin-bottom:24px;">
       <div class="tier-card">
         <div class="tier-tag">Pack ID: credits_5</div>
-        <div class="tier-title">Universal Starter Pack &mdash; 5,000 Credits</div>
+        <div class="tier-title">Universal Starter Pack &middot; 5,000 Credits</div>
         <div class="tier-price">$5 <span>one-time (Card / Apple Pay / Link)</span></div>
         <ul>
           <li><strong>5,000</strong> universal credits across Cloud Audit Vault &amp; Signed EVM Pre-Flight</li>
-          <li>Instant single-read <code>pxm_live_...</code> key reveal &mdash; zero monthly commitment</li>
+          <li>Instant single-read <code>pxm_live_...</code> key reveal with zero monthly commitment</li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_5"><button type="submit" class="subscribe-btn">Buy Starter Pack &mdash; $5 one-time &rarr;</button></form>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_5"><button type="submit" class="subscribe-btn">Buy Starter Pack ($5 one-time) &rarr;</button></form>
       </div>
 
       <div class="tier-card">
         <div class="tier-tag">Pack ID: credits_25</div>
-        <div class="tier-title">Universal Builder Pack &mdash; 30,000 Credits</div>
+        <div class="tier-title">Universal Builder Pack &middot; 30,000 Credits</div>
         <div class="tier-price">$25 <span>one-time (Card / Apple Pay / Link)</span></div>
         <ul>
           <li><strong>30,000</strong> universal credits (20% volume bonus) across Vault &amp; EVM Pre-Flight</li>
-          <li>Instant single-read <code>pxm_live_...</code> key reveal &mdash; zero monthly commitment</li>
+          <li>Instant single-read <code>pxm_live_...</code> key reveal with zero monthly commitment</li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_25"><button type="submit" class="subscribe-btn">Buy Builder Pack &mdash; $25 one-time &rarr;</button></form>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_25"><button type="submit" class="subscribe-btn">Buy Builder Pack ($25 one-time) &rarr;</button></form>
       </div>
     </div>
 
@@ -561,7 +564,6 @@ curl -sH "Authorization: Bearer $PAXIOM_KEY" \
       <a href="/receipts.html">Spec</a> &middot;
       <a href="/verify.html">Inspector</a> &middot;
       <a href="/api.html">API</a> &middot;
-      <a href="/journal.html">Journal</a> &middot;
       <a href="/contact.html">Contact</a>
     </div>
   </footer>

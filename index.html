@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom — Open Delivery Receipt Standard for x402 &amp; Paid HTTP APIs</title>
+<title>Paxiom | Open Delivery Receipt Standard &amp; Trust Authority for x402 APIs</title>
 <meta name="description" content="paxiom.receipt.v0 (v0.7.2) binds HTTP requests, canonical JSON or raw binary response digests, signer identity, and on-chain settlement into an Ed25519-signed Payment-Receipt header across x402 and MPP APIs. Free MIT TypeScript &amp; Python SDKs and public reference verifier.">
-<meta property="og:title" content="Paxiom — Open Delivery Receipt Standard for x402 &amp; Paid HTTP APIs">
+<meta property="og:title" content="Paxiom | Open Delivery Receipt Standard &amp; Trust Authority for x402 APIs">
 <meta property="og:description" content="Open MIT Ed25519 delivery receipt standard (paxiom.receipt.v0), zero-dependency Node/Python SDKs, MCP server, and free public Base Mainnet reference verifier.">
 <meta property="og:url" content="https://paxiom.org/">
 <meta property="og:type" content="website">
@@ -249,7 +249,6 @@ footer a { color: var(--muted); }
       <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
       <a href="/trust-states.html">Trust States</a>
-      <a href="/journal.html">Build Journal</a>
       <a href="/contact.html">Contact</a>
       <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
     </nav>
@@ -363,6 +362,11 @@ curl -sX POST https://api.paxiom.org/v1/receipt/verify-live \
           <td>Free (30 req/min/IP)</td>
           <td>Public pre-payment scanner that probes an unfamiliar <code>402 Payment Required</code> endpoint to flag spoofed token contracts, redirect traps, or missing <code>/.well-known/x402-keys.json</code> / receipt support.</td>
         </tr>
+        <tr>
+          <td><code>GET /v1/reputation/leaderboard</code></td>
+          <td>Free</td>
+          <td>Sybil-filtered seller reputation index and rolling HTTP 402 Trust Badge authority (<code>paxiom.attestation.v0</code>) evaluating organic buyer diversity, signed delivery fulfillment, and posted collateral status.</td>
+        </tr>
       </tbody>
     </table>
   </section>
@@ -404,7 +408,7 @@ curl -sX POST https://api.paxiom.org/v1/receipt/verify-live \
 
   <section class="sec" style="border-bottom:0;padding-bottom:16px;">
     <h2>Open Standard, Managed Vault &amp; Ecosystem Governance</h2>
-    <p style="margin-bottom:0;"><code>paxiom.receipt.v0</code>, both reference SDKs, and the <code>api.paxiom.org</code> reference verifier are 100% open-source under the MIT license with zero paywalls or vendor lock-in &mdash; any facilitator, wallet, or gateway across <code>x402</code> or <code>MPP</code> can self-host the verifier using its own keys. For teams wanting hosted compliance retention (<code>onReceipt: paxiomCloud({ apiKey })</code>) or Paxiom-signed Base/EVM pre-flight simulation via Stripe, see <a href="/cloud.html">Cloud</a>. Paxiom is maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>; for protocol extension collaboration or scoped verification engineering sprints, reach out via <a href="/contact.html">Contact</a> (<a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>).</p>
+    <p style="margin-bottom:0;"><code>paxiom.receipt.v0</code>, both reference SDKs, and the <code>api.paxiom.org</code> reference verifier are 100% open-source under the MIT license with zero paywalls or vendor lock-in. Any facilitator, wallet, or gateway across <code>x402</code> or <code>MPP</code> can self-host the verifier using its own keys. For teams wanting hosted compliance retention (<code>onReceipt: paxiomCloud({ apiKey })</code>), Paxiom-signed Base/EVM pre-flight simulation, or institutional clearing integration, see <a href="/cloud.html">Cloud</a>. Paxiom is maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>; for protocol extension collaboration or enterprise inquiries, reach out via <a href="/contact.html">Contact</a> (<a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>).</p>
   </section>
 
   <footer>
@@ -413,8 +417,7 @@ curl -sX POST https://api.paxiom.org/v1/receipt/verify-live \
       <a href="/receipts.html">Spec</a> &middot;
       <a href="/canonicalization.html">Canonicalization</a> &middot;
       <a href="/api.html">API</a> &middot;
-      <a href="/journal.html">Journal</a> &middot;
-      <a href="/status.html">Status</a> &middot;
+      <a href="/cloud.html">Cloud</a> &middot;
       <a href="/contact.html">Contact</a>
     </div>
   </footer>

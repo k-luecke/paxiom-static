@@ -1,36 +1,12 @@
-/* Paxiom — body face is DM Sans, served via the Google Fonts CDN.
- *
- * The @font-face rules live on Google's CSS endpoint
- * (https://fonts.googleapis.com/css2?family=DM+Sans:...&display=swap)
- * and are loaded by the <link rel="stylesheet"> tag in every page's <head>.
- * This file stays as a stable href so a future swap to self-hosting only
- * has to update one location.
- *
- * DM Sans is licensed under the SIL Open Font License (OFL). See
- * fonts/README.md for the licence audit trail and the rationale for
- * choosing it over the earlier commercial faces.
- *
- * If/when self-hosting becomes preferable (perf, privacy, no third-party
- * CDN), drop the .woff2 files into /fonts/ and replace this file's
- * @font-face section with rules pointing at them. The font-family name
- * stays 'DM Sans' so no page changes needed.
- */
-
-/* Audit L-7: shared design tokens.
- *
- * These 9 vars are identical across every public page. Pages that need
- * additional tokens (--rule, --blue-light, --green, --grid, --redacted)
- * declare them in their inline <style> block; the cascade lets a page
- * :root override anything below if it ever needs to.
- */
+/* Paxiom shared typography & color tokens (DM Sans + JetBrains Mono). */
 :root {
-  --paper: #F5F1E8;
-  --paper-dark: #EDE6D3;
-  --ink: #1A2332;
-  --ink-mid: #3A4555;
-  --ink-faint: #6B7280;
-  --rule-faint: #B8AE96;
-  --blue: #1E3A5F;
-  --red: #8B2E1F;
-  --amber: #B8860B;
+  --paper: #FAFAF8;
+  --paper-dark: #F4F4F1;
+  --ink: #18181B;
+  --ink-mid: #52525B;
+  --ink-faint: #71717A;
+  --rule-faint: #E4E4E7;
+  --blue: #1E3A8A;
+  --red: #991B1B;
+  --amber: #92400E;
 }

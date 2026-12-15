@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom &middot; Contact</title>
-<meta name="description" content="Reach Paxiom directly — for x402 delivery-receipt standard feedback, facilitator interoperability, or scoped verification engineering.">
-<meta property="og:title" content="Paxiom · Contact">
-<meta property="og:description" content="Reach Paxiom directly — open-standard collaboration, facilitator interoperability, and technical questions.">
+<title>Paxiom | Contact</title>
+<meta name="description" content="Direct contact for Paxiom protocol extensions, merchant GPU clearing, facilitator interoperability, and enterprise underwriting integrations.">
+<meta property="og:title" content="Paxiom | Contact">
+<meta property="og:description" content="Direct to the founder. Protocol interoperability, institutional clearing, and verification engineering.">
 <meta property="og:url" content="https://paxiom.org/contact.html">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
@@ -15,295 +15,137 @@
 <link rel="stylesheet" href="/fonts.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300..700;1,300..700&family=JetBrains+Mono:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
 <style>
+:root {
+  --bg: #FAFAF8;
+  --ink: #18181B;
+  --muted: #52525B;
+  --faint: #71717A;
+  --line: #E4E4E7;
+  --card: #FFFFFF;
+  --code-bg: #F4F4F1;
+  --link: #1E3A8A;
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
 body {
-  background: var(--paper); color: var(--ink);
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-size: 15px; line-height: 1.6;
-  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
 }
-.frame { max-width: 1080px; margin: 0 auto; padding: 20px 18px 32px; }
-
-.title-block { border-bottom: 2px solid var(--ink); padding-bottom: 16px; margin-bottom: 14px; }
-.title-mark { display: block; margin-bottom: 12px; }
-.paxiom-mark { width: 42px; height: 42px; color: var(--ink); display: block; }
-.title-block .project-mark {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
-  color: var(--ink-faint); margin-bottom: 4px;
+a { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--ink); }
+code { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; color: var(--ink); }
+.wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+.topbar { border-bottom: 1px solid var(--line); }
+.topbar-inner {
+  max-width: 960px; margin: 0 auto; padding: 18px 24px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px;
 }
-.title-block .project-title {
-  font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  font-size: 28px; font-weight: 500; line-height: 1.1;
-  letter-spacing: -0.01em; color: var(--ink);
-}
-.title-block .project-subtitle {
-  font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif; font-style: italic;
-  font-size: 14px; color: var(--ink-mid); margin-top: 4px; max-width: 40ch;
-}
-.title-block .meta {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 10px; letter-spacing: 0.04em; color: var(--ink-faint);
-  margin-top: 12px; line-height: 1.7;
-}
-.title-block .meta .sep { margin: 0 6px; color: var(--rule-faint); }
-
-.page-header { margin-bottom: 32px; padding: 8px 0 16px; }
-.page-header .mark {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase;
-  color: var(--blue); margin-bottom: 8px;
-  display: flex; align-items: center; gap: 12px;
-}
-.page-header .mark::before { content: ''; width: 24px; height: 1px; background: var(--blue); }
-.page-header h1 {
-  font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  font-weight: 500; font-size: clamp(32px, 6vw, 44px); line-height: 1.05;
-  letter-spacing: -0.015em; color: var(--ink); margin-bottom: 14px;
-}
-.page-header h1 em { font-style: italic; color: var(--ink-mid); font-weight: 400; }
-.page-header .strap {
-  font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif; font-style: italic;
-  font-size: 17px; color: var(--ink-mid); max-width: 56ch; line-height: 1.5;
-}
-
-.channels { display: grid; grid-template-columns: 1fr; gap: 14px; margin-bottom: 32px; }
-.channel {
-  border: 1.5px solid var(--ink); background: var(--paper); border-radius: 8px;
-  padding: 18px 20px;
-}
-.channel .label {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
-  color: var(--blue); margin-bottom: 8px;
-}
-.channel .value {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 17px; color: var(--ink); margin-bottom: 8px; word-break: break-all;
-}
-.channel .value a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.channel .value a:hover { color: var(--blue); }
-.channel .note {
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-style: italic;
-  font-size: 14px; color: var(--ink-mid); line-height: 1.5;
-}
-
-.subsection { margin-bottom: 32px; }
-.subsection-mark {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase;
-  color: var(--blue); margin-bottom: 8px;
-  display: flex; align-items: center; gap: 12px;
-}
-.subsection-mark::before { content: ''; width: 24px; height: 1px; background: var(--blue); }
-.subsection h2 {
-  font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  font-weight: 500; font-size: 22px; letter-spacing: -0.01em;
-  margin-bottom: 12px; color: var(--ink);
-}
-.subsection p {
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-size: 16px; line-height: 1.6;
-  color: var(--ink); max-width: 64ch; margin-bottom: 12px;
-}
-.subsection ul {
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-size: 15px; line-height: 1.55;
-  color: var(--ink); max-width: 64ch; margin: 8px 0 16px 22px;
-}
-.subsection li { margin-bottom: 6px; }
-
-.note-block {
-  border-left: 3px solid var(--amber); border-radius: 8px; padding: 14px 18px;
-  background: var(--paper-dark); margin-bottom: 24px;
-}
-.note-block .note-label {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
-  color: var(--amber); margin-bottom: 6px;
-}
-.note-block p {
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-size: 15px; line-height: 1.55;
-  color: var(--ink); max-width: 64ch; margin-bottom: 8px;
-}
-.note-block p:last-child { margin-bottom: 0; }
-.note-block ul {
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif; font-size: 15px; line-height: 1.55;
-  color: var(--ink); max-width: 64ch; margin: 6px 0 0 20px;
-}
-.note-block li { margin-bottom: 4px; }
-.note-block code {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 12.5px; background: var(--paper); padding: 1px 5px; border-radius: 2px; color: var(--blue);
-}
-
-.sheet-footer {
-  border-top: 1.5px solid var(--ink); padding: 16px 0; margin-top: 32px;
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--ink-faint);
-  display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;
-}
-.sheet-footer .sheet-id { color: var(--ink); font-weight: 600; }
-
-a { color: var(--blue); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-a:hover { color: var(--red); }
-
-@media (min-width: 768px) {
-  .frame { padding: 40px 32px 48px; }
-  body {
-    background-image:
-      linear-gradient(rgba(26, 35, 50, 0.04) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(26, 35, 50, 0.04) 1px, transparent 1px);
-    background-size: 24px 24px;
-  }
-  .title-block { display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 24px; padding-bottom: 20px; }
-  .title-mark { margin-bottom: 0; }
-  .paxiom-mark { width: 54px; height: 54px; }
-  .title-block .project-title { font-size: 36px; }
-  .title-block .meta { text-align: right; margin-top: 0; }
-  .channels { grid-template-columns: repeat(2, 1fr); gap: 16px; }
-}
-
-@media print { body { background: white; background-image: none; } }
-
-.paxiom-bar {
-  position: sticky; top: 0; z-index: 100;
-  background: rgba(245, 241, 232, 0.88);
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--rule-faint);
-}
-.paxiom-bar-inner {
-  max-width: 1200px; margin: 0 auto; padding: 10px 18px;
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-}
-.paxiom-bar-mark {
-  display: inline-flex; align-items: center; gap: 10px;
-  text-decoration: none; color: var(--ink);
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
-  transition: color 0.15s ease;
-}
-.paxiom-bar-mark svg { width: 22px; height: 22px; display: block; }
-.paxiom-bar-mark:hover { color: var(--blue); }
-.paxiom-bar-nav {
-  display: flex; gap: 18px;
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
-}
-.paxiom-bar-nav a { color: var(--ink-mid); text-decoration: none; transition: color 0.15s ease; padding-bottom: 2px; }
-.paxiom-bar-nav a:hover { color: var(--ink); }
-.paxiom-bar-nav a.active { color: var(--ink); border-bottom: 1.5px solid var(--ink); }
-@media (max-width: 600px) {
-  .paxiom-bar-inner { padding: 8px 14px; }
-  .paxiom-bar-mark span { display: none; }
-  .paxiom-bar-nav { gap: 14px; font-size: 9.5px; letter-spacing: 0.11em; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 17px; letter-spacing: -0.01em; }
+.brand svg { width: 22px; height: 22px; display: block; }
+.topnav { display: flex; flex-wrap: wrap; gap: 14px 22px; font-size: 14.5px; }
+.topnav a { color: var(--muted); text-decoration: none; }
+.topnav a.active { color: var(--ink); font-weight: 600; text-decoration: underline; }
+.topnav a:hover { color: var(--ink); text-decoration: underline; }
+.intro { padding: 48px 0 36px; border-bottom: 1px solid var(--line); }
+.eyebrow { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin-bottom: 10px; }
+.intro h1 { font-size: clamp(26px, 3.6vw, 36px); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; margin-bottom: 12px; }
+.intro p { font-size: 17px; line-height: 1.64; color: var(--muted); max-width: 68ch; }
+.sec { padding: 40px 0; border-bottom: 1px solid var(--line); }
+.sec h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 12px; }
+.sec > p { color: var(--muted); max-width: 68ch; margin-bottom: 16px; }
+.sec ul { margin: 8px 0 4px 20px; color: var(--muted); max-width: 68ch; }
+.sec li { margin-bottom: 7px; }
+.channels { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 8px; }
+.channel { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 20px; }
+.channel-label { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); margin-bottom: 6px; }
+.channel-val { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 16px; font-weight: 600; margin-bottom: 8px; word-break: break-all; }
+.channel-note { font-size: 14.5px; color: var(--muted); line-height: 1.54; }
+footer { padding: 28px 0 48px; font-size: 14px; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; }
+footer a { color: var(--muted); }
+@media (max-width: 780px) {
+  .channels { grid-template-columns: 1fr; }
+  .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
 }
 </style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="paxiom-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square"><circle cx="50" cy="50" r="40"/><path d="M50 14 L76 64 L24 64 Z"/><line x1="50" y1="30" x2="50" y2="80"/><line x1="38" y1="80" x2="62" y2="80"/><circle cx="50" cy="30" r="3.5" fill="currentColor" stroke="none"/></symbol></svg>
-<div class="paxiom-bar">
-  <div class="paxiom-bar-inner">
-    <a class="paxiom-bar-mark" href="/" aria-label="Paxiom — home">
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/">
       <svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg>
       <span>Paxiom</span>
     </a>
-    <nav class="paxiom-bar-nav" aria-label="Primary">
-      <a href="/receipts.html">Receipts</a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="/receipts.html">Specification</a>
+      <a href="/verify.html">Inspector</a>
       <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
-      <a href="/journal.html">Build Journal</a>
+      <a href="/trust-states.html">Trust States</a>
       <a href="/contact.html" class="active">Contact</a>
+      <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
     </nav>
   </div>
-</div>
-<div class="frame">
+</header>
+<main class="wrap">
+  <section class="intro">
+    <div class="eyebrow">Driftbound Labs LLC &middot; Direct Contact</div>
+    <h1>How to reach Paxiom.</h1>
+    <p>No intake form and no sales queue. Messages go directly to Kyle Luecke.</p>
+  </section>
 
-  <header class="title-block">
-    <div class="title-mark"><svg class="paxiom-mark" viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg></div>
+  <section class="sec">
+    <h2>Channels &amp; Distributions</h2>
+    <div class="channels">
+      <div class="channel">
+        <div class="channel-label">Direct Email</div>
+        <div class="channel-val"><a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a></div>
+        <div class="channel-note">Institutional clearing, energized cluster onboarding, underwriting loss-benchmark feeds, facilitator interoperability, and protocol extensions.</div>
+      </div>
+      <div class="channel">
+        <div class="channel-label">GitHub</div>
+        <div class="channel-val"><a href="https://github.com/k-luecke/paxiom-static" target="_blank" rel="noopener noreferrer">github.com/k-luecke/paxiom-static</a></div>
+        <div class="channel-note">Open MIT <code>paxiom.receipt.v0</code> specification, cross-language conformance test vectors, SDKs, and public reference verifier source.</div>
+      </div>
+      <div class="channel">
+        <div class="channel-label">npm (Node / TypeScript / Edge)</div>
+        <div class="channel-val"><a href="https://www.npmjs.com/package/@paxiom/receipts" target="_blank" rel="noopener noreferrer">@paxiom/receipts</a></div>
+        <div class="channel-note">Zero-dependency TypeScript/ESM and WebCrypto SDK (<code>v0.7.2</code>), dual <code>x402</code> and <code>MPP</code> middleware, buyer spend firewall (<code>/guard</code>), <code>paxiomCloud</code>, CLI, and MCP server.</div>
+      </div>
+      <div class="channel">
+        <div class="channel-label">PyPI &amp; Official MCP Registry</div>
+        <div class="channel-val"><a href="https://pypi.org/project/paxiom-receipts/" target="_blank" rel="noopener noreferrer">paxiom-receipts</a></div>
+        <div class="channel-note">Zero-dependency Python 3.10+ and FastAPI SDK (<code>v0.7.2</code>), plus <code>io.github.k-luecke/paxiom-receipts</code> on the Official MCP Registry.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" style="border-bottom:0;padding-bottom:16px;">
+    <h2>Where the Conversation Matters</h2>
+    <ul>
+      <li>Institutional clearing integration, merchant GPU capacity onboarding, and actuarial underwriting data partnerships.</li>
+      <li>Standards alignment on the <a href="/standards/receipts/v0/x402-delivery-receipt-extension.md"><code>x402</code> v2 <code>delivery-receipt</code> extension</a> and <code>paxiom.attestation.v0</code> rolling trust badges across facilitators, discovery indexers, and agent wallets.</li>
+      <li>Adopting <code>Payment-Receipt</code> and <code>/.well-known/x402-keys.json</code> across paid HTTP APIs, MCP servers, or payment gateways.</li>
+      <li>Scoped verification engineering engagements through <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
     <div>
-      <div class="project-mark">Paxiom &middot; Contact</div>
-      <div class="project-title">Contact</div>
-      <div class="project-subtitle">Direct to the author. Standard feedback, facilitator interop, and verification engineering.</div>
+      <a href="/">Home</a> &middot;
+      <a href="/receipts.html">Spec</a> &middot;
+      <a href="/verify.html">Inspector</a> &middot;
+      <a href="/api.html">API</a> &middot;
+      <a href="/cloud.html">Cloud</a>
     </div>
-    <div class="meta">
-      <span>Sheet PXM-C-100</span><span class="sep">&middot;</span>
-      <span>Updated 2026.12</span>
-    </div>
-  </header>
-
-  <section class="page-header">
-    <div class="mark">Sheet PXM-C-100</div>
-    <h1>How to reach <em>Paxiom.</em></h1>
-    <p class="strap">No contact form and no sales queue. Messages go straight to the author.</p>
-  </section>
-
-  <section class="channels" aria-label="Contact channels">
-
-    <div class="channel">
-      <div class="label">Email</div>
-      <div class="value"><a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a></div>
-      <div class="note">For <code>x402</code> v2 extension feedback, facilitator / wallet interoperability, or scoped verification engineering via Driftbound Labs LLC.</div>
-    </div>
-
-    <div class="channel">
-      <div class="label">GitHub</div>
-      <div class="value"><a href="https://github.com/k-luecke/paxiom-static" target="_blank" rel="noopener noreferrer">github.com/k-luecke/paxiom-static</a></div>
-      <div class="note">Open MIT spec, SDKs, verifier runtime, and public site source. Open an issue for schema proposals, edge cases, or bug reports.</div>
-    </div>
-
-    <div class="channel">
-      <div class="label">npm (Node / TS / Edge)</div>
-      <div class="value"><a href="https://www.npmjs.com/package/@paxiom/receipts" target="_blank" rel="noopener noreferrer">@paxiom/receipts</a></div>
-      <div class="note">Zero-dependency TypeScript/ESM &amp; Workers WebCrypto SDK (`0.5.0`), dual <code>x402</code>/<code>MPP</code> Fetch/Express middleware, <code>/cloud</code> (<code>paxiomCloud</code>), CLI, and stdio MCP server.</div>
-    </div>
-
-    <div class="channel">
-      <div class="label">PyPI &amp; MCP Registry</div>
-      <div class="value"><a href="https://pypi.org/project/paxiom-receipts/" target="_blank" rel="noopener noreferrer">paxiom-receipts</a></div>
-      <div class="note">Zero-dependency Python 3.10+ / FastAPI SDK (`0.5.0`, including <code>paxiom_cloud</code>) on PyPI, plus <code>io.github.k-luecke/paxiom-receipts</code> on the Official MCP Registry.</div>
-    </div>
-
-  </section>
-
-  <div class="note-block">
-    <div class="note-label">Ecosystem collaboration &amp; self-hosting</div>
-    <p>Adopting <a href="/receipts.html">Paxiom Receipts</a> in an x402 endpoint, facilitator, agent wallet, or gateway? Both SDKs and the public reference runtime on <code>api.paxiom.org</code> are free under MIT. If reaching out for interop or a scoped engineering sprint, helpful context includes:</p>
-    <ul>
-      <li>your endpoint URL, framework, facilitator, or repository;</li>
-      <li>whether you are implementing seller <em>issuance</em> (<code>Payment-Receipt</code> + <code>/.well-known/x402-keys.json</code>), buyer <em>verification</em>, or self-hosted counter-attestation;</li>
-      <li>any settlement networks beyond Base Mainnet and Solana that your stack requires.</li>
-    </ul>
-  </div>
-
-  <section class="subsection">
-    <div class="subsection-mark">C-200 &middot; Good reasons to write</div>
-    <h2>Where the conversation matters.</h2>
-    <ul>
-      <li>Standards alignment on the <a href="/standards/receipts/v0/x402-delivery-receipt-extension.md"><code>x402</code> v2 <code>delivery-receipt</code> extension</a> across facilitators, Bazaar indexers, and agent wallets.</li>
-      <li>Wiring proof-bound receipts into x402 APIs, MCP servers, or payment routers.</li>
-      <li>Scoped protocol or verification engineering engagements through <a href="https://driftboundlabs.com/ventures.html">Driftbound Labs LLC</a>.</li>
-      <li>Technical review or critique of <code>paxiom.receipt.v0</code> or the prints in the <a href="/journal.html">Build Journal</a>.</li>
-    </ul>
-  </section>
-
-  <section class="subsection">
-    <div class="subsection-mark">C-300 &middot; Signal over noise</div>
-    <h2>What gets skipped.</h2>
-    <ul>
-      <li>Token launch pitches, market-maker outreach, or exchange listing solicitations.</li>
-      <li>Generic SaaS, recruiting, or agency cold mail.</li>
-      <li>Unspecific &ldquo;quick call&rdquo; requests without context.</li>
-    </ul>
-  </section>
-
-  <footer class="sheet-footer">
-    <div>Paxiom &middot; paxiom.org &middot; A <a href="https://driftboundlabs.com">Driftbound Labs</a> Product (&copy; 2026 Driftbound Labs LLC)</div>
-    <div>Public &middot; Updated 2026.12</div>
-    <div class="sheet-id">PXM-C-100 &middot; Contact</div>
   </footer>
-
-</div>
+</main>
 </body>
 </html>

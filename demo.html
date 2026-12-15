@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; media-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom Product Walkthrough — x402 &amp; CDP AgentKit Security Layer on Base</title>
+<title>Paxiom Product Walkthrough | x402 &amp; CDP AgentKit Security Layer on Base</title>
 <meta name="description" content="97-second engineering walkthrough of Paxiom on Base (Builder Code bc_vcj18amu): 4-continent x402 security census (72,241 endpoints), pre-sign spend firewall, Ed25519 delivery receipts (paxiom.receipt.v0), bonded DvP slashing, and native ERC-8021 calldata attribution.">
-<meta property="og:title" content="Paxiom Walkthrough — x402 Pre-Sign Firewall, Ed25519 Receipts &amp; Bonded DvP on Base">
+<meta property="og:title" content="Paxiom Walkthrough | x402 Pre-Sign Firewall, Ed25519 Receipts &amp; Bonded DvP on Base">
 <meta property="og:description" content="97-second technical walkthrough covering the 4,000-probe x402 security census, live api.paxiom.org pre-sign spend firewall, EIP-712 buyer refund slashing, and ERC-8021 Base Builder Code attribution (bc_vcj18amu).">
 <meta property="og:url" content="https://paxiom.org/demo.html">
 <meta property="og:image" content="https://paxiom.org/demo/poster.png">
@@ -193,7 +193,6 @@ footer {
       <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
       <a href="/trust-states.html">Trust States</a>
-      <a href="/journal.html">Build Journal</a>
       <a href="/contact.html">Contact</a>
       <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
     </nav>
@@ -236,27 +235,27 @@ footer {
       </thead>
       <tbody>
         <tr>
-          <td>0:00 &ndash; 0:17</td>
+          <td>0:00 to 0:17</td>
           <td><strong>Overview &amp; Live Base Traction</strong></td>
           <td><code>@paxiom/receipts</code> (<a href="https://www.npmjs.com/package/@paxiom/receipts">npm</a>: 2,126 downloads/30d) &amp; <code>paxiom-receipts</code> (<a href="https://pypi.org/project/paxiom-receipts/">PyPI</a>), live verifier &amp; remote MCP at <a href="https://api.paxiom.org/stats">api.paxiom.org</a> (2,656 MCP JSON-RPC calls), upstream <a href="https://github.com/coinbase/agentkit/pull/1660">coinbase/agentkit PR #1660</a> &amp; <a href="https://github.com/x402-foundation/x402/pull/4289">x402-foundation/x402 PR #4289</a>.</td>
         </tr>
         <tr>
-          <td>0:17 &ndash; 0:40</td>
+          <td>0:17 to 0:40</td>
           <td><strong>Act 1: 4-Continent x402 Security Census</strong></td>
           <td>4,000 live multi-region probes (Ashburn, Oregon, Frankfurt, Tokyo) across 500 seller hosts sampled from 72,241 CDP Bazaar &amp; PayAI endpoints: <strong>0 / 500</strong> publish delivery-signing keys (100% non-repudiation vacuum) and <strong>36 / 500 (7.2%)</strong> mutate <code>payTo</code> or price on the live <code>402</code> wire (including 400&times; price traps).</td>
         </tr>
         <tr>
-          <td>0:40 &ndash; 0:58</td>
+          <td>0:40 to 0:58</td>
           <td><strong>Act 2: Pre-Sign Spend Firewall</strong></td>
           <td>Intercepts 18-decimal wei quote bombs (<code>10^16</code> atomic units) and undeclared <code>payTo</code> / price inflation <em>before</em> an autonomous wallet signs an <code>EIP-3009</code> authorization (<code>HTTP 403 BLOCK</code>, <code>$0.00 USDC</code> buyer wallet loss).</td>
         </tr>
         <tr>
-          <td>0:58 &ndash; 1:20</td>
+          <td>0:58 to 1:20</td>
           <td><strong>Act 3: 4-Gate Bonded DvP &amp; Slashing</strong></td>
           <td>Verifies Ed25519 <code>paxiom.receipt.v0</code> JCS payload digests against strict JSON schemas, compresses payouts via Sparse Merkle netting epochs on Base L2, and deterministically slashes post-payment bait-and-switch sellers via signed <code>EIP-712</code> buyer refund vouchers.</td>
         </tr>
         <tr>
-          <td>1:20 &ndash; 1:37</td>
+          <td>1:20 to 1:37</td>
           <td><strong>Act 4: Native ERC-8021 Base Attribution</strong></td>
           <td>Zero-contract-change Schema 0 calldata suffix attribution for registered Base Builder Codes <code>bc_vcj18amu</code> (Treasury <code>0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4</code>) and <code>bc_ahisffch</code> (Prototyping <code>0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3</code>).</td>
         </tr>
