@@ -84,10 +84,18 @@ export const STRIPE_MPP_CREDIT_PACKS = Object.freeze({
   credits_25: Object.freeze({
     id: 'credits_25',
     product: 'universal',
-    name: 'Paxiom Prepaid Agent Credit Pack — 30,000 Credits',
+    name: 'Paxiom Prepaid Agent Credit Pack (30,000 Credits)',
     amountUsd: '25.00',
     unitAmountCents: 2500,
     credits: 30_000
+  }),
+  credits_100: Object.freeze({
+    id: 'credits_100',
+    product: 'universal',
+    name: 'Paxiom Enterprise Spot Compute Credit Pack (110,000 Credits)',
+    amountUsd: '100.00',
+    unitAmountCents: 10_000,
+    credits: 110_000
   })
 });
 
@@ -1063,7 +1071,7 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
         };
       }
       if (consume > 0) {
-        matchedRecord.creditsRemaining = curRem - consume;
+        matchedRecord.creditsRemaining = Math.max(0, Math.round((curRem - consume) * 1_000_000) / 1_000_000);
         persistMutation({
           op: 'usage',
           keyDigest: matchedRecord.keyDigest,
@@ -1121,7 +1129,7 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
     if (!rec || units <= 0) return 0;
     if (rec.isPrepaid) {
       const curRem = typeof rec.creditsRemaining === 'number' ? rec.creditsRemaining : 0;
-      rec.creditsRemaining = Math.max(0, curRem - units);
+      rec.creditsRemaining = Math.max(0, Math.round((curRem - units) * 1_000_000) / 1_000_000);
       persistMutation({
         op: 'usage',
         keyDigest: rec.keyDigest,
@@ -2118,7 +2126,7 @@ export async function handleMppCreditPackPurchase(
       creditsIssued: pack.credits,
       paymentIntentId: piJson.id,
       apiKey: provisioned.apiKey,
-      note: 'Store this API key securely now; it is valid across both /v1/vault/* and /v1/evm/preflight.'
+      note: 'Store this API key securely now; it works directly as OPENAI_API_KEY against https://api.paxiom.org/v1/chat/completions as well as /v1/vault/* and /v1/evm/preflight.'
     }
   };
 }
@@ -2140,7 +2148,17 @@ export function renderBillingWelcomeHtml(claimed) {
     : `Monthly quota: <strong>${quotaEsc}</strong> units/month`;
   return {
     status: 200,
-    html: `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Paxiom Cloud — Your API Key</title><style>body{background:#FAFAF8;color:#18181B;font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:48px auto;padding:0 24px;line-height:1.6}h1{font-size:26px;margin-bottom:8px}.warn{background:#F4F4F1;border-left:3px solid #18181B;padding:12px 16px;margin:18px 0;font-size:14.5px}pre{background:#18181B;color:#E4E4E7;padding:16px;border-radius:4px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px}code{font-family:ui-monospace,monospace}a{color:#1E3A8A}</style></head><body><h1>${headingText}</h1><p>${quotaText} &middot; Billed via Stripe (Driftbound Labs LLC).</p><div class="warn"><strong>Copy this API key now:</strong> For security, Paxiom stores only the SHA-256 digest of your key and will never display this plaintext value again.</div><pre>${keyEsc}</pre><h2>Quickstart (<code>@paxiom/receipts</code>)</h2><pre>import { withPaxiomReceipt, paxiomCloud } from '@paxiom/receipts';
+    html: `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Paxiom Cloud | Your API Key</title><style>body{background:#FAFAF8;color:#18181B;font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:48px auto;padding:0 24px;line-height:1.6}h1{font-size:26px;margin-bottom:8px}.warn{background:#F4F4F1;border-left:3px solid #18181B;padding:12px 16px;margin:18px 0;font-size:14.5px}pre{background:#18181B;color:#E4E4E7;padding:16px;border-radius:4px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px}code{font-family:ui-monospace,monospace}a{color:#1E3A8A}</style></head><body><h1>${headingText}</h1><p>${quotaText} &middot; Billed via Stripe (Driftbound Labs LLC).</p><div class="warn"><strong>Copy this API key now:</strong> For security, Paxiom stores only the SHA-256 digest of your key and will never display this plaintext value again.</div><pre>${keyEsc}</pre>${isPrepaid ? `<h2>OpenAI / Cursor / LangChain Drop-In Quickstart</h2><pre>import OpenAI from 'openai';
+
+const client = new OpenAI({
+  apiKey: '${keyEsc}',
+  baseURL: 'https://api.paxiom.org/v1'
+});
+
+const res = await client.chat.completions.create({
+  model: 'paxiom-spot-auto',
+  messages: [{ role: 'user', content: 'Route this workload onto verified low-LMP compute.' }]
+});</pre>` : ''}<h2>Receipt Middleware Quickstart (<code>@paxiom/receipts</code>)</h2><pre>import { withPaxiomReceipt, paxiomCloud } from '@paxiom/receipts';
 
 export default withPaxiomReceipt(handler, {
   privateKey: process.env.PAXIOM_PRIVATE_KEY_PEM,

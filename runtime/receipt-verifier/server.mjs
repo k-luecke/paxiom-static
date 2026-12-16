@@ -51,6 +51,8 @@ import {
   createStripePortalLoginResolver,
   isTrustedStripePortalLoginUrl,
   handleMppCreditPackPurchase,
+  STRIPE_MPP_CREDIT_PACKS,
+  extractBearerOrApiKey,
   renderBillingWelcomeHtml
 } from './stripe-billing.mjs';
 import { createCloudAuditVault } from './cloud-vault.mjs';
@@ -106,7 +108,8 @@ const AUTHORITY_PROXY_GET_PATHS = new Set([
   '/v1/bonds/status',
   '/v1/directory/feed',
   '/v1/badge.svg',
-  '/v1/clearing/epoch/proof'
+  '/v1/clearing/epoch/proof',
+  '/v1/models'
 ]);
 
 function resolveSafeAuthorityUpstreamBase(rawUrl) {
@@ -536,7 +539,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
-  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining'
+  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining, X-Paxiom-Metered-Atomic, X-Paxiom-Metered-Usd, X-Paxiom-Credits-Debited'
 };
 
 function send(res, status, body, extraHeaders = {}) {
@@ -1277,7 +1280,7 @@ async function handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats
   return send(res, 200, report, extraHeaders);
 }
 
-async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search, env, fetchImpl }) {
+async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search, env, fetchImpl, keyStore = null }) {
   const method = req.method || 'GET';
   let rawBodyText;
   if (method === 'POST') {
@@ -1336,12 +1339,66 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     }
   }
 
+  const isInferenceMeterRoute =
+    method === 'POST' &&
+    (pathname === '/v1/chat/completions' ||
+      pathname === '/v1/x402/chat/completions' ||
+      pathname === '/v1/infer/fast' ||
+      pathname === '/v1/infer/chat');
+  const hasX402PayHeader = Boolean(
+    req.headers && (req.headers['payment-signature'] || req.headers['x-payment'])
+  );
+  const apiKeyCandidate = isInferenceMeterRoute && !hasX402PayHeader ? extractBearerOrApiKey(req) : '';
+  let stripeInferenceAuth = null;
+  let minCreditsRequired = 0.35;
+
+  if (apiKeyCandidate && apiKeyCandidate.startsWith('pxm_live_') && keyStore) {
+    minCreditsRequired =
+      pathname === '/v1/chat/completions' || pathname === '/v1/x402/chat/completions'
+        ? 0.35
+        : pathname === '/v1/infer/fast'
+          ? 12.5
+          : 35;
+    stripeInferenceAuth = await keyStore.authorizeProductRequestAsync(req, 'inference', {
+      consume: 0,
+      requireAvailable: minCreditsRequired,
+      fetchImpl
+    });
+    if (!stripeInferenceAuth.authorized) {
+      return send(res, stripeInferenceAuth.status, { ok: false, error: stripeInferenceAuth.error });
+    }
+    const meterSecret = String(
+      (env && (env.PAXIOM_ENCLAVE_RPC_TOKEN || env.PAXIOM_INGEST_HMAC_SECRET)) || ''
+    ).trim();
+    if (meterSecret.length < 16) {
+      return send(res, 503, {
+        ok: false,
+        error: { code: 'gateway_meter_not_configured', message: 'Inference metering secret is not configured.' }
+      });
+    }
+    const availableAtomic = Math.max(0, Math.floor(Number(stripeInferenceAuth.remainingQuota || 0) * 1000));
+    const claimsB64 = Buffer.from(
+      JSON.stringify({
+        tenantId: stripeInferenceAuth.keyRecord.tenantId,
+        keyPrefix: stripeInferenceAuth.keyRecord.keyPrefix,
+        plan: stripeInferenceAuth.keyRecord.plan,
+        availableAtomic,
+        tsMs: Date.now()
+      }),
+      'utf8'
+    ).toString('base64url');
+    const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
+    forwardHeaders['x-paxiom-gateway-meter'] = `${claimsB64}.${macB64}`;
+    delete forwardHeaders.authorization;
+    delete forwardHeaders['x-api-key'];
+  }
+
   const ctrl = new AbortController();
   const baseProxyTimeoutMs = resolveAuthorityProxyTimeoutMs(env);
   const isSettlementRoute = pathname.startsWith('/v1/x402/') || pathname.startsWith('/v1/infer/') || pathname === '/v1/chat/completions';
   const proxyTimeoutMs =
     isSettlementRoute && !(env && env.PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS)
-      ? Math.max(baseProxyTimeoutMs, 25_000)
+      ? Math.max(baseProxyTimeoutMs, 45_000)
       : baseProxyTimeoutMs;
   const timer = setTimeout(() => ctrl.abort(), proxyTimeoutMs);
   if (timer && typeof timer.unref === 'function') timer.unref();
@@ -1411,6 +1468,8 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
         'x-paxiom-attestation',
         'x-paxiom-receipt',
         'x-payment-response',
+        'x-paxiom-metered-atomic',
+        'x-paxiom-metered-usd',
         'x-quota-remaining',
         'x-ratelimit-limit',
         'x-ratelimit-remaining'
@@ -1420,6 +1479,21 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
           outHeaders[preserveName] = hv;
         }
       }
+    }
+
+    if (stripeInferenceAuth && Number(upRes.status) === 200) {
+      const meteredAtomicRaw = Number(upRes.headers && upRes.headers.get('x-paxiom-metered-atomic'));
+      const meteredAtomic =
+        Number.isFinite(meteredAtomicRaw) && meteredAtomicRaw > 0
+          ? meteredAtomicRaw
+          : minCreditsRequired * 1000;
+      const creditsToConsume = Math.round(meteredAtomic) / 1000;
+      const newRemaining = keyStore.consumeKeyQuota(
+        stripeInferenceAuth.keyRecord.keyDigest,
+        creditsToConsume
+      );
+      outHeaders['x-quota-remaining'] = String(newRemaining);
+      outHeaders['x-paxiom-credits-debited'] = String(creditsToConsume);
     }
 
     res.writeHead(Number(upRes.status) || 502, outHeaders);
@@ -2396,8 +2470,8 @@ export function createHandler({
           scheme: 'mpp',
           network: 'stripe',
           asset: 'USD',
-          amountAtomic: String(mppRes.body.pack === 'credits_25' ? 2500 : 500),
-          amountDisplay: mppRes.body.pack === 'credits_25' ? '25.00' : '5.00',
+          amountAtomic: String(STRIPE_MPP_CREDIT_PACKS[mppRes.body.pack]?.unitAmountCents || 500),
+          amountDisplay: STRIPE_MPP_CREDIT_PACKS[mppRes.body.pack]?.amountUsd || '5.00',
           paymentPayload: mppRes.rawCredential || 'mpp-spt',
           settlement: {
             status: 'verify_only',
@@ -3107,7 +3181,8 @@ export function createHandler({
         pathname: path,
         search,
         env,
-        fetchImpl
+        fetchImpl,
+        keyStore
       });
     }
 

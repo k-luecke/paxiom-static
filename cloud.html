@@ -428,7 +428,7 @@ app.add_middleware(
 
   <section class="sec" id="mpp">
     <h2>3. One-Time Prepaid Credit Packs (1-Click Stripe Checkout &amp; Agent MPP)</h2>
-    <p>Prefer pay-as-you-go with zero recurring subscription? Mint a universal <code>pxm_live_...</code> credit key (<code>$5.00</code> for 5,000 credits or <code>$25.00</code> for 30,000 credits, valid across both Cloud Audit Vault and Signed EVM Pre-Flight) either via 1-click Stripe Card / Apple Pay below or programmatically via Machine Payments Protocol (<code>WWW-Authenticate: Payment method="stripe"</code> / <code>spt_...</code>). For enterprise invoicing or dedicated clearing agreements, contact <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
+    <p>Prefer pay-as-you-go with zero recurring subscription? Mint a universal <code>pxm_live_...</code> credit key (<code>$5.00</code> for 5,000 credits, <code>$25.00</code> for 30,000 credits, or <code>$100.00</code> for 110,000 credits, valid directly as <code>OPENAI_API_KEY</code> against <code>https://api.paxiom.org/v1/chat/completions</code> as well as Cloud Audit Vault and Signed EVM Pre-Flight) either via 1-click Stripe Card / Apple Pay below or programmatically via Machine Payments Protocol (<code>WWW-Authenticate: Payment method="stripe"</code> / <code>spt_...</code>). For enterprise invoicing or dedicated clearing agreements, contact <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
 
     <div class="tier-grid" style="margin-bottom:24px;">
       <div class="tier-card">
@@ -436,7 +436,7 @@ app.add_middleware(
         <div class="tier-title">Universal Starter Pack &middot; 5,000 Credits</div>
         <div class="tier-price">$5 <span>one-time (Card / Apple Pay / Link)</span></div>
         <ul>
-          <li><strong>5,000</strong> universal credits across Cloud Audit Vault &amp; Signed EVM Pre-Flight</li>
+          <li><strong>5,000</strong> universal credits across OpenAI Spot Compute (<code>/v1/chat/completions</code>), Vault &amp; EVM Pre-Flight</li>
           <li>Instant single-read <code>pxm_live_...</code> key reveal with zero monthly commitment</li>
         </ul>
         <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_5"><button type="submit" class="subscribe-btn">Buy Starter Pack ($5 one-time) &rarr;</button></form>
@@ -447,10 +447,21 @@ app.add_middleware(
         <div class="tier-title">Universal Builder Pack &middot; 30,000 Credits</div>
         <div class="tier-price">$25 <span>one-time (Card / Apple Pay / Link)</span></div>
         <ul>
-          <li><strong>30,000</strong> universal credits (20% volume bonus) across Vault &amp; EVM Pre-Flight</li>
+          <li><strong>30,000</strong> universal credits (20% volume bonus) across OpenAI Spot Compute, Vault &amp; EVM Pre-Flight</li>
           <li>Instant single-read <code>pxm_live_...</code> key reveal with zero monthly commitment</li>
         </ul>
         <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_25"><button type="submit" class="subscribe-btn">Buy Builder Pack ($25 one-time) &rarr;</button></form>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Pack ID: credits_100</div>
+        <div class="tier-title">Enterprise Spot Compute Pack &middot; 110,000 Credits</div>
+        <div class="tier-price">$100 <span>one-time (Card / Apple Pay / Link)</span></div>
+        <ul>
+          <li><strong>110,000</strong> universal credits across KYB OpenAI Spot Compute (<code>stream: true</code>, <code>32k</code> ctx), Vault &amp; Pre-Flight</li>
+          <li>Per-token micro-USD metering with Ed25519 <code>paxiom.receipt.v0</code> on every completion</li>
+        </ul>
+        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_100"><button type="submit" class="subscribe-btn">Buy Enterprise Pack ($100 one-time) &rarr;</button></form>
       </div>
     </div>
 
@@ -491,7 +502,7 @@ curl -sH "Authorization: Bearer $PAXIOM_KEY" \
         <tr>
           <td><code>POST /v1/billing/checkout-redirect</code></td>
           <td>Public</td>
-          <td><code>303</code> browser redirect to Stripe Checkout for <code>plan=vault_starter|vault_pro|quant_starter|quant_pro|credits_5|credits_25</code> (<code>GET</code> also supported for human browsers).</td>
+          <td><code>303</code> browser redirect to Stripe Checkout for <code>plan=vault_starter|vault_pro|quant_starter|quant_pro|credits_5|credits_25|credits_100</code> (<code>GET</code> also supported for human browsers).</td>
         </tr>
         <tr>
           <td><code>GET /v1/billing/welcome</code></td>
