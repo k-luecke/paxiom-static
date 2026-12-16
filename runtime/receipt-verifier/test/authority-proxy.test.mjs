@@ -484,3 +484,74 @@ test('POST /v1/receipt/verify-live fires HMAC-SHA256-authenticated telemetry ing
     }
   );
 });
+
+test('authenticated private-VPC SEV-SNP enclave relay rejects unconfigured, non-private-VPC, or invalid-token calls and relays cleanly when valid', async () => {
+  const rpcToken = crypto.randomBytes(32).toString('hex');
+  await withHttpServer(
+    (req, res) => {
+      if (req.headers['x-paxiom-enclave-token'] !== rpcToken || req.headers['x-spoofed']) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false }));
+      }
+      if (req.method === 'GET' && req.url === '/enclave/public-key') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: true, enclaveKeyId: 'enclave-snp-test0001', vmpl: 0 }));
+      }
+      if (req.method === 'POST' && req.url === '/enclave/execute-sealed') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: true, confidentialReply: { envelopeVersion: 'paxiom.enclave-seal.v1' } }));
+      }
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: false }));
+    },
+    async (mockEnclaveBase) => {
+      // 1. Non-private hostname rejected as 404
+      await withGatewayServer(
+        {
+          env: {
+            PAXIOM_SEV_ENCLAVE_VPC_URL: 'http://203.0.113.10:8791',
+            PAXIOM_ENCLAVE_RPC_TOKEN: rpcToken
+          }
+        },
+        async (gwBase) => {
+          const r = await fetch(`${gwBase}/_internal/sev-enclave/public-key`, {
+            headers: { 'x-paxiom-enclave-token': rpcToken }
+          });
+          assert.equal(r.status, 404);
+        }
+      );
+
+      // 2. Valid private/loopback VPC target requires constant-time token match & strips extra headers
+      await withGatewayServer(
+        {
+          env: {
+            PAXIOM_SEV_ENCLAVE_VPC_URL: mockEnclaveBase,
+            PAXIOM_ENCLAVE_RPC_TOKEN: rpcToken
+          }
+        },
+        async (gwBase) => {
+          const badTok = await fetch(`${gwBase}/_internal/sev-enclave/public-key`, {
+            headers: { 'x-paxiom-enclave-token': 'wrong' }
+          });
+          assert.equal(badTok.status, 401);
+
+          const goodGet = await fetch(`${gwBase}/_internal/sev-enclave/public-key`, {
+            headers: { 'x-paxiom-enclave-token': rpcToken, 'x-spoofed': 'evil' }
+          });
+          assert.equal(goodGet.status, 200);
+          const getJson = await goodGet.json();
+          assert.equal(getJson.enclaveKeyId, 'enclave-snp-test0001');
+
+          const goodPost = await fetch(`${gwBase}/_internal/sev-enclave/execute-sealed`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-paxiom-enclave-token': rpcToken },
+            body: JSON.stringify({ confidentialEnvelope: {} })
+          });
+          assert.equal(goodPost.status, 200);
+          const postJson = await goodPost.json();
+          assert.equal(postJson.ok, true);
+        }
+      );
+    }
+  );
+});

@@ -2971,6 +2971,89 @@ export function createHandler({
       });
     }
 
+    // ─── Authenticated Private-VPC AMD SEV-SNP Enclave Relay (opt-in via PAXIOM_SEV_ENCLAVE_VPC_URL) ───
+    if (path.startsWith('/_internal/sev-enclave/')) {
+      const rawVpcUrl = typeof env.PAXIOM_SEV_ENCLAVE_VPC_URL === 'string' ? env.PAXIOM_SEV_ENCLAVE_VPC_URL.trim() : '';
+      const expectedToken = typeof env.PAXIOM_ENCLAVE_RPC_TOKEN === 'string' ? env.PAXIOM_ENCLAVE_RPC_TOKEN.trim() : '';
+      let vpcBase = null;
+      if (rawVpcUrl && expectedToken.length >= 32) {
+        try {
+          const parsedVpc = new URL(rawVpcUrl);
+          const host = parsedVpc.hostname;
+          const isPrivateVpcOrLoopback =
+            host === '127.0.0.1' ||
+            /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+            /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host);
+          if (parsedVpc.protocol === 'http:' && !parsedVpc.username && !parsedVpc.password && isPrivateVpcOrLoopback) {
+            vpcBase = parsedVpc.origin;
+          }
+        } catch {
+          vpcBase = null;
+        }
+      }
+      if (!vpcBase) {
+        return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
+      }
+
+      const suppliedToken = String((req.headers && req.headers['x-paxiom-enclave-token']) || '').trim();
+      const suppliedDigest = crypto.createHash('sha256').update(suppliedToken, 'utf8').digest();
+      const expectedDigest = crypto.createHash('sha256').update(expectedToken, 'utf8').digest();
+      if (!suppliedToken || !crypto.timingSafeEqual(suppliedDigest, expectedDigest)) {
+        return send(res, 401, { ok: false, error: { code: 'unauthorized_enclave_relay', message: 'Invalid enclave RPC token.' } });
+      }
+
+      let targetSubpath = null;
+      if (method === 'GET' && path === '/_internal/sev-enclave/public-key') {
+        targetSubpath = '/enclave/public-key';
+      } else if (method === 'POST' && path === '/_internal/sev-enclave/probe-402') {
+        targetSubpath = '/enclave/probe-402';
+      } else if (method === 'POST' && path === '/_internal/sev-enclave/execute-sealed') {
+        targetSubpath = '/enclave/execute-sealed';
+      } else {
+        return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
+      }
+
+      let rawBodyText = '';
+      if (method === 'POST') {
+        try {
+          rawBodyText = await readBody(req);
+        } catch (err) {
+          if (err && err.code === 'body_too_large') {
+            return send(res, 413, errBody('body_too_large', `Request body exceeds ${MAX_BODY_BYTES / 1024} KiB`), { connection: 'close' });
+          }
+          return send(res, 400, errBody('read_error', 'Failed to read request body'));
+        }
+      }
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 25_000);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      try {
+        const encRes = await fetchImpl(`${vpcBase}${targetSubpath}`, {
+          method,
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            'x-paxiom-enclave-token': expectedToken
+          },
+          ...(method === 'POST' ? { body: rawBodyText } : {}),
+          redirect: 'manual',
+          signal: ctrl.signal
+        });
+        const encText = await encRes.text();
+        res.writeHead(Number(encRes.status) || 502, {
+          'content-type': 'application/json',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff'
+        });
+        return res.end(encText);
+      } catch {
+        return send(res, 502, { ok: false, error: { code: 'sev_enclave_unreachable', message: 'SEV-SNP enclave VPC target unreachable.' } });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     // ─── Thin Upstream Authority Forwarder (opt-in via PAXIOM_AUTHORITY_UPSTREAM_URL) ───
     const authorityUpstreamBase = resolveSafeAuthorityUpstreamBase(env.PAXIOM_AUTHORITY_UPSTREAM_URL);
     if (authorityUpstreamBase && isAuthorityProxyRoute(method, path)) {
