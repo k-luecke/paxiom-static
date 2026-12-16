@@ -11,7 +11,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { verifyReceipt, RECEIPT_VERSION } from '../../standards/receipts/v0/src/verify.mjs';
 import {
@@ -2973,24 +2973,38 @@ export function createHandler({
 
     // ─── Authenticated Private-VPC AMD SEV-SNP Enclave Relay (opt-in via PAXIOM_SEV_ENCLAVE_VPC_URL) ───
     if (path.startsWith('/_internal/sev-enclave/')) {
-      const rawVpcUrl = typeof env.PAXIOM_SEV_ENCLAVE_VPC_URL === 'string' ? env.PAXIOM_SEV_ENCLAVE_VPC_URL.trim() : '';
-      const expectedToken = typeof env.PAXIOM_ENCLAVE_RPC_TOKEN === 'string' ? env.PAXIOM_ENCLAVE_RPC_TOKEN.trim() : '';
-      let vpcBase = null;
-      if (rawVpcUrl && expectedToken.length >= 32) {
+      const stateFile = typeof env.PAXIOM_SEV_ENCLAVE_STATE_FILE === 'string' && env.PAXIOM_SEV_ENCLAVE_STATE_FILE.trim()
+        ? env.PAXIOM_SEV_ENCLAVE_STATE_FILE.trim()
+        : null;
+      let rawVpcUrl = typeof env.PAXIOM_SEV_ENCLAVE_VPC_URL === 'string' ? env.PAXIOM_SEV_ENCLAVE_VPC_URL.trim() : '';
+      if (stateFile) {
         try {
-          const parsedVpc = new URL(rawVpcUrl);
+          const persisted = readFileSync(stateFile, 'utf8').trim();
+          if (persisted) rawVpcUrl = persisted;
+        } catch {
+          // fall back to env.PAXIOM_SEV_ENCLAVE_VPC_URL
+        }
+      }
+      const expectedToken = typeof env.PAXIOM_ENCLAVE_RPC_TOKEN === 'string' ? env.PAXIOM_ENCLAVE_RPC_TOKEN.trim() : '';
+      const parsePrivateVpcOrigin = (candidateUrl) => {
+        if (!candidateUrl) return null;
+        try {
+          const parsedVpc = new URL(candidateUrl);
           const host = parsedVpc.hostname;
           const isPrivateVpcOrLoopback =
             host === '127.0.0.1' ||
             /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
             /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host);
           if (parsedVpc.protocol === 'http:' && !parsedVpc.username && !parsedVpc.password && isPrivateVpcOrLoopback) {
-            vpcBase = parsedVpc.origin;
+            return parsedVpc.origin;
           }
         } catch {
-          vpcBase = null;
+          return null;
         }
-      }
+        return null;
+      };
+
+      let vpcBase = expectedToken.length >= 32 ? parsePrivateVpcOrigin(rawVpcUrl) : null;
       if (!vpcBase) {
         return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
       }
@@ -3000,6 +3014,34 @@ export function createHandler({
       const expectedDigest = crypto.createHash('sha256').update(expectedToken, 'utf8').digest();
       if (!suppliedToken || !crypto.timingSafeEqual(suppliedDigest, expectedDigest)) {
         return send(res, 401, { ok: false, error: { code: 'unauthorized_enclave_relay', message: 'Invalid enclave RPC token.' } });
+      }
+
+      if (method === 'POST' && path === '/_internal/sev-enclave/register-vpc-ip') {
+        let regBody;
+        try {
+          regBody = JSON.parse((await readBody(req)) || '{}');
+        } catch {
+          return send(res, 400, errBody('invalid_json', 'Invalid JSON body'));
+        }
+        const candidateOrigin = parsePrivateVpcOrigin(String(regBody.vpcUrl || ''));
+        if (!candidateOrigin || !stateFile) {
+          return send(res, 400, errBody('invalid_vpc_url', 'Must supply valid private VPC http:// origin and configured stateFile'));
+        }
+        try {
+          const healthRes = await fetchImpl(`${candidateOrigin}/health`, {
+            method: 'GET',
+            headers: { 'x-paxiom-enclave-token': expectedToken, accept: 'application/json' },
+            redirect: 'manual'
+          });
+          const healthJson = await healthRes.json();
+          if (healthRes.status !== 200 || !healthJson?.ok) {
+            return send(res, 502, errBody('enclave_health_failed', 'Candidate enclave failed /health verification'));
+          }
+          writeFileSync(stateFile, candidateOrigin + '\n', { encoding: 'utf8', mode: 0o600 });
+          return send(res, 200, { ok: true, activeVpcOrigin: candidateOrigin, enclaveKeyId: healthJson.enclaveKeyId });
+        } catch {
+          return send(res, 502, errBody('enclave_unreachable', 'Candidate enclave unreachable over private VPC'));
+        }
       }
 
       let targetSubpath = null;
