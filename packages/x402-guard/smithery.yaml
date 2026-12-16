@@ -1,0 +1,18 @@
+# Smithery MCP Registry Configuration for @paxiom/x402-guard
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      paxiomApiUrl:
+        type: string
+        default: "https://api.paxiom.org"
+        description: "Paxiom verification authority endpoint"
+  commandFunction: |-
+    (config) => ({
+      command: 'node',
+      args: ['./bin/paxiom-x402-guard.mjs', '--mcp'],
+      env: {
+        PAXIOM_API_URL: config.paxiomApiUrl || 'https://api.paxiom.org'
+      }
+    })

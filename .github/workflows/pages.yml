@@ -49,6 +49,7 @@ jobs:
           npm --prefix standards/receipts/v0 run validate
           npm --prefix standards/receipts/v0 test
           npm --prefix runtime/receipt-verifier test
+          npm --prefix packages/x402-guard test
           python3 -m unittest discover -s standards/receipts/v0/python/tests
       - name: Audit staged Pages surface & internal links (audit L-12)
         run: |
@@ -82,6 +83,7 @@ jobs:
             dist/.dockerignore \
             dist/docs \
             dist/runtime \
+            dist/packages \
             dist/standards/receipts/v0/bin \
             dist/standards/receipts/v0/cjs \
             dist/standards/receipts/v0/mcp \

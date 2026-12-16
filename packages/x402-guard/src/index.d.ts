@@ -1,0 +1,169 @@
+export const GUARD_VERSION: string;
+export const DEFAULT_PAXIOM_API_URL: string;
+export const BASE_USDC_CHECKSUM: string;
+export const CANONICAL_BASE_USDC: string;
+export const DECIMAL_BOMB_THRESHOLD_ATOMIC: bigint;
+export const ENCLAVE_SEAL_VERSION: string;
+
+export const AMD_SEV_SNP_ROOT_FINGERPRINTS_SHA256: Readonly<{
+  Milan: string;
+  Genoa: string;
+}>;
+
+export const PAXIOM_CLAIM_BOUNDARY: Readonly<{
+  version: string;
+  scope: string;
+  merchantOrSolvencyWarranty: false;
+  paxiomBalanceSheetLiabilityUsd: 0;
+  recourseLimit: string;
+}>;
+
+export function checksumAddress(address: string): string;
+export function privateKeyToAddress(privateKeyHex: string): string;
+export function signX402Eip3009PaymentHeader(options: {
+  privateKeyHex: string;
+  acceptSpec: Record<string, unknown>;
+  x402Version?: number;
+  nowSec?: number;
+  maxWindowSec?: number;
+}): {
+  headerName: string;
+  headerValue: string;
+  payer: string;
+  nonceHex: string;
+  validAfter: number;
+  validBefore: number;
+};
+
+export function canonicalizeJcs(value: unknown): string;
+export function sha256HexPrefixed(strOrBuf: string | Uint8Array): string;
+export function decodeBase64FlexibleJson(raw: string): Record<string, unknown> | null;
+
+export function evaluatePreSignChallenge(
+  challengePayload: Record<string, unknown>,
+  options?: {
+    maxAmountAtomic?: bigint | number | string;
+    expectedPayTo?: string;
+    allowTestnet?: boolean;
+  }
+): {
+  allowed: boolean;
+  reason?: string;
+  acceptSpec?: Record<string, unknown>;
+  amountAtomic?: bigint;
+  x402Version?: number;
+  claimBoundary: typeof PAXIOM_CLAIM_BOUNDARY;
+};
+
+export function verifyAmdSevSnpAttestationOffline(
+  descriptor: Record<string, unknown>,
+  options?: {
+    allowedProducts?: string[];
+    requireDebugDisabled?: boolean;
+    requireVmplZero?: boolean;
+  }
+): {
+  valid: boolean;
+  reason?: string;
+  hardwareTee?: string;
+  product?: string;
+  signingKeyType?: string;
+  arkFingerprintSha256?: string;
+  vekSubject?: string;
+  reportVersion?: number;
+  vmpl?: number;
+  debugDisabled?: boolean;
+  policyHex?: string;
+  launchMeasurementHex?: string;
+  reportedTcbHex?: string;
+  enclaveKeyId?: string;
+};
+
+export function verifyEnclaveKeyDescriptor(
+  descriptor: Record<string, unknown>,
+  trustedAuthorityPublicKeysBase64?: string[]
+): {
+  valid: boolean;
+  reason?: string;
+  enclaveKeyId?: string;
+};
+
+export function fetchAndVerifyEnclaveAttestation(options?: {
+  paxiomApiUrl?: string;
+  requireHardwareTee?: boolean;
+  fetchImpl?: typeof fetch;
+}): Promise<{
+  valid: boolean;
+  enclaveKeyId: string | null;
+  keyStorage: string | null;
+  x25519PublicKeyBase64: string | null;
+  authoritySignatureVerification: Record<string, unknown>;
+  hardwareTeeVerification: Record<string, unknown>;
+  descriptor?: Record<string, unknown>;
+  claimBoundary: typeof PAXIOM_CLAIM_BOUNDARY;
+}>;
+
+export function sealConfidentialPrompt(
+  plaintextRequestObj: Record<string, unknown>,
+  enclaveDescriptor: Record<string, unknown>
+): {
+  wireBodyObj: { confidentialEnvelope: Record<string, string> };
+  encryptedInputSha256: string;
+  unsealConfidentialReply: (confidentialReply: Record<string, string>) => Record<string, unknown>;
+};
+
+export function verifyPaxiomReceiptOffline(
+  receiptHeaderOrObj: string | Record<string, unknown>,
+  rawResponseBodyText: string,
+  options?: {
+    trustedPublicKeysBase64?: string[];
+    expectedPayTo?: string;
+  }
+): {
+  valid: boolean;
+  reason?: string;
+  receiptId?: string;
+  receipt?: Record<string, unknown>;
+};
+
+export function preflightX402Endpoint(
+  targetUrl: string,
+  options?: {
+    method?: string;
+    body?: string;
+    maxAmountAtomic?: bigint | number | string;
+    expectedPayTo?: string;
+    fetchImpl?: typeof fetch;
+  }
+): Promise<Record<string, unknown>>;
+
+export function executePaxiomAgentHandshake(options: {
+  privateKeyHex: string;
+  targetUrl?: string;
+  paxiomApiUrl?: string;
+  maxAmountAtomic?: bigint | number | string;
+  fetchImpl?: typeof fetch;
+}): Promise<Record<string, unknown>>;
+
+export function executeConfidentialChatCompletion(options: {
+  privateKeyHex?: string;
+  apiKey?: string;
+  prompt?: string;
+  messages?: Array<{ role: string; content: string }>;
+  model?: string;
+  maxTokens?: number;
+  paxiomApiUrl?: string;
+  requireHardwareTee?: boolean;
+  maxAmountAtomic?: bigint | number | string;
+  fetchImpl?: typeof fetch;
+}): Promise<Record<string, unknown>>;
+
+export function computeAtomicClearingSplit(
+  grossAmountAtomic: bigint | number | string,
+  feeBps?: number
+): {
+  grossAmountAtomic: bigint;
+  clearingFeeAtomic: bigint;
+  sellerNetAtomic: bigint;
+  feeBps: number;
+};

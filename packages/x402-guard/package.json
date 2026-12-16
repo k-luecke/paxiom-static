@@ -1,0 +1,59 @@
+{
+  "name": "@paxiom/x402-guard",
+  "version": "0.4.0",
+  "mcpName": "io.github.k-luecke/paxiom-x402-guard",
+  "description": "Zero-dependency x402 buyer wire firewall, offline AMD SEV-SNP silicon enclave verifier, X25519+AES-256-GCM confidential prompt sealer, and Ed25519 paxiom.receipt.v0 verifier.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://paxiom.org/clearing",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/k-luecke/paxiom-static.git",
+    "directory": "packages/x402-guard"
+  },
+  "bugs": {
+    "url": "https://github.com/k-luecke/paxiom-static/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "main": "./src/index.mjs",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.mjs"
+    }
+  },
+  "bin": {
+    "paxiom-x402-guard": "./bin/paxiom-x402-guard.mjs"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "bin/",
+    "src/",
+    "contracts/",
+    "server.json",
+    "smithery.yaml"
+  ],
+  "scripts": {
+    "test": "node --test ./test/*.test.mjs"
+  },
+  "keywords": [
+    "x402",
+    "amd-sev-snp",
+    "confidential-computing",
+    "spot-inference",
+    "tee",
+    "eip-3009",
+    "usdc",
+    "base",
+    "mcp",
+    "paxiom",
+    "receipts"
+  ]
+}

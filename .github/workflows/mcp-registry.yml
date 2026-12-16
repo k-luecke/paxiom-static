@@ -36,3 +36,15 @@ jobs:
           /tmp/mcp-bin/mcp-publisher validate
           /tmp/mcp-bin/mcp-publisher login github-oidc
           /tmp/mcp-bin/mcp-publisher publish
+      - name: Validate & publish packages/x402-guard/server.json via GitHub OIDC (once live on npm)
+        working-directory: packages/x402-guard
+        run: |
+          set -euo pipefail
+          trap '/tmp/mcp-bin/mcp-publisher logout >/dev/null 2>&1 || true; rm -rf ~/.config/mcp-publisher ~/.mcp_publisher_token' EXIT
+          /tmp/mcp-bin/mcp-publisher validate
+          if curl -fsSL "https://registry.npmjs.org/@paxiom%2fx402-guard" >/dev/null 2>&1; then
+            /tmp/mcp-bin/mcp-publisher login github-oidc
+            /tmp/mcp-bin/mcp-publisher publish
+          else
+            echo "Skipping MCP Registry publish for @paxiom/x402-guard until initial npm package is published."
+          fi

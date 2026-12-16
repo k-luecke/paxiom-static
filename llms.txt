@@ -70,3 +70,10 @@ Every receipt verification returns one deterministic trust state (`verified`, `v
 - `GET https://api.paxiom.org/v1/ratings/summary` — 580-day macro baseline (`247.8M` txs, `$59.51M`), grade distribution across `3,925` domains & `2,576` `payTo` wallets, and top hazard flags.
 - `GET https://api.paxiom.org/v1/ratings/leaderboard?grade=B&sort=score&limit=40` — filterable leaderboard (`grade`, `flag`, `cohort`, `sort=score|revenue|onchain|payers`).
 - `GET https://api.paxiom.org/v1/ratings/seller?domain=api.vapinetwork.ai` (or `?origin=` / `?payTo=`) — per-seller grade, 4-pillar score, 48h Base on-chain settlement, and hazard flags (`COORDINATED_BOT_FARM`, `BOILERPLATE_SCHEMA_THEATER`, `SYBIL_1TO1_FANIN`, `DECIMAL_SCALE_BOMB`, `WIRE_PAYTO_MISMATCH`).
+
+## Confidential Spot Inference Clearing & Offline AMD SEV-SNP Silicon Verifier (`v0.7.3` / `@paxiom/x402-guard@0.4.0`)
+- Clearing overview & economic benchmarks: https://paxiom.org/clearing
+- Live OpenAI-compatible model catalog & 5-minute synced ISO wholesale electricity LMPs (ERCOT, NYISO, PJM, Hydro-Quebec, Nord Pool): `GET https://api.paxiom.org/v1/models`
+- OpenAI-compatible spot inference clearing (`32k` input tokens, `4,096` max output tokens, SSE `stream: true`, Ed25519 `paxiom.receipt.v0` on every completion): `POST https://api.paxiom.org/v1/chat/completions` (authenticates via standard `OPENAI_API_KEY` `pxm_live_...` prepaid Stripe packs, `paxiom.credit-pack.v1`, or Base Mainnet USDC `x402` `EIP-3009`)
+- Live `AMD SEV-SNP` (`Milan`, `VMPL0`, `DEBUG=0`) hardware enclave public key & VLEK attestation report: `GET https://api.paxiom.org/v1/x402/enclave/public-key`
+- Offline `AMD SEV-SNP` silicon verifier, `X25519+HKDF-SHA256+AES-256-GCM` confidential prompt sealer, & pre-sign `x402` wire firewall: `@paxiom/x402-guard` (https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard)
