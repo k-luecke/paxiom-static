@@ -172,6 +172,8 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
   trustedArkFingerprintsSha256 = Object.values(AMD_SEV_SNP_ROOT_FINGERPRINTS_SHA256),
   maxAllowedVmpl = 0,
   expectedLaunchMeasurementHex = null,
+  expectedGuestCodeSha256 = null,
+  requireZeroOperatorAccess = false,
   skipCertTimeCheck = false,
   nowMs = Date.now()
 } = {}) {
@@ -275,12 +277,48 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
   }
 
   // 3. Verify 64-byte REPORT_DATA cryptographic binding to ephemeral X25519 enclave public key
-  const expectedReportData = crypto
+  //    (and v2 Sigstore/SLSA guestCodeSha256 + operatorAccessPolicy when attested by v2 guest)
+  const guestCodeSha256 = typeof hw.guestCodeSha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(hw.guestCodeSha256.trim())
+    ? hw.guestCodeSha256.trim().toLowerCase()
+    : null;
+  const operatorAccessPolicy = typeof hw.operatorAccessPolicy === 'string' && hw.operatorAccessPolicy.trim()
+    ? hw.operatorAccessPolicy.trim()
+    : null;
+
+  if (expectedGuestCodeSha256 && guestCodeSha256 !== String(expectedGuestCodeSha256).trim().toLowerCase()) {
+    return {
+      valid: false,
+      reason: 'sev_snp_guest_code_sha256_mismatch',
+      expectedGuestCodeSha256: String(expectedGuestCodeSha256).trim().toLowerCase(),
+      observedGuestCodeSha256: guestCodeSha256
+    };
+  }
+  if (requireZeroOperatorAccess && operatorAccessPolicy !== 'zero-ssh-zero-ssm-imds-v2') {
+    return {
+      valid: false,
+      reason: 'sev_snp_operator_access_policy_not_locked',
+      observedOperatorAccessPolicy: operatorAccessPolicy
+    };
+  }
+
+  const actualReportData = report.subarray(0x050, 0x090);
+  const expectedV1 = crypto
     .createHash('sha512')
     .update(`paxiom.sev-snp.v1:${enclaveKeyId}:${x25519Pub}`, 'utf8')
     .digest();
-  const actualReportData = report.subarray(0x050, 0x090);
-  if (!crypto.timingSafeEqual(actualReportData, expectedReportData)) {
+  const expectedV2 = guestCodeSha256 && operatorAccessPolicy
+    ? crypto
+        .createHash('sha512')
+        .update(`paxiom.sev-snp.v2:${enclaveKeyId}:${x25519Pub}:${guestCodeSha256}:${operatorAccessPolicy}`, 'utf8')
+        .digest()
+    : null;
+
+  let reportDataScheme = null;
+  if (expectedV2 && crypto.timingSafeEqual(actualReportData, expectedV2)) {
+    reportDataScheme = 'paxiom.sev-snp.v2';
+  } else if (!guestCodeSha256 && crypto.timingSafeEqual(actualReportData, expectedV1)) {
+    reportDataScheme = 'paxiom.sev-snp.v1';
+  } else {
     return { valid: false, reason: 'sev_snp_report_data_key_binding_mismatch' };
   }
 
@@ -325,6 +363,9 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
     policyHex: '0x' + guestPolicy.toString(16),
     launchMeasurementHex,
     reportedTcbHex: report.subarray(0x180, 0x188).toString('hex'),
+    reportDataScheme,
+    guestCodeSha256,
+    operatorAccessPolicy,
     enclaveKeyId
   };
 }
@@ -392,6 +433,8 @@ export async function fetchAndVerifyEnclaveAttestation({
   requireHardwareTee = true,
   maxAllowedVmpl = 0,
   expectedLaunchMeasurementHex = null,
+  expectedGuestCodeSha256 = null,
+  requireZeroOperatorAccess = false,
   fetchImpl = globalThis.fetch
 } = {}) {
   const base = paxiomApiUrl.replace(/\/+$/, '');
@@ -409,7 +452,12 @@ export async function fetchAndVerifyEnclaveAttestation({
   const descriptor = await encKeyRes.json();
   const authoritySignatureVerification = verifyEnclaveKeyDescriptor(descriptor, trustedKeys);
   const hardwareTeeVerification = descriptor.hardwareAttestation
-    ? verifyAmdSevSnpAttestationOffline(descriptor, { maxAllowedVmpl, expectedLaunchMeasurementHex })
+    ? verifyAmdSevSnpAttestationOffline(descriptor, {
+        maxAllowedVmpl,
+        expectedLaunchMeasurementHex,
+        expectedGuestCodeSha256,
+        requireZeroOperatorAccess
+      })
     : { valid: false, reason: 'no_hardware_attestation_present' };
 
   const valid =
@@ -761,24 +809,42 @@ export async function executePaxiomAgentHandshake({
  * 4. Verifies `paxiom.receipt.v0` + `encryptedInputSha256` + `encryptedOutputSha256` offline, then unseals reply in RAM.
  */
 export async function executeConfidentialChatCompletion({
-  privateKeyHex,
-  messages,
-  model = 'gpt-4o-mini',
+  privateKeyHex = '',
+  apiKey = '',
+  prompt = '',
+  messages = null,
+  model = 'paxiom-spot-auto',
   maxTokens = 256,
   temperature = 0.2,
   maxSpendAtomic = 3000n,
   requireHardwareTee = true,
   maxAllowedVmpl = 0,
   expectedLaunchMeasurementHex = null,
+  expectedGuestCodeSha256 = null,
+  requireZeroOperatorAccess = false,
   paxiomApiUrl = DEFAULT_PAXIOM_API_URL,
   fetchImpl = globalThis.fetch
 } = {}) {
+  const resolvedMessages = Array.isArray(messages) && messages.length > 0
+    ? messages
+    : prompt
+      ? [{ role: 'user', content: String(prompt) }]
+      : null;
+  if (!resolvedMessages) {
+    throw new Error('Supply messages[] or prompt string for confidential completion.');
+  }
+  if (!apiKey && !privateKeyHex) {
+    throw new Error('Supply apiKey (pxm_live_...) or privateKeyHex (EIP-3009 Base USDC).');
+  }
+
   const base = paxiomApiUrl.replace(/\/+$/, '');
   const attestation = await fetchAndVerifyEnclaveAttestation({
     paxiomApiUrl: base,
     requireHardwareTee,
     maxAllowedVmpl,
     expectedLaunchMeasurementHex,
+    expectedGuestCodeSha256,
+    requireZeroOperatorAccess,
     fetchImpl
   });
   if (!attestation.authoritySignatureVerification.valid) {
@@ -789,7 +855,7 @@ export async function executeConfidentialChatCompletion({
   }
 
   const sealed = sealConfidentialPrompt(
-    { model, messages, max_tokens: maxTokens, temperature },
+    { model, messages: resolvedMessages, max_tokens: maxTokens, temperature },
     {
       enclaveKeyId: attestation.enclaveKeyId,
       enclaveX25519PublicKeyBase64: attestation.x25519PublicKeyBase64
@@ -798,34 +864,47 @@ export async function executeConfidentialChatCompletion({
   const reqBody = JSON.stringify({ confidentialEnvelope: sealed.confidentialEnvelope });
   const chatEndpoint = `${base}/v1/chat/completions`;
 
-  const knock = await fetchImpl(chatEndpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'user-agent': `paxiom-x402-guard/${GUARD_VERSION}` },
-    body: reqBody
-  });
-  const knockText = await knock.text();
-  if (knock.status !== 402) throw new Error(`Expected 402 from ${chatEndpoint}, got ${knock.status}`);
-  const challenge = decodeBase64FlexibleJson(knock.headers.get('payment-required') || '') || JSON.parse(knockText);
-  const check = evaluatePreSignChallenge(challenge, { maxSpendAtomic });
-  if (!check.wireChecksPassed) {
-    throw new Error(`Pre-sign wire guard blocked confidential call: ${check.hazards.join(', ')}`);
+  let paid;
+  if (apiKey) {
+    paid = await fetchImpl(chatEndpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': `paxiom-x402-guard/${GUARD_VERSION}`,
+        authorization: `Bearer ${String(apiKey).trim()}`
+      },
+      body: reqBody
+    });
+  } else {
+    const knock = await fetchImpl(chatEndpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'user-agent': `paxiom-x402-guard/${GUARD_VERSION}` },
+      body: reqBody
+    });
+    const knockText = await knock.text();
+    if (knock.status !== 402) throw new Error(`Expected 402 from ${chatEndpoint}, got ${knock.status}`);
+    const challenge = decodeBase64FlexibleJson(knock.headers.get('payment-required') || '') || JSON.parse(knockText);
+    const check = evaluatePreSignChallenge(challenge, { maxSpendAtomic });
+    if (!check.wireChecksPassed) {
+      throw new Error(`Pre-sign wire guard blocked confidential call: ${check.hazards.join(', ')}`);
+    }
+
+    const signed = signX402Eip3009PaymentHeader({
+      privateKeyHex,
+      acceptSpec: check.selectedAccept,
+      x402Version: check.x402Version
+    });
+
+    paid = await fetchImpl(chatEndpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': `paxiom-x402-guard/${GUARD_VERSION}`,
+        'payment-signature': signed.headerValue
+      },
+      body: reqBody
+    });
   }
-
-  const signed = signX402Eip3009PaymentHeader({
-    privateKeyHex,
-    acceptSpec: check.selectedAccept,
-    x402Version: check.x402Version
-  });
-
-  const paid = await fetchImpl(chatEndpoint, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'user-agent': `paxiom-x402-guard/${GUARD_VERSION}`,
-      'payment-signature': signed.headerValue
-    },
-    body: reqBody
-  });
   const paidText = await paid.text();
   if (paid.status !== 200) {
     throw new Error(`Confidential completion failed (${paid.status}): ${paidText.slice(0, 240)}`);

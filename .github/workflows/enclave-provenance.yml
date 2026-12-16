@@ -1,0 +1,29 @@
+name: Attest SEV-SNP Guest Provenance (SLSA & Sigstore Rekor)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/sev-enclave-guest/**'
+      - '.github/workflows/enclave-provenance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  attest-guest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Syntax check stateless SEV-SNP guest daemon
+        run: |
+          node --check packages/sev-enclave-guest/enclave-daemon.mjs
+          sha256sum packages/sev-enclave-guest/enclave-daemon.mjs
+      - name: Attest guest artifact into GitHub & Linux Foundation Sigstore Rekor
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'packages/sev-enclave-guest/enclave-daemon.mjs'

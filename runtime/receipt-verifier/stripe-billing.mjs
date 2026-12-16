@@ -99,6 +99,17 @@ export const STRIPE_MPP_CREDIT_PACKS = Object.freeze({
   })
 });
 
+export const DEV_TRIAL_PACK = Object.freeze({
+  id: 'dev_trial_200',
+  product: 'universal',
+  name: 'Paxiom GitHub-Verified Developer Trial (200 Credits)',
+  amountUsd: '0.00',
+  unitAmountCents: 0,
+  credits: 200
+});
+
+export const DEFAULT_RELOAD_CHECKOUT_URL = 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_25';
+
 const DEFAULT_STRIPE_API_BASE = 'https://api.stripe.com';
 const DEFAULT_WEBHOOK_TOLERANCE_SEC = 300;
 const MAX_PROCESSED_EVENTS = 4096;
@@ -347,6 +358,7 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
   const claimLocks = new Map();             // sid -> Promise mutex
   const claimedSessionIds = new Set();      // destructive 1-time reveal tracker
   const processedEventIds = new Set();
+  const claimedDevTrialIdentities = new Set();
   let lastStripeRehydrateAtMs = 0;
   let inFlightRehydratePromise = null;
 
@@ -462,10 +474,14 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
       boundedSetAdd(revokedKeyDigests, ev.keyDigest.toLowerCase());
       return;
     }
+    if (ev.op === 'dev_trial_claim' && typeof ev.ghIdentityHash === 'string') {
+      claimedDevTrialIdentities.add(ev.ghIdentityHash);
+      return;
+    }
     if (ev.op === 'upsert' && ev.keyDigest) {
-      const planCfg = STRIPE_PLANS[ev.plan] || STRIPE_MPP_CREDIT_PACKS[ev.plan];
+      const planCfg = STRIPE_PLANS[ev.plan] || STRIPE_MPP_CREDIT_PACKS[ev.plan] || (ev.plan === 'dev_trial_200' ? DEV_TRIAL_PACK : null);
       if (!planCfg) return;
-      const isPrepaid = Boolean(STRIPE_MPP_CREDIT_PACKS[ev.plan]);
+      const isPrepaid = Boolean(STRIPE_MPP_CREDIT_PACKS[ev.plan] || ev.plan === 'dev_trial_200');
       const rec = {
         keyDigest: ev.keyDigest,
         keyPrefix: ev.keyPrefix || 'pxm_live_***',
@@ -602,11 +618,11 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
       }
     }
 
-    const planCfg = STRIPE_PLANS[plan] || STRIPE_MPP_CREDIT_PACKS[plan];
+    const planCfg = STRIPE_PLANS[plan] || STRIPE_MPP_CREDIT_PACKS[plan] || (plan === 'dev_trial_200' ? DEV_TRIAL_PACK : null);
     if (!planCfg) {
       throw new Error(`Unknown plan or credit pack: ${plan}`);
     }
-    const isPrepaid = Boolean(STRIPE_MPP_CREDIT_PACKS[plan]);
+    const isPrepaid = Boolean(STRIPE_MPP_CREDIT_PACKS[plan] || plan === 'dev_trial_200');
     const rawApiKey = typeof pregeneratedApiKey === 'string' && /^pxm_live_[0-9a-f]{48}$/.test(pregeneratedApiKey)
       ? pregeneratedApiKey
       : `pxm_live_${crypto.randomBytes(24).toString('hex')}`;
@@ -1066,7 +1082,8 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
           status: 429,
           error: {
             code: 'prepaid_credits_exhausted',
-            message: `Prepaid credit pack (${matchedRecord.plan}) has 0 credits remaining. Mint a new pack via POST /v1/billing/mpp-credit-pack or subscribe at https://paxiom.org/cloud.html.`
+            message: `Prepaid credit pack (${matchedRecord.plan}) has insufficient credits remaining. Reload instantly via ${DEFAULT_RELOAD_CHECKOUT_URL} or https://paxiom.org/cloud.html#mpp.`,
+            reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
           }
         };
       }
@@ -1406,8 +1423,170 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
     return { ok: true, handled: false, type };
   }
 
+  async function claimDeveloperTrialKey(
+    rawGithubToken,
+    { fetchImpl = globalThis.fetch, nowMs = Date.now() } = {}
+  ) {
+    const cleanTok = typeof rawGithubToken === 'string' ? rawGithubToken.trim() : '';
+    if (!cleanTok || cleanTok.length < 12 || cleanTok.length > 256 || /^pxm_(live|test)_/i.test(cleanTok) || /[\s\r\n]/.test(cleanTok)) {
+      return {
+        ok: false,
+        status: 401,
+        error: {
+          code: 'missing_github_token',
+          message: 'Provide a valid GitHub user token via Authorization: Bearer $(gh auth token) to claim the 200-credit developer trial.',
+          reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
+        }
+      };
+    }
+    if (typeof fetchImpl !== 'function') {
+      return {
+        ok: false,
+        status: 503,
+        error: { code: 'github_verifier_unavailable', message: 'GitHub identity verifier is unavailable.' }
+      };
+    }
+
+    const githubApiBase = String(env.PAXIOM_GITHUB_API_BASE_URL || 'https://api.github.com').replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    let ghRes;
+    let ghUser = null;
+    try {
+      ghRes = await fetchImpl(`${githubApiBase}/user`, {
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${cleanTok}`,
+          accept: 'application/vnd.github+json',
+          'user-agent': 'paxiom-dev-trial-verifier/1.0',
+          'x-github-api-version': '2022-11-28'
+        },
+        redirect: 'error',
+        signal: controller.signal
+      });
+      if (ghRes.status === 200) {
+        ghUser = await ghRes.json();
+      }
+    } catch {
+      return {
+        ok: false,
+        status: 502,
+        error: { code: 'github_verification_unreachable', message: 'Could not reach GitHub API to verify developer account.' }
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!ghRes || ghRes.status !== 200 || !ghUser || typeof ghUser !== 'object') {
+      return {
+        ok: false,
+        status: 401,
+        error: {
+          code: 'github_auth_failed',
+          message: 'GitHub token verification failed (HTTP ' + (ghRes ? ghRes.status : 'err') + '). Pass a live GitHub user token such as $(gh auth token).',
+          reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
+        }
+      };
+    }
+
+    const userId = Number(ghUser.id);
+    if (ghUser.type !== 'User' || !Number.isInteger(userId) || userId <= 0) {
+      return {
+        ok: false,
+        status: 403,
+        error: {
+          code: 'github_user_account_required',
+          message: 'Developer trial requires an individual GitHub User account (not a bot or organization token).',
+          reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
+        }
+      };
+    }
+
+    const minAgeDays = Math.max(1, Number(env.PAXIOM_DEV_TRIAL_MIN_GITHUB_AGE_DAYS ?? 180));
+    const createdMs = Date.parse(String(ghUser.created_at || ''));
+    if (!Number.isFinite(createdMs) || nowMs - createdMs < minAgeDays * 86_400_000) {
+      return {
+        ok: false,
+        status: 403,
+        error: {
+          code: 'github_account_too_new',
+          message: `Developer trial requires a GitHub User account at least ${minAgeDays} days old. Instant $5/$25/$100 prepaid packs are available at https://paxiom.org/cloud.html#mpp.`,
+          reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
+        }
+      };
+    }
+
+    const publicRepos = Number(ghUser.public_repos) || 0;
+    const followers = Number(ghUser.followers) || 0;
+    if (publicRepos < 1 && followers < 1) {
+      return {
+        ok: false,
+        status: 403,
+        error: {
+          code: 'github_activity_required',
+          message: 'Developer trial requires a GitHub account with at least 1 public repository or 1 follower.',
+          reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
+        }
+      };
+    }
+
+    const ghIdentityHash = sha256Hex(`paxiom.gh-trial.v1:${userId}`);
+    if (claimedDevTrialIdentities.has(ghIdentityHash)) {
+      return {
+        ok: false,
+        status: 409,
+        error: {
+          code: 'dev_trial_already_claimed',
+          message: 'This GitHub account has already claimed its one-time 200-credit Paxiom developer trial. Reload instantly via Stripe.',
+          reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
+        }
+      };
+    }
+
+    const maxTrials = Math.max(0, Number(env.PAXIOM_MAX_DEV_TRIALS ?? 150));
+    if (claimedDevTrialIdentities.size >= maxTrials) {
+      return {
+        ok: false,
+        status: 429,
+        error: {
+          code: 'dev_trial_capacity_reached',
+          message: 'The promotional developer trial cohort is currently at capacity. Instant $5/$25/$100 credit packs are available.',
+          reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
+        }
+      };
+    }
+
+    claimedDevTrialIdentities.add(ghIdentityHash);
+    persistMutation({
+      op: 'dev_trial_claim',
+      ghIdentityHash,
+      claimedAt: new Date(nowMs).toISOString()
+    });
+
+    const provisioned = provisionApiKey({
+      plan: 'dev_trial_200',
+      customerId: `gh_trial_${ghIdentityHash.slice(0, 24)}`,
+      nowMs
+    });
+
+    return {
+      ok: true,
+      status: 200,
+      apiKey: provisioned.apiKey,
+      plan: provisioned.record.plan,
+      product: provisioned.record.product,
+      creditsRemaining: provisioned.record.creditsRemaining,
+      microUsdEquivalent: 200_000,
+      openaiBaseUrl: 'https://api.paxiom.org/v1',
+      reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL,
+      note: 'Store this API key securely now; plaintext keys are never stored at rest. Valid directly as OPENAI_API_KEY against https://api.paxiom.org/v1/chat/completions and PAXIOM_API_KEY in @paxiom/x402-guard and paxiom-x402-guard.'
+    };
+  }
+
   return {
     provisionApiKey,
+    claimDeveloperTrialKey,
     claimSessionApiKey: (sid, nowMs) => claimOrResolveSessionApiKey(sid, { fetchImpl: null, nowMs }),
     claimOrResolveSessionApiKey,
     authorizeProductRequest,

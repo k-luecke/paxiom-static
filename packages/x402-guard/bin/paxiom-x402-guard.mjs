@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
 
+import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import {
   DEFAULT_PAXIOM_API_URL,
@@ -55,12 +57,27 @@ function startMcpStdioServer() {
             },
             {
               name: 'paxiom_verify_enclave_attestation',
-              description: 'Fetch and verify Paxiom Ed25519 authority signature plus AMD SEV-SNP physical silicon attestation report (ARK -> ASK -> VLEK, VMPL0, DEBUG=0, SHA-512 REPORT_DATA key binding) offline.',
+              description: 'Fetch and verify Paxiom Ed25519 authority signature plus AMD SEV-SNP physical silicon attestation report (ARK -> ASK -> VLEK, VMPL0, DEBUG=0, SHA-512 REPORT_DATA key and guest-code binding) offline.',
               inputSchema: {
                 type: 'object',
                 properties: {
-                  paxiomApiUrl: { type: 'string', default: DEFAULT_PAXIOM_API_URL }
+                  paxiomApiUrl: { type: 'string', default: DEFAULT_PAXIOM_API_URL },
+                  expectedGuestCodeSha256: { type: 'string' },
+                  requireZeroOperatorAccess: { type: 'boolean', default: false }
                 }
+              }
+            },
+            {
+              name: 'paxiom_confidential_chat',
+              description: 'Execute an end-to-end X25519+AES-256-GCM confidential chat completion inside hardware-attested AMD SEV-SNP (VMPL0) silicon RAM (uses PAXIOM_API_KEY or X402_PRIVATE_KEY from env) and verify the Ed25519 paxiom.receipt.v0 delivery proof offline.',
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  prompt: { type: 'string' },
+                  model: { type: 'string', default: 'paxiom-spot-auto' },
+                  maxTokens: { type: 'number', default: 512 }
+                },
+                required: ['prompt']
               }
             },
             {
@@ -91,11 +108,24 @@ function startMcpStdioServer() {
         }
         if (params?.name === 'paxiom_verify_enclave_attestation') {
           const out = await fetchAndVerifyEnclaveAttestation({
-            paxiomApiUrl: params.arguments?.paxiomApiUrl || DEFAULT_PAXIOM_API_URL
+            paxiomApiUrl: params.arguments?.paxiomApiUrl || DEFAULT_PAXIOM_API_URL,
+            expectedGuestCodeSha256: params.arguments?.expectedGuestCodeSha256 || null,
+            requireZeroOperatorAccess: Boolean(params.arguments?.requireZeroOperatorAccess)
           });
           const compact = { ...out };
           delete compact.descriptor;
           return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(compact, null, 2) }] } });
+        }
+        if (params?.name === 'paxiom_confidential_chat') {
+          const out = await executeConfidentialChatCompletion({
+            apiKey: process.env.PAXIOM_API_KEY || '',
+            privateKeyHex: process.env.X402_PRIVATE_KEY || '',
+            prompt: String(params.arguments?.prompt || ''),
+            model: params.arguments?.model || 'paxiom-spot-auto',
+            maxTokens: Number(params.arguments?.maxTokens) || 512,
+            paxiomApiUrl: process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL
+          });
+          return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] } });
         }
         if (params?.name === 'paxiom_verify_receipt') {
           const out = verifyPaxiomReceiptOffline(params.arguments.receiptHeader, params.arguments.responseBody);
@@ -118,17 +148,26 @@ async function main() {
   if (!cmd || cmd === '--help' || cmd === '-h') {
     console.log(`@paxiom/x402-guard v${GUARD_VERSION} - Pre-sign x402 wire firewall, AMD SEV-SNP verifier & paxiom.receipt.v0 verifier
 Usage:
-  npx @paxiom/x402-guard verify-enclave [https://api.paxiom.org]
+  npx @paxiom/x402-guard verify-enclave [https://api.paxiom.org] [--guest-sha256 <hex>] [--require-zero-operator]
+  npx @paxiom/x402-guard export-snpguest-bundle [./snp-audit] [https://api.paxiom.org]
   npx @paxiom/x402-guard preflight <https://endpoint> [--method GET|POST] [--max-usd 0.10]
-  npx @paxiom/x402-guard confidential-chat "<prompt>"  (reads X402_PRIVATE_KEY from env)
-  npx @paxiom/x402-guard attest [--agent-id my-agent] [--origin https://my-api.com --pay-to 0x...]  (reads X402_PRIVATE_KEY from env)
+  npx @paxiom/x402-guard confidential-chat "<prompt>"  (reads PAXIOM_API_KEY or X402_PRIVATE_KEY from env)
+  npx @paxiom/x402-guard attest [--agent-id my-agent] [--origin https://my-api.com --pay-to 0x...]
   npx @paxiom/x402-guard --mcp`);
     return;
   }
 
   if (cmd === 'verify-enclave') {
-    const apiUrl = args[1] || process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL;
-    const out = await fetchAndVerifyEnclaveAttestation({ paxiomApiUrl: apiUrl });
+    const posArgs = args.slice(1).filter((a, idx, arr) => !a.startsWith('--') && arr[idx - 1] !== '--guest-sha256');
+    const apiUrl = posArgs[0] || process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL;
+    const gIdx = args.indexOf('--guest-sha256');
+    const expectedGuestCodeSha256 = gIdx >= 0 ? args[gIdx + 1] : null;
+    const requireZeroOperatorAccess = args.includes('--require-zero-operator');
+    const out = await fetchAndVerifyEnclaveAttestation({
+      paxiomApiUrl: apiUrl,
+      expectedGuestCodeSha256,
+      requireZeroOperatorAccess
+    });
     const summary = {
       valid: out.valid,
       enclaveKeyId: out.enclaveKeyId,
@@ -140,6 +179,40 @@ Usage:
     };
     console.log(JSON.stringify(summary, null, 2));
     process.exit(out.valid ? 0 : 2);
+  }
+
+  if (cmd === 'export-snpguest-bundle') {
+    const outDir = path.resolve(args[1] || './snp-audit');
+    const apiUrl = (args[2] || process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL).replace(/\/+$/, '');
+    const res = await fetch(`${apiUrl}/v1/x402/enclave/public-key`);
+    if (res.status !== 200) {
+      throw new Error(`Failed to fetch enclave descriptor (${res.status})`);
+    }
+    const desc = await res.json();
+    const hw = desc.hardwareAttestation;
+    if (!hw || !hw.reportBase64) {
+      throw new Error('Enclave response does not include raw AMD SEV-SNP reportBase64.');
+    }
+    const certsDir = path.join(outDir, 'certs');
+    fs.mkdirSync(certsDir, { recursive: true });
+    fs.writeFileSync(path.join(outDir, 'report.bin'), Buffer.from(hw.reportBase64, 'base64'));
+    fs.writeFileSync(path.join(certsDir, 'vlek.pem'), String(hw.vlekPem || '').trim() + '\n');
+    const blocks = String(hw.certChainPem || '').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
+    if (blocks[0]) fs.writeFileSync(path.join(certsDir, 'ask.pem'), blocks[0] + '\n');
+    if (blocks[blocks.length - 1]) fs.writeFileSync(path.join(certsDir, 'ark.pem'), blocks[blocks.length - 1] + '\n');
+    fs.writeFileSync(path.join(outDir, 'descriptor.json'), JSON.stringify(desc, null, 2) + '\n');
+    console.log(JSON.stringify({
+      ok: true,
+      outDir,
+      enclaveKeyId: desc.enclaveKeyId,
+      guestCodeSha256: hw.guestCodeSha256 || null,
+      operatorAccessPolicy: hw.operatorAccessPolicy || null,
+      independentVirTeeCommands: [
+        `snpguest verify certs ${certsDir}`,
+        `snpguest verify attestation ${certsDir} ${path.join(outDir, 'report.bin')}`
+      ]
+    }, null, 2));
+    return;
   }
 
   if (cmd === 'preflight') {
@@ -161,9 +234,10 @@ Usage:
   }
 
   if (cmd === 'confidential-chat') {
+    const apiKey = process.env.PAXIOM_API_KEY || '';
     const pk = process.env.X402_PRIVATE_KEY || '';
-    if (!pk) {
-      console.error('Error: set X402_PRIVATE_KEY in environment (never pass private keys on CLI argv).');
+    if (!apiKey && !pk) {
+      console.error('Error: set PAXIOM_API_KEY (pxm_live_...) or X402_PRIVATE_KEY in environment.');
       process.exit(1);
     }
     const prompt = args[1];
@@ -172,8 +246,9 @@ Usage:
       process.exit(1);
     }
     const out = await executeConfidentialChatCompletion({
+      apiKey,
       privateKeyHex: pk,
-      messages: [{ role: 'user', content: prompt }],
+      prompt,
       paxiomApiUrl: process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL
     });
     console.log(JSON.stringify(out, null, 2));

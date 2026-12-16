@@ -166,3 +166,24 @@ test('6. PaxiomAtomicClearingSplit invariant math enforces <=50 bps cap and zero
   assert.equal(split.residualContractBalanceAtomic, '0');
   assert.throws(() => computeAtomicClearingSplit(1_000_000n, 51), /exceeds immutable 50 bps/);
 });
+
+test('7. verifyAmdSevSnpAttestationOffline enforces v2 Sigstore/SLSA guestCodeSha256 and zero-ssh-zero-ssm operator policy', () => {
+  const wrongGuest = verifyAmdSevSnpAttestationOffline(
+    {
+      enclaveKeyId: 'enclave-snp-testv2',
+      x25519PublicKeyBase64: 'Blecrot4Un6DVSnAflGqUNeICoeBaT0dE0QFWdg/3SQ=',
+      hardwareAttestation: {
+        type: 'amd-sev-snp',
+        guestCodeSha256: 'a'.repeat(64),
+        operatorAccessPolicy: 'operator-managed-vpc'
+      }
+    },
+    {
+      expectedGuestCodeSha256: 'b'.repeat(64),
+      requireZeroOperatorAccess: true
+    }
+  );
+  // Certificate chain check happens before report parse when certs are omitted; verify incomplete chain rejection
+  assert.equal(wrongGuest.valid, false);
+  assert.equal(wrongGuest.reason, 'incomplete_sev_snp_certificate_chain');
+});

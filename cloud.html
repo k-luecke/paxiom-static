@@ -430,6 +430,13 @@ app.add_middleware(
     <h2>3. One-Time Prepaid Credit Packs (1-Click Stripe Checkout &amp; Agent MPP)</h2>
     <p>Prefer pay-as-you-go with zero recurring subscription? Mint a universal <code>pxm_live_...</code> credit key (<code>$5.00</code> for 5,000 credits, <code>$25.00</code> for 30,000 credits, or <code>$100.00</code> for 110,000 credits, valid directly as <code>OPENAI_API_KEY</code> against <code>https://api.paxiom.org/v1/chat/completions</code> as well as Cloud Audit Vault and Signed EVM Pre-Flight) either via 1-click Stripe Card / Apple Pay below or programmatically via Machine Payments Protocol (<code>WWW-Authenticate: Payment method="stripe"</code> / <code>spt_...</code>). For enterprise invoicing or dedicated clearing agreements, contact <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
 
+    <div class="col-block" style="margin-bottom:20px;padding:16px 18px;border:1px solid #d4d4d8;border-radius:8px;background:#fafafa;">
+      <div class="tier-tag" style="margin-bottom:6px;">Instant GitHub-Verified Sandbox &middot; 200 Free Credits (Zero Card Required)</div>
+      <p style="margin:0 0 10px 0;font-size:0.92rem;">Evaluate <code>https://api.paxiom.org/v1/chat/completions</code> and <code>AMD SEV-SNP</code> confidential compute in 3 seconds using an existing GitHub account (<code>&gt;= 180</code> days old; GitHub token is verified once and never stored):</p>
+<pre style="margin:0;">curl -sX POST https://api.paxiom.org/v1/billing/dev-trial \
+  -H "Authorization: Bearer $(gh auth token)"</pre>
+    </div>
+
     <div class="tier-grid" style="margin-bottom:24px;">
       <div class="tier-card">
         <div class="tier-tag">Pack ID: credits_5</div>

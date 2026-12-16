@@ -156,6 +156,120 @@ const demoOutput = JSON.parse(readFileSync(new URL('valid.output.json', EX), 'ut
 const openApiSpec = JSON.parse(
   readFileSync(new URL('../../standards/receipts/v0/openapi.json', import.meta.url), 'utf8')
 );
+
+const PUBLIC_INFERENCE_OPENAPI_PATHS = Object.freeze({
+  '/v1/models': {
+    get: {
+      summary: 'List verified open-weight models available on the OpenAI-compatible Paxiom compute endpoint',
+      responses: { '200': { description: 'OpenAI-compatible model catalog with provenance and TEE metadata' } }
+    }
+  },
+  '/v1/chat/completions': {
+    post: {
+      summary: 'OpenAI-compatible chat completions (supports Bearer pxm_live_..., x402 Base USDC EIP-3009, stream: true SSE, and AMD SEV-SNP sealed confidentialEnvelope)',
+      responses: {
+        '200': { description: 'Chat completion JSON or text/event-stream SSE with Ed25519 paxiom.receipt.v0' },
+        '402': { description: 'x402 v2 PAYMENT-REQUIRED challenge (800 atomic Base USDC entry quote)' }
+      }
+    }
+  },
+  '/v1/x402/enclave/public-key': {
+    get: {
+      summary: 'Fetch active AMD SEV-SNP VMPL0 silicon attestation report, ARK/ASK/VLEK chain, and ephemeral X25519 session key',
+      responses: { '200': { description: 'Ed25519-signed enclave key descriptor with 1,184-byte AMD SEV-SNP hardware attestation' } }
+    }
+  },
+  '/v1/billing/dev-trial': {
+    post: {
+      summary: 'Claim a one-time 200-credit universal pxm_live_... developer trial key using a GitHub User token (>= 180 days old)',
+      responses: {
+        '200': { description: 'Provisioned 200-credit universal pxm_live_... API key' },
+        '409': { description: 'GitHub User ID already claimed trial' }
+      }
+    }
+  }
+});
+
+let cachedAuthorityX402Manifest = null;
+let cachedAuthorityX402ManifestAtMs = 0;
+
+async function buildPublicInferenceX402Manifest(env, fetchImpl) {
+  const nowMs = Date.now();
+  const authorityOrigin = resolveSafeAuthorityUpstreamBase(env && env.PAXIOM_AUTHORITY_UPSTREAM_URL);
+  if (authorityOrigin && typeof fetchImpl === 'function') {
+    if (cachedAuthorityX402Manifest && nowMs - cachedAuthorityX402ManifestAtMs < 15_000) {
+      return cachedAuthorityX402Manifest;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    try {
+      const res = await fetchImpl(`${authorityOrigin}/v1/x402/manifest.json`, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        signal: ctrl.signal
+      });
+      if (res.status === 200) {
+        const json = await res.json();
+        if (json && Array.isArray(json.accepts) && json.accepts.length > 0) {
+          cachedAuthorityX402Manifest = json;
+          cachedAuthorityX402ManifestAtMs = nowMs;
+          return json;
+        }
+      }
+    } catch {
+      // fall through to deterministic static manifest
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const chatPayTo = String(env.PAXIOM_OPENAI_CHAT_PAY_TO || '0x586A64982ee8BC118C8588d8c915A5580A50Dc16').trim();
+  const verifyPayTo = String(env.X402_PAY_TO || '0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4').trim();
+  return {
+    x402Version: 2,
+    provider: 'Paxiom Verified Compute & Delivery Receipts (Driftbound Labs LLC)',
+    documentation: 'https://paxiom.org/cloud.html',
+    keysUri: 'https://api.paxiom.org/.well-known/x402-keys.json',
+    enclaveAttestationUri: 'https://api.paxiom.org/v1/x402/enclave/public-key',
+    accepts: [
+      {
+        scheme: 'exact',
+        network: 'eip155:8453',
+        amount: '800',
+        maxAmountRequired: '800',
+        resource: 'https://api.paxiom.org/v1/chat/completions',
+        method: 'POST',
+        description: 'Drop-in OpenAI /v1/chat/completions endpoint with per-token metering, AMD SEV-SNP confidential enclave support, verified US KYB bare-metal open-weight execution, and Ed25519 paxiom.receipt.v0 verification.',
+        payTo: chatPayTo,
+        maxTimeoutSeconds: 300,
+        asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+        extra: {
+          name: 'USD Coin',
+          version: '2',
+          receiptVersion: 'paxiom.receipt.v0',
+          hardwareTee: 'amd-sev-snp-milan-vmpl0'
+        }
+      },
+      {
+        scheme: 'exact',
+        network: 'eip155:8453',
+        amount: '1000',
+        maxAmountRequired: '1000',
+        resource: 'https://api.paxiom.org/v1/x402/recommend',
+        method: 'GET',
+        description: 'Empirical x402 Seller Trust & Wash-Discounted Quality Ranking Feed with Ed25519 paxiom.receipt.v0.',
+        payTo: verifyPayTo,
+        maxTimeoutSeconds: 300,
+        asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+        extra: {
+          name: 'USD Coin',
+          version: '2',
+          receiptVersion: 'paxiom.receipt.v0'
+        }
+      }
+    ]
+  };
+}
 let llmsTxtContent = '# Paxiom\nhttps://paxiom.org/llms.txt\n';
 try {
   llmsTxtContent = readFileSync(new URL('../../llms.txt', import.meta.url), 'utf8');
@@ -395,6 +509,7 @@ function buildRootServiceIndex(env = process.env) {
       billingKeyStatus: 'GET /v1/billing/key-status',
       billingRotateKey: 'POST /v1/billing/rotate-key',
       billingMppCreditPack: 'POST /v1/billing/mpp-credit-pack',
+      billingDevTrial: 'POST /v1/billing/dev-trial',
       vaultIngest: 'POST /v1/vault/ingest',
       vaultEntries: 'GET /v1/vault/entries',
       vaultExport: 'GET /v1/vault/export',
@@ -2136,6 +2251,15 @@ export function createHandler({
     }
     if (isRead && path === '/openapi.json') {
       if (method === 'GET') stats.discovery.openApiReads += 1;
+      if (isFlagEnabled(env.PAXIOM_PUBLIC_INFERENCE_DISCOVERY_ENABLED)) {
+        return send(res, 200, {
+          ...openApiSpec,
+          paths: {
+            ...(openApiSpec.paths || {}),
+            ...PUBLIC_INFERENCE_OPENAPI_PATHS
+          }
+        });
+      }
       return send(res, 200, openApiSpec);
     }
     if (isRead && path === '/llms.txt') {
@@ -2226,6 +2350,11 @@ export function createHandler({
       });
     }
     if (isRead && (path === '/.well-known/x402.json' || path === '/.well-known/x402')) {
+      if (isFlagEnabled(env.PAXIOM_PUBLIC_INFERENCE_DISCOVERY_ENABLED)) {
+        if (method === 'GET') stats.discovery.x402ManifestReads += 1;
+        const manifest = await buildPublicInferenceX402Manifest(env, fetchImpl);
+        return send(res, 200, manifest);
+      }
       if (!isFlagEnabled(env.X402_ENABLED) || !env.X402_PAY_TO) {
         return send(res, 404, errBody('x402_disabled', 'x402 payment discovery is not enabled on this public reference instance; all routes are free.'));
       }
@@ -2650,6 +2779,41 @@ export function createHandler({
         monthlyQuota: claimed.monthlyQuota,
         note: 'Store this API key securely now; plaintext keys are never stored at rest and cannot be retrieved again.'
       }, { 'cache-control': 'no-store' });
+    }
+    if (method === 'POST' && path === '/v1/billing/dev-trial') {
+      const ip = resolveClientIp(req, env);
+      const rl = checkRateLimit(`billing_dev_trial:${ip}`, 6);
+      if (!rl.allowed) {
+        return send(
+          res,
+          429,
+          { ok: false, error: { code: 'rate_limit_exceeded', message: 'Too many developer trial requests from this IP.' } },
+          { 'Retry-After': String(rl.retryAfterSeconds) }
+        );
+      }
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req);
+      } catch (err) {
+        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        return send(res, 400, errBody('read_error', 'Failed to read request body'));
+      }
+      let parsed = {};
+      if (rawBodyText && rawBodyText.trim()) {
+        try {
+          parsed = JSON.parse(rawBodyText);
+        } catch {
+          return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON when provided.' } });
+        }
+      }
+      const headerTok = extractBearerOrApiKey(req);
+      const ghToken = headerTok || (parsed && typeof parsed.githubToken === 'string' ? parsed.githubToken : '');
+      const trialRes = await keyStore.claimDeveloperTrialKey(ghToken, { fetchImpl });
+      if (!trialRes.ok) {
+        return send(res, trialRes.status, { ok: false, error: trialRes.error }, { 'cache-control': 'no-store' });
+      }
+      const { status: _st, ...payload } = trialRes;
+      return send(res, 200, payload, { 'cache-control': 'no-store' });
     }
 
     // ─── Ed25519-Signed Cold-Iron Vault Replica Sync Routes ───────────────────

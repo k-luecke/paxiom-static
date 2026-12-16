@@ -58,9 +58,13 @@ export function evaluatePreSignChallenge(
 export function verifyAmdSevSnpAttestationOffline(
   descriptor: Record<string, unknown>,
   options?: {
-    allowedProducts?: string[];
-    requireDebugDisabled?: boolean;
-    requireVmplZero?: boolean;
+    trustedArkFingerprintsSha256?: string[];
+    maxAllowedVmpl?: number;
+    expectedLaunchMeasurementHex?: string | null;
+    expectedGuestCodeSha256?: string | null;
+    requireZeroOperatorAccess?: boolean;
+    skipCertTimeCheck?: boolean;
+    nowMs?: number;
   }
 ): {
   valid: boolean;
@@ -76,6 +80,9 @@ export function verifyAmdSevSnpAttestationOffline(
   policyHex?: string;
   launchMeasurementHex?: string;
   reportedTcbHex?: string;
+  reportDataScheme?: string | null;
+  guestCodeSha256?: string | null;
+  operatorAccessPolicy?: string | null;
   enclaveKeyId?: string;
 };
 

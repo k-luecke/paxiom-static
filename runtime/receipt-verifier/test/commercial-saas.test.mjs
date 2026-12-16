@@ -1349,3 +1349,131 @@ test('Ed25519 Cold-Iron Vault Replica fsyncs to local disk, flips durableVaultSt
     rmSync(replicaDir, { recursive: true, force: true });
   }
 });
+
+test('GitHub-verified 200-credit developer trial (POST /v1/billing/dev-trial) enforces >=180d age, 1-claim-per-GitHub-ID durability across restart, global cap, and reloadCheckoutUrl', async () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'paxiom-dev-trial-'));
+  const mockUsersByToken = {
+    gho_test_young_user_00001: { status: 200, body: { id: 9001, type: 'User', created_at: new Date(Date.now() - 30 * 86_400_000).toISOString(), public_repos: 5, followers: 2 } },
+    gho_test_org_account_0002: { status: 200, body: { id: 9002, type: 'Organization', created_at: '2020-01-01T00:00:00Z', public_repos: 10, followers: 50 } },
+    gho_test_veteran_01_00003: { status: 200, body: { id: 424242, type: 'User', created_at: '2021-05-01T00:00:00Z', public_repos: 3, followers: 1 } },
+    gho_test_vet1_rotated_0004: { status: 200, body: { id: 424242, type: 'User', created_at: '2021-05-01T00:00:00Z', public_repos: 3, followers: 1 } },
+    gho_test_veteran_02_00005: { status: 200, body: { id: 777777, type: 'User', created_at: '2019-02-10T00:00:00Z', public_repos: 0, followers: 4 } }
+  };
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u === 'https://api.github.com/user') {
+      const auth = String((init.headers && (init.headers.authorization || init.headers.Authorization)) || '');
+      const tok = auth.replace(/^Bearer\s+/i, '').trim();
+      const entry = mockUsersByToken[tok];
+      if (!entry) return new Response(JSON.stringify({ message: 'Bad credentials' }), { status: 401 });
+      return new Response(JSON.stringify(entry.body), { status: entry.status, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('Unexpected fetch in dev-trial test: ' + u);
+  };
+
+  const { readFileSync } = await import('node:fs');
+  const env1 = {
+    PAXIOM_STATE_DIR: tmpDir,
+    PAXIOM_MAX_DEV_TRIALS: '1',
+    PAXIOM_PUBLIC_INFERENCE_DISCOVERY_ENABLED: 'true'
+  };
+  let srv1 = createServer({ env: env1, fetchImpl: mockFetch });
+  await new Promise((r) => srv1.listen(0, '127.0.0.1', r));
+  const base1 = `http://127.0.0.1:${srv1.address().port}`;
+
+  let mintedTrialKey = '';
+  try {
+    // 0. Un-stealthed discovery works when PAXIOM_PUBLIC_INFERENCE_DISCOVERY_ENABLED=true
+    const wkRes = await fetch(`${base1}/.well-known/x402.json`);
+    assert.equal(wkRes.status, 200);
+    const wkJson = await wkRes.json();
+    assert.equal(wkJson.x402Version, 2);
+    const chatAccept = wkJson.accepts.find((a) => a.resource === 'https://api.paxiom.org/v1/chat/completions');
+    assert.ok(chatAccept);
+    assert.equal(chatAccept.amount, '800');
+
+    const oaRes = await fetch(`${base1}/openapi.json`);
+    assert.equal(oaRes.status, 200);
+    const oaJson = await oaRes.json();
+    assert.ok(oaJson.paths['/v1/chat/completions']);
+    assert.ok(oaJson.paths['/v1/models']);
+    assert.ok(oaJson.paths['/v1/billing/dev-trial']);
+
+    // 1. Account < 180 days old rejected -> 403
+    const youngRes = await fetch(`${base1}/v1/billing/dev-trial`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer gho_test_young_user_00001' }
+    });
+    assert.equal(youngRes.status, 403);
+    const youngJson = await youngRes.json();
+    assert.equal(youngJson.error.code, 'github_account_too_new');
+    assert.ok(youngJson.error.reloadCheckoutUrl.includes('checkout-redirect?plan=credits_25'));
+
+    // 2. Organization account rejected -> 403
+    const orgRes = await fetch(`${base1}/v1/billing/dev-trial`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer gho_test_org_account_0002' }
+    });
+    assert.equal(orgRes.status, 403);
+    assert.equal((await orgRes.json()).error.code, 'github_user_account_required');
+
+    // 3. Veteran GitHub User (>= 180d) receives 200-credit pxm_live_... key -> 200
+    const okRes = await fetch(`${base1}/v1/billing/dev-trial`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer gho_test_veteran_01_00003' }
+    });
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    assert.equal(okJson.ok, true);
+    assert.equal(okJson.plan, 'dev_trial_200');
+    assert.equal(okJson.product, 'universal');
+    assert.equal(okJson.creditsRemaining, 200);
+    assert.match(okJson.apiKey, /^pxm_live_[0-9a-f]{48}$/);
+    mintedTrialKey = okJson.apiKey;
+
+    // Confirm GitHub token was NEVER written to disk ledger
+    const rawLedger = readFileSync(join(tmpDir, 'commercial-keys.jsonl'), 'utf8');
+    assert.equal(rawLedger.includes('gho_test_veteran_01_00003'), false);
+
+    // 4. Second GitHub user hits PAXIOM_MAX_DEV_TRIALS=1 cap -> 429
+    const capRes = await fetch(`${base1}/v1/billing/dev-trial`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer gho_test_veteran_02_00005' }
+    });
+    assert.equal(capRes.status, 429);
+    assert.equal((await capRes.json()).error.code, 'dev_trial_capacity_reached');
+  } finally {
+    await new Promise((r) => srv1.close(r));
+  }
+
+  // 5. Restart server from disk ledger (higher global cap = 10) -> same GitHub User ID with rotated GitHub token STILL blocked with 409!
+  const env2 = {
+    PAXIOM_STATE_DIR: tmpDir,
+    PAXIOM_MAX_DEV_TRIALS: '10'
+  };
+  const srv2 = createServer({ env: env2, fetchImpl: mockFetch });
+  await new Promise((r) => srv2.listen(0, '127.0.0.1', r));
+  const base2 = `http://127.0.0.1:${srv2.address().port}`;
+  try {
+    const dupRes = await fetch(`${base2}/v1/billing/dev-trial`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer gho_test_vet1_rotated_0004' }
+    });
+    assert.equal(dupRes.status, 409);
+    const dupJson = await dupRes.json();
+    assert.equal(dupJson.error.code, 'dev_trial_already_claimed');
+    assert.ok(dupJson.error.reloadCheckoutUrl.includes('checkout-redirect?plan=credits_25'));
+
+    // Key status works across restart (200 credits intact)
+    const statusRes = await fetch(`${base2}/v1/billing/key-status`, {
+      headers: { authorization: `Bearer ${mintedTrialKey}` }
+    });
+    assert.equal(statusRes.status, 200);
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.plan, 'dev_trial_200');
+    assert.equal(statusJson.remainingQuota, 200);
+  } finally {
+    await new Promise((r) => srv2.close(r));
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

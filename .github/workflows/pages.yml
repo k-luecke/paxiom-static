@@ -51,6 +51,8 @@ jobs:
           npm --prefix runtime/receipt-verifier test
           npm --prefix packages/x402-guard test
           python3 -m unittest discover -s standards/receipts/v0/python/tests
+          python3 -c "import cryptography" 2>/dev/null || pip install --user --break-system-packages --quiet cryptography || pip install --user --quiet cryptography
+          python3 -m unittest discover -s packages/x402-guard/python/tests
       - name: Audit staged Pages surface & internal links (audit L-12)
         run: |
           mkdir -p dist
@@ -64,6 +66,7 @@ jobs:
             --exclude='Dockerfile' \
             --exclude='AUDIT_REPORT.md' \
             --exclude='README.md' \
+            --exclude='SECURITY.md' \
             --exclude='docs/' \
             --exclude='runtime/' \
             --exclude='packages/' \
@@ -153,6 +156,7 @@ jobs:
             --exclude='Dockerfile' \
             --exclude='AUDIT_REPORT.md' \
             --exclude='README.md' \
+            --exclude='SECURITY.md' \
             --exclude='docs/' \
             --exclude='runtime/' \
             --exclude='packages/' \
