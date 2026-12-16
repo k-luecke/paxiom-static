@@ -2157,7 +2157,7 @@ const client = new OpenAI({
 
 const res = await client.chat.completions.create({
   model: 'paxiom-spot-auto',
-  messages: [{ role: 'user', content: 'Route this workload onto verified low-LMP compute.' }]
+  messages: [{ role: 'user', content: 'Summarize verified delivery receipts in one sentence.' }]
 });</pre>` : ''}<h2>Receipt Middleware Quickstart (<code>@paxiom/receipts</code>)</h2><pre>import { withPaxiomReceipt, paxiomCloud } from '@paxiom/receipts';
 
 export default withPaxiomReceipt(handler, {

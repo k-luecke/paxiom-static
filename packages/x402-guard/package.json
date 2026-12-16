@@ -5,7 +5,7 @@
   "description": "Zero-dependency x402 buyer wire firewall, offline AMD SEV-SNP silicon enclave verifier, X25519+AES-256-GCM confidential prompt sealer, and Ed25519 paxiom.receipt.v0 verifier.",
   "type": "module",
   "license": "Apache-2.0",
-  "homepage": "https://paxiom.org/clearing",
+  "homepage": "https://paxiom.org/cloud.html",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/k-luecke/paxiom-static.git",
@@ -47,7 +47,6 @@
     "x402",
     "amd-sev-snp",
     "confidential-computing",
-    "spot-inference",
     "tee",
     "eip-3009",
     "usdc",

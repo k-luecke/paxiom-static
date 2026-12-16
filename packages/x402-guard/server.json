@@ -3,7 +3,7 @@
   "name": "io.github.k-luecke/paxiom-x402-guard",
   "title": "Paxiom x402 Guard & Confidential Enclave Verifier",
   "description": "Pre-sign x402 wire firewall, offline AMD SEV-SNP enclave verifier, and X25519 confidential sealer.",
-  "websiteUrl": "https://paxiom.org/clearing",
+  "websiteUrl": "https://paxiom.org/cloud.html",
   "repository": {
     "url": "https://github.com/k-luecke/paxiom-static",
     "source": "github",

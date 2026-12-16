@@ -1,7 +1,7 @@
 # `@paxiom/x402-guard` (`v0.4.0`)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Clearing Spec](https://img.shields.io/badge/Paxiom-Confidential_Spot_Clearing-18181B)](https://paxiom.org/clearing)
+[![Paxiom Cloud](https://img.shields.io/badge/Paxiom-Verified_Confidential_Compute-18181B)](https://paxiom.org/cloud.html)
 
 Zero-dependency Node.js (`>= 20`) buyer-side pre-sign `x402` wire firewall, offline `AMD SEV-SNP` silicon enclave attestation verifier, client-side `X25519 + HKDF-SHA256 + AES-256-GCM` confidential prompt sealer, offline Ed25519 `paxiom.receipt.v0` verifier, and stdio MCP server.
 
@@ -57,7 +57,7 @@ if (!attestation.valid) {
 // End-to-end X25519+AES-256-GCM sealed prompt + Base USDC EIP-3009 + Ed25519 receipt check
 const result = await executeConfidentialChatCompletion({
   privateKeyHex: process.env.X402_PRIVATE_KEY,
-  prompt: 'Route this confidential workload onto lowest-LMP verified KYB silicon.',
+  prompt: 'Execute this confidential workload on verified KYB hardware.',
   paxiomApiUrl: 'https://api.paxiom.org',
   requireHardwareTee: true
 });
@@ -66,7 +66,7 @@ console.log(result.completion, result.receiptId);
 
 ## Drop-In OpenAI SDK Compatibility (`https://api.paxiom.org/v1`)
 
-For standard OpenAI / Cursor / LangChain workloads using a prepaid Stripe credit key (`pxm_live_...` from [paxiom.org/clearing](https://paxiom.org/clearing)), no custom SDK is required:
+For standard OpenAI / Cursor / LangChain workloads using a prepaid Stripe credit key (`pxm_live_...` from [paxiom.org/cloud.html](https://paxiom.org/cloud.html#mpp)), no custom SDK is required:
 
 ```ts
 import OpenAI from 'openai';
@@ -79,7 +79,7 @@ const client = new OpenAI({
 const stream = await client.chat.completions.create({
   model: 'paxiom-spot-auto',
   stream: true,
-  messages: [{ role: 'user', content: 'Hello from verified low-LMP spot compute.' }]
+  messages: [{ role: 'user', content: 'Hello from verified KYB open-weight compute.' }]
 });
 ```
 
