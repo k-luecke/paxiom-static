@@ -155,6 +155,7 @@ export function executePaxiomAgentHandshake(options: {
 export function executeConfidentialChatCompletion(options: {
   privateKeyHex?: string;
   apiKey?: string;
+  byok?: { provider?: string; apiKey: string; model?: string };
   prompt?: string;
   messages?: Array<{ role: string; content: string }>;
   model?: string;

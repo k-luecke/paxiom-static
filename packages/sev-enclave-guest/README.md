@@ -1,6 +1,6 @@
 # Paxiom Stateless `AMD SEV-SNP` Enclave Guest (`paxiom.sev-snp.v2`)
 
-Stateless, zero-dependency Node.js (`>= 20`) `AMD SEV-SNP` (`VMPL0`) enclave guest daemon ([`enclave-daemon.mjs`](enclave-daemon.mjs), `SHA-256: a659475fc5497f0c01ff20c9877a2f4e997de66604969f3d6b791af7d8ce0aa5`).
+Stateless, zero-dependency Node.js (`>= 20`) `AMD SEV-SNP` (`VMPL0`) enclave guest daemon ([`enclave-daemon.mjs`](enclave-daemon.mjs), `SHA-256: 8257ecfa92d9cd7a99f75a2b7aa8b0ac779bb8f5a26e6829ddcd6258b6668ba3`).
 
 ## Split-Key Trust Architecture & Zero-Operator Lockout
 

@@ -10,6 +10,16 @@ import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+const ENCLAVE_BYOK_ENDPOINTS = Object.freeze({
+  openai: { url: 'https://api.openai.com/v1/chat/completions', wire: 'openai', defaultModel: 'gpt-4o-mini' },
+  anthropic: { url: 'https://api.anthropic.com/v1/messages', wire: 'anthropic', defaultModel: 'claude-sonnet-4-20250514' },
+  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', wire: 'openai', defaultModel: 'anthropic/claude-3.5-sonnet' },
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', wire: 'openai', defaultModel: 'llama-3.3-70b-versatile' },
+  together: { url: 'https://api.together.xyz/v1/chat/completions', wire: 'openai', defaultModel: 'Qwen/Qwen2.5-72B-Instruct-Turbo' },
+  fireworks: { url: 'https://api.fireworks.ai/inference/v1/chat/completions', wire: 'openai', defaultModel: 'accounts/fireworks/models/deepseek-v3' },
+  deepseek: { url: 'https://api.deepseek.com/v1/chat/completions', wire: 'openai', defaultModel: 'deepseek-chat' }
+});
+
 const PORT = Number(process.env.ENCLAVE_PORT || 8791);
 const RPC_TOKEN = String(process.env.PAXIOM_ENCLAVE_RPC_TOKEN || '').trim();
 const ENCLAVE_SEAL_VERSION = 'paxiom.enclave-seal.v1';
@@ -346,27 +356,54 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req, res);
       if (!body) return;
       const { plaintextObj, sealReply } = unsealAndPrepareReply(body.confidentialEnvelope);
+      const byok = plaintextObj?.byok && typeof plaintextObj.byok === 'object' ? plaintextObj.byok : null;
       const up = body.upstream || {};
-      const outPayload = buildUpstreamPayloadFromPlaintext(plaintextObj, up, body.maxOutputTokens);
+      let targetUrl = up.url;
+      let targetHeaders = {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'user-agent': 'paxiom-sev-enclave/2.0',
+        ...(up.headers || {})
+      };
+      let outPayload;
+      let isAnthropicByok = false;
+
+      if (byok && typeof byok.apiKey === 'string' && byok.apiKey.trim().length >= 12) {
+        const prov = ENCLAVE_BYOK_ENDPOINTS[String(byok.provider || 'openai').toLowerCase()];
+        if (!prov) throw new Error('unsupported_enclave_byok_provider');
+        const byokKey = byok.apiKey.trim();
+        delete plaintextObj.byok;
+        targetUrl = prov.url;
+        const baseOut = buildUpstreamPayloadFromPlaintext(plaintextObj, { defaultModel: byok.model || prov.defaultModel }, body.maxOutputTokens);
+        if (prov.wire === 'anthropic') {
+          isAnthropicByok = true;
+          targetHeaders = { 'content-type': 'application/json', 'x-api-key': byokKey, 'anthropic-version': '2023-06-01' };
+          const sys = baseOut.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+          const nonSys = baseOut.messages.filter((m) => m.role !== 'system');
+          outPayload = { model: byok.model || prov.defaultModel, max_tokens: baseOut.max_tokens, ...(sys ? { system: sys } : {}), messages: nonSys };
+        } else {
+          targetHeaders = { 'content-type': 'application/json', authorization: `Bearer ${byokKey}` };
+          outPayload = { ...baseOut, model: byok.model || prov.defaultModel };
+        }
+      } else {
+        outPayload = buildUpstreamPayloadFromPlaintext(plaintextObj, up, body.maxOutputTokens);
+      }
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), Number(up.timeoutMs || 40000));
       let upRes, upText;
       try {
-        upRes = await fetch(up.url, {
+        upRes = await fetch(targetUrl, {
           method: up.method || 'POST',
-          headers: {
-            'content-type': 'application/json',
-            accept: 'application/json',
-            'user-agent': 'paxiom-sev-enclave/2.0',
-            ...(up.headers || {})
-          },
+          headers: targetHeaders,
           body: JSON.stringify(outPayload),
+          redirect: 'error',
           signal: controller.signal
         });
         upText = await upRes.text();
       } finally {
         clearTimeout(timer);
+        targetHeaders = null;
       }
 
       if (upRes.status !== 200) {
@@ -375,6 +412,7 @@ const server = http.createServer(async (req, res) => {
       }
       const upJson = JSON.parse(upText);
       const completionText =
+        (isAnthropicByok && Array.isArray(upJson?.content) ? upJson.content.filter((b) => b?.type === 'text').map((b) => b.text).join('') : null) ??
         upJson?.choices?.[0]?.message?.content ??
         upJson?.completion ??
         upJson?.result ??

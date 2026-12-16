@@ -811,6 +811,7 @@ export async function executePaxiomAgentHandshake({
 export async function executeConfidentialChatCompletion({
   privateKeyHex = '',
   apiKey = '',
+  byok = null,
   prompt = '',
   messages = null,
   model = 'paxiom-spot-auto',
@@ -855,7 +856,13 @@ export async function executeConfidentialChatCompletion({
   }
 
   const sealed = sealConfidentialPrompt(
-    { model, messages: resolvedMessages, max_tokens: maxTokens, temperature },
+    {
+      model,
+      messages: resolvedMessages,
+      max_tokens: maxTokens,
+      temperature,
+      ...(byok && typeof byok === 'object' && byok.apiKey ? { byok } : {})
+    },
     {
       enclaveKeyId: attestation.enclaveKeyId,
       enclaveX25519PublicKeyBase64: attestation.x25519PublicKeyBase64
