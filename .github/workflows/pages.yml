@@ -66,6 +66,7 @@ jobs:
             --exclude='README.md' \
             --exclude='docs/' \
             --exclude='runtime/' \
+            --exclude='packages/' \
             --exclude='standards/receipts/v0/bin/' \
             --exclude='standards/receipts/v0/cjs/' \
             --exclude='standards/receipts/v0/mcp/' \
@@ -154,6 +155,7 @@ jobs:
             --exclude='README.md' \
             --exclude='docs/' \
             --exclude='runtime/' \
+            --exclude='packages/' \
             --exclude='standards/receipts/v0/bin/' \
             --exclude='standards/receipts/v0/cjs/' \
             --exclude='standards/receipts/v0/mcp/' \
