@@ -1,6 +1,6 @@
 # `paxiom-x402-guard` (`0.4.0`)
 
-Zero-dependency Python (`>= 3.10`) pre-sign `x402` wire firewall, offline `AMD SEV-SNP` (`VMPL0`) silicon attestation verifier, `VirTEE/snpguest` raw report bundle exporter, and OpenAI SDK verified-compute helper.
+Zero-dependency Python (`>= 3.10`) pre-sign `x402` wire firewall, offline `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v2`) silicon attestation verifier, `VirTEE/snpguest` raw report bundle exporter, and OpenAI SDK verified-compute helper.
 
 ## Install & CLI Quick Start
 
@@ -23,13 +23,13 @@ paxiom-x402-guard preflight https://api.paxiom.org/v1/chat/completions --method 
 from openai import OpenAI
 
 client = OpenAI(
-    api_key="pxm_live_...",  # Mint via https://paxiom.org/cloud.html#mpp
+    api_key="<OPENAI_API_KEY>",  # Mint in 1 click with MetaMask at https://paxiom.org/cloud.html#credits
     base_url="https://api.paxiom.org/v1",
 )
 
 resp = client.chat.completions.create(
-    model="paxiom-spot-auto",
-    messages=[{"role": "user", "content": "Hello from verified KYB hardware."}],
+    model="paxiom/monad-1",
+    messages=[{"role": "user", "content": "Verify silicon-attested reasoning."}],
 )
 print(resp.choices[0].message.content)
 ```

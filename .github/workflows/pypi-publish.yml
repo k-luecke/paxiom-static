@@ -1,0 +1,34 @@
+name: Publish paxiom-x402-guard to PyPI (OIDC Trusted Publisher)
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  pypi-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Test & build paxiom-x402-guard wheel and sdist
+        working-directory: packages/x402-guard/python
+        run: |
+          python3 -m pip install --upgrade pip build twine cryptography
+          python3 -m unittest discover -s ./tests -v
+          rm -rf dist build *.egg-info
+          python3 -m build
+          python3 -m twine check --strict dist/*
+      - name: Publish to PyPI via GitHub OIDC Trusted Publisher
+        uses: pypa/gh-action-pypi-publish@76f52bc884231f62b9a034ebfe128415bbaabdfc # v1.12.4
+        with:
+          packages-dir: packages/x402-guard/python/dist/
+          skip-existing: true
