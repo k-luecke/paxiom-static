@@ -1427,6 +1427,18 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
     rawGithubToken,
     { fetchImpl = globalThis.fetch, nowMs = Date.now() } = {}
   ) {
+    const maxTrials = Math.max(0, Number(env.PAXIOM_MAX_DEV_TRIALS ?? 0));
+    if (maxTrials <= 0) {
+      return {
+        ok: false,
+        status: 403,
+        error: {
+          code: 'dev_trial_disabled',
+          message: 'Unfunded free trial credits are disabled. Verify live AMD SEV-SNP silicon for $0.00 (npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org), pay per call over x402 Base USDC, use Silicon-Blind BYOK ($0.0005/call), or purchase a $5/$25/$100 prepaid credit pack at https://paxiom.org/cloud.html#mpp.',
+          reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
+        }
+      };
+    }
     const cleanTok = typeof rawGithubToken === 'string' ? rawGithubToken.trim() : '';
     if (!cleanTok || cleanTok.length < 12 || cleanTok.length > 256 || /^pxm_(live|test)_/i.test(cleanTok) || /[\s\r\n]/.test(cleanTok)) {
       return {
@@ -1544,7 +1556,7 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
       };
     }
 
-    const maxTrials = Math.max(0, Number(env.PAXIOM_MAX_DEV_TRIALS ?? 150));
+    // maxTrials already enforced at entry (default 0 unless PAXIOM_MAX_DEV_TRIALS > 0)
     if (claimedDevTrialIdentities.size >= maxTrials) {
       return {
         ok: false,

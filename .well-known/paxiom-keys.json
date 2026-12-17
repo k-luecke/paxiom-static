@@ -6,6 +6,11 @@
       "keyId": "paxiom-live-verifier-key-1",
       "algorithm": "ed25519",
       "publicKey": "hsRfDKd2AWxv0KwTs3gsDLMY7nPtVGky1Tc6NWgSxIY="
+    },
+    {
+      "keyId": "paxiom-live-verifier-k1",
+      "algorithm": "ed25519",
+      "publicKey": "hsRfDKd2AWxv0KwTs3gsDLMY7nPtVGky1Tc6NWgSxIY="
     }
   ]
 }

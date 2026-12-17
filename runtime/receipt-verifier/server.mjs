@@ -1446,6 +1446,12 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     'cf-ipcountry',
     'x-paxiom-signature',
     'x-paxiom-timestamp',
+    'x-paxiom-byok-key',
+    'x-paxiom-byok-provider',
+    'x-paxiom-byok-model',
+    'x-paxiom-2fa-lease',
+    'x-paxiom-2fa-code',
+    'x-paxiom-2fa-policy',
     'user-agent'
   ]) {
     const val = req.headers && req.headers[hName];
@@ -2335,7 +2341,12 @@ export function createHandler({
         version: 'x402-keys.v1',
         issuer: env.PAXIOM_ISSUER_NAME || 'Paxiom Receipt Verifier',
         keys: paxiomKey
-          ? [{ keyId: paxiomKey.keyId, algorithm: 'ed25519', publicKey: paxiomKey.publicKey }]
+          ? [
+              { keyId: paxiomKey.keyId, algorithm: 'ed25519', publicKey: paxiomKey.publicKey },
+              ...(paxiomKey.keyId === 'paxiom-live-verifier-key-1'
+                ? [{ keyId: 'paxiom-live-verifier-k1', algorithm: 'ed25519', publicKey: paxiomKey.publicKey }]
+                : [])
+            ]
           : [],
         witnessKeys: witnessKey
           ? [
@@ -2446,6 +2457,15 @@ export function createHandler({
       }));
     }
     if ((method === 'GET' || method === 'POST') && path === '/v1/billing/checkout-redirect') {
+      if (env && env.PAXIOM_STRIPE_FIAT_COMING_SOON === 'true') {
+        return send(res, 503, {
+          ok: false,
+          error: {
+            code: 'stripe_fiat_coming_soon',
+            message: 'Stripe card/Apple Pay checkout is coming soon. Settle immediately in T+0 Base Mainnet USDC via x402 pay-per-call, mint a $1.00 x402 Bearer Credit Pack (npx -y @paxiom/x402-guard buy-credits), or claim a profit-recycled 5-request GitHub sandbox pack (POST /v1/x402/sandbox/claim).'
+          }
+        }, { 'cache-control': 'no-store' });
+      }
       const ua = String((req.headers && req.headers['user-agent']) || '');
       if (
         method === 'GET' &&
@@ -2553,6 +2573,15 @@ export function createHandler({
       return send(res, sessionRes.status, sessionRes.body);
     }
     if (method === 'POST' && path === '/v1/billing/mpp-credit-pack') {
+      if (env && env.PAXIOM_STRIPE_FIAT_COMING_SOON === 'true') {
+        return send(res, 503, {
+          ok: false,
+          error: {
+            code: 'stripe_fiat_coming_soon',
+            message: 'Stripe MPP fiat checkout is coming soon. Mint an instant T+0 $1.00 x402 Base USDC Bearer Credit Pack via POST /v1/infer/credits/buy (npx -y @paxiom/x402-guard buy-credits).'
+          }
+        }, { 'cache-control': 'no-store' });
+      }
       const ip = resolveClientIp(req, env);
       const rl = checkRateLimit(`billing_mpp:${ip}`, 30);
       if (!rl.allowed) {
@@ -2781,6 +2810,22 @@ export function createHandler({
       }, { 'cache-control': 'no-store' });
     }
     if (method === 'POST' && path === '/v1/billing/dev-trial') {
+      const authUpstream = String((env && env.PAXIOM_AUTHORITY_UPSTREAM_URL) || '').trim().replace(/\/+$/, '');
+      if (authUpstream && !(env && env.PAXIOM_MAX_DEV_TRIALS)) {
+        try {
+          const upSandbox = await fetchImpl(`${authUpstream}/v1/x402/sandbox/claim`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              ...(req.headers?.authorization ? { authorization: String(req.headers.authorization) } : {})
+            }
+          });
+          const sbJson = await upSandbox.json().catch(() => ({ ok: false }));
+          return send(res, upSandbox.status, sbJson, { 'cache-control': 'no-store' });
+        } catch {
+          return send(res, 502, { ok: false, error: { code: 'sandbox_upstream_unreachable', message: 'Authority sandbox controller is temporarily unreachable.' } });
+        }
+      }
       const ip = resolveClientIp(req, env);
       const rl = checkRateLimit(`billing_dev_trial:${ip}`, 6);
       if (!rl.allowed) {

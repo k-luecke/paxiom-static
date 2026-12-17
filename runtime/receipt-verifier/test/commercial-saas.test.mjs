@@ -1477,3 +1477,25 @@ test('GitHub-verified 200-credit developer trial (POST /v1/billing/dev-trial) en
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('POST /v1/billing/dev-trial defaults to disabled (PAXIOM_MAX_DEV_TRIALS=0) so zero unfunded credits can drain working float', async () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'paxiom-dev-trial-disabled-'));
+  const srv = createServer({
+    env: {
+      PAXIOM_STATE_DIR: tmpDir
+    }
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const port = srv.address().port;
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/v1/billing/dev-trial`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ghu_validLookingToken1234567890' }
+    });
+    assert.equal(res.status, 403);
+    const body = await res.json();
+    assert.equal(body.error.code, 'dev_trial_disabled');
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+});

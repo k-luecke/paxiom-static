@@ -304,6 +304,8 @@ footer a { color: var(--muted); }
       <a href="/verify.html">Inspector</a>
       <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html" class="active">Cloud</a>
+      <a href="/benchmarks.html">Benchmarks</a>
+      <a href="/whitepaper.html">Whitepaper</a>
       <a href="/trust-states.html">Trust States</a>
       <a href="/contact.html">Contact</a>
       <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
@@ -341,7 +343,7 @@ footer a { color: var(--muted); }
           <li>1-click CSV (formula-safe) &amp; JSON export for accounting</li>
           <li>SSRF-hardened webhook alerts on tamper or <code>VOID</code></li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="vault_starter"><button type="submit" class="subscribe-btn">Subscribe via Stripe ($49/mo) &rarr;</button></form>
+        <div class="subscribe-btn" style="opacity:0.65;cursor:not-allowed;text-align:center;background:#52525b;color:#ffffff;">Stripe Fiat Checkout Coming Soon (Use x402 USDC Today)</div>
       </div>
 
       <div class="tier-card">
@@ -355,7 +357,7 @@ footer a { color: var(--muted); }
           <li>Paxiom Ed25519-signed JSON compliance bundles</li>
           <li>Real-time Slack/HTTPS alerts on <code>output_hash_mismatch</code> &amp; spoofed tokens</li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="vault_pro"><button type="submit" class="subscribe-btn">Subscribe via Stripe ($199/mo) &rarr;</button></form>
+        <div class="subscribe-btn" style="opacity:0.65;cursor:not-allowed;text-align:center;background:#52525b;color:#ffffff;">Stripe Fiat Checkout Coming Soon (Use x402 USDC Today)</div>
       </div>
     </div>
 
@@ -408,7 +410,7 @@ app.add_middleware(
           <li>Cryptographic <code>jcs-sha256</code> output digest bound on every call</li>
           <li>Verifiable offline via <code>verifyResponseReceipt</code></li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="quant_starter"><button type="submit" class="subscribe-btn">Subscribe via Stripe ($29/mo) &rarr;</button></form>
+        <div class="subscribe-btn" style="opacity:0.65;cursor:not-allowed;text-align:center;background:#52525b;color:#ffffff;">Stripe Fiat Checkout Coming Soon (Use x402 USDC Today)</div>
       </div>
 
       <div class="tier-card">
@@ -421,7 +423,7 @@ app.add_middleware(
           <li>Optional target + calldata static execution audit</li>
           <li>Every response signed with <code>Payment-Receipt</code> &amp; <code>X-Paxiom-Receipt</code></li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="quant_pro"><button type="submit" class="subscribe-btn">Subscribe via Stripe ($79/mo) &rarr;</button></form>
+        <div class="subscribe-btn" style="opacity:0.65;cursor:not-allowed;text-align:center;background:#52525b;color:#ffffff;">Stripe Fiat Checkout Coming Soon (Use x402 USDC Today)</div>
       </div>
     </div>
   </section>
@@ -430,11 +432,27 @@ app.add_middleware(
     <h2>3. One-Time Prepaid Credit Packs (1-Click Stripe Checkout &amp; Agent MPP)</h2>
     <p>Prefer pay-as-you-go with zero recurring subscription? Mint a universal <code>pxm_live_...</code> credit key (<code>$5.00</code> for 5,000 credits, <code>$25.00</code> for 30,000 credits, or <code>$100.00</code> for 110,000 credits, valid directly as <code>OPENAI_API_KEY</code> against <code>https://api.paxiom.org/v1/chat/completions</code> as well as Cloud Audit Vault and Signed EVM Pre-Flight) either via 1-click Stripe Card / Apple Pay below or programmatically via Machine Payments Protocol (<code>WWW-Authenticate: Payment method="stripe"</code> / <code>spt_...</code>). For enterprise invoicing or dedicated clearing agreements, contact <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
 
-    <div class="col-block" style="margin-bottom:20px;padding:16px 18px;border:1px solid #d4d4d8;border-radius:8px;background:#fafafa;">
-      <div class="tier-tag" style="margin-bottom:6px;">Instant GitHub-Verified Sandbox &middot; 200 Free Credits (Zero Card Required)</div>
-      <p style="margin:0 0 10px 0;font-size:0.92rem;">Evaluate <code>https://api.paxiom.org/v1/chat/completions</code> and <code>AMD SEV-SNP</code> confidential compute in 3 seconds using an existing GitHub account (<code>&gt;= 180</code> days old; GitHub token is verified once and never stored):</p>
-<pre style="margin:0;">curl -sX POST https://api.paxiom.org/v1/billing/dev-trial \
-  -H "Authorization: Bearer $(gh auth token)"</pre>
+    <div class="col-block" style="margin-bottom:20px;padding:18px 20px;border:1.5px solid #1e3a8a;border-radius:8px;background:#eff6ff;">
+      <div class="tier-tag" style="margin-bottom:6px;color:#1e3a8a;font-weight:700;">Live Today &middot; T+0 Base Mainnet USDC, $1.00 Bearer Credit Packs, Enclave BYOK &amp; Profit-Recycled GitHub Sandbox</div>
+      <p style="margin:0 0 10px 0;font-size:0.93rem;">Stripe card and Apple Pay fiat billing are <strong>coming soon</strong>. Today, 100% of clearing settles instantly in <code>T+0</code> Base Mainnet USDC with zero chargeback or payout lag, and <strong>30% of realized net clearing spread automatically unlocks free 5-request GitHub developer sandbox packs</strong>:</p>
+<pre style="margin:0;"># 1. Verify live AMD SEV-SNP hardware attestation offline ($0.00)
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org
+
+# 2. Claim a profit-recycled starter sandbox pack (~4-5 Monad-1 calls or 40 BYOK calls; >=180d GitHub User)
+curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"
+
+# 3. Mint a $1.00 x402 Base USDC Bearer Credit Pack (drop-in OPENAI_API_KEY for OpenAI SDK, Cursor, &amp; LiteLLM)
+X402_PRIVATE_KEY=0x... npx -y @paxiom/x402-guard buy-credits
+
+# 4. Enclave-Isolated Bring Your Own Key (BYOK: $0.0005/call, 3-Anchor Email + Phone + Auth App/YubiKey, continuous high-entropy lease + 5m SMS grace alert)
+#    Pass X-Paxiom-2FA-Lease (or inline 6-digit X-Paxiom-2FA-Code), or opt out via X-Paxiom-2FA-Policy: disabled_caller_assumes_key_risk
+curl -sX POST https://api.paxiom.org/v1/chat/completions \
+  -H "Authorization: Bearer $PAXIOM_API_KEY" \
+  -H "X-Paxiom-BYOK-Provider: anthropic" \
+  -H "X-Paxiom-BYOK-Key: $ANTHROPIC_API_KEY" \
+  -H "X-Paxiom-2FA-Lease: $PAXIOM_TRUSTED_LEASE" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"claude-sonnet-4-20250514","messages":[{"role":"user","content":"Hello from SEV-SNP memory."}]}'</pre>
     </div>
 
     <div class="tier-grid" style="margin-bottom:24px;">
@@ -446,7 +464,7 @@ app.add_middleware(
           <li><strong>5,000</strong> universal credits across OpenAI Spot Compute (<code>/v1/chat/completions</code>), Vault &amp; EVM Pre-Flight</li>
           <li>Instant single-read <code>pxm_live_...</code> key reveal with zero monthly commitment</li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_5"><button type="submit" class="subscribe-btn">Buy Starter Pack ($5 one-time) &rarr;</button></form>
+        <div class="subscribe-btn" style="opacity:0.65;cursor:not-allowed;text-align:center;background:#52525b;color:#ffffff;">Stripe Fiat Checkout Coming Soon (Use x402 USDC Today)</div>
       </div>
 
       <div class="tier-card">
@@ -457,7 +475,7 @@ app.add_middleware(
           <li><strong>30,000</strong> universal credits (20% volume bonus) across OpenAI Spot Compute, Vault &amp; EVM Pre-Flight</li>
           <li>Instant single-read <code>pxm_live_...</code> key reveal with zero monthly commitment</li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_25"><button type="submit" class="subscribe-btn">Buy Builder Pack ($25 one-time) &rarr;</button></form>
+        <div class="subscribe-btn" style="opacity:0.65;cursor:not-allowed;text-align:center;background:#52525b;color:#ffffff;">Stripe Fiat Checkout Coming Soon (Use x402 USDC Today)</div>
       </div>
 
       <div class="tier-card">
@@ -468,7 +486,7 @@ app.add_middleware(
           <li><strong>110,000</strong> universal credits across KYB OpenAI Spot Compute (<code>stream: true</code>, <code>32k</code> ctx), Vault &amp; Pre-Flight</li>
           <li>Per-token micro-USD metering with Ed25519 <code>paxiom.receipt.v0</code> on every completion</li>
         </ul>
-        <form class="subscribe-form" method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect"><input type="hidden" name="plan" value="credits_100"><button type="submit" class="subscribe-btn">Buy Enterprise Pack ($100 one-time) &rarr;</button></form>
+        <div class="subscribe-btn" style="opacity:0.65;cursor:not-allowed;text-align:center;background:#52525b;color:#ffffff;">Stripe Fiat Checkout Coming Soon (Use x402 USDC Today)</div>
       </div>
     </div>
 

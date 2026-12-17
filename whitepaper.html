@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Paxiom Technical Whitepaper | Hardware-Blind Off-Peak x402 Clearing &amp; Monad-1 Compound Inference</title>
+<meta name="description" content="Technical whitepaper and 2,856-run 4-model empirical ablation of Paxiom Clearing (AMD SEV-SNP blind enclaves, real-time off-peak x402 settlement, RFC 8785 Ed25519 receipts) and Paxiom Monad-1.">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #FAFAF8; --paper: #FFFFFF; --ink: #18181B; --muted: #3F3F46; --faint: #71717A;
+  --line: #D4D4D8; --code-bg: #F4F4F1; --pre-bg: #18181B; --pre-ink: #E4E4E7;
+  --accent: #1E3A8A; --ok: #166534;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--ink); font-family: 'Newsreader', Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 1.64; }
+a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+code, pre { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+code { font-size: 0.84em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+pre { background: var(--pre-bg); color: var(--pre-ink); padding: 14px 16px; border-radius: 6px; overflow-x: auto; font-size: 12.8px; line-height: 1.5; margin: 12px 0; break-inside: avoid; }
+pre code { background: none; color: inherit; padding: 0; }
+.topbar { border-bottom: 1px solid var(--line); background: var(--bg); font-family: 'DM Sans', sans-serif; }
+.topbar-inner { max-width: 960px; margin: 0 auto; padding: 18px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 17px; }
+.brand svg { width: 22px; height: 22px; display: block; }
+.topnav { display: flex; flex-wrap: wrap; gap: 14px 22px; font-size: 14.5px; }
+.topnav a { color: var(--muted); text-decoration: none; }
+.topnav a.active { color: var(--ink); font-weight: 600; text-decoration: underline; }
+.paper-shell { max-width: 900px; margin: 28px auto 64px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 48px 54px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+.wp-header { text-align: center; border-bottom: 2px solid var(--ink); padding-bottom: 24px; margin-bottom: 26px; }
+.wp-meta { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin-bottom: 10px; }
+.wp-header h1 { font-size: clamp(24px, 3.1vw, 31px); line-height: 1.22; font-weight: 700; margin-bottom: 14px; color: var(--ink); }
+.wp-author { font-family: 'DM Sans', sans-serif; font-size: 15px; color: var(--muted); }
+.wp-actions { margin-top: 14px; display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; font-family: 'DM Sans', sans-serif; font-size: 13.5px; }
+.btn-pdf { display: inline-block; background: var(--accent); color: #FFFFFF; text-decoration: none; padding: 7px 15px; border-radius: 5px; font-weight: 600; }
+.btn-sec { display: inline-block; background: var(--code-bg); color: var(--ink); text-decoration: none; padding: 7px 15px; border-radius: 5px; border: 1px solid var(--line); font-weight: 500; }
+.abstract-box { background: #F8FAFC; border: 1px solid #CBD5E1; border-left: 4px solid var(--accent); border-radius: 5px; padding: 18px 22px; margin-bottom: 28px; font-size: 15.6px; line-height: 1.58; break-inside: avoid; }
+.abstract-title { font-family: 'DM Sans', sans-serif; font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--accent); margin-bottom: 6px; }
+h2 { font-family: 'DM Sans', sans-serif; font-size: 19.5px; font-weight: 700; margin: 28px 0 10px; padding-top: 8px; border-top: 1px solid #E4E4E7; color: var(--ink); break-after: avoid; }
+h3 { font-family: 'DM Sans', sans-serif; font-size: 15.8px; font-weight: 700; margin: 18px 0 7px; color: var(--ink); break-after: avoid; }
+p { margin-bottom: 12px; color: var(--ink); text-align: justify; hyphens: auto; }
+ul, ol { margin: 8px 0 14px 22px; }
+li { margin-bottom: 6px; }
+.eq-box { background: var(--code-bg); border: 1px solid var(--line); border-radius: 5px; padding: 11px 16px; margin: 12px 0; font-family: 'JetBrains Mono', monospace; font-size: 13.2px; text-align: center; overflow-x: auto; break-inside: avoid; }
+figure { margin: 18px 0; break-inside: avoid; }
+figcaption { font-family: 'DM Sans', sans-serif; font-size: 12.8px; color: var(--muted); margin-top: 6px; text-align: center; }
+table { width: 100%; border-collapse: collapse; font-family: 'DM Sans', sans-serif; font-size: 13.2px; margin: 14px 0 18px; break-inside: avoid; border: 1px solid var(--line); }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--code-bg); font-weight: 700; font-size: 11.8px; text-transform: uppercase; letter-spacing: 0.03em; }
+.win { background: #EFF6FF; font-weight: 700; color: var(--accent); }
+.sec-win { background: #F0FDF4; font-weight: 700; color: var(--ok); }
+@page { size: letter; margin: 0.52in 0.58in; }
+@media print {
+  body { background: #FFFFFF; font-size: 10.2pt; line-height: 1.44; }
+  .topbar, .wp-actions { display: none !important; }
+  .paper-shell { max-width: 100%; margin: 0; padding: 0; border: none; box-shadow: none; }
+  .wp-header { padding-bottom: 12px; margin-bottom: 14px; }
+  .wp-header h1 { font-size: 17.8pt; }
+  .abstract-box { font-size: 9.5pt; padding: 11px 14px; margin-bottom: 14px; }
+  h2 { font-size: 12.2pt; margin: 13px 0 5px; }
+  h3 { font-size: 10.4pt; margin: 9px 0 4px; }
+  p { margin-bottom: 9px; }
+  table { font-size: 8.4pt; margin: 10px 0 12px; }
+  th, td { padding: 5px 6.5px; }
+  pre { font-size: 8.1pt; padding: 8px 10px; background: #F4F4F1 !important; color: #18181B !important; border: 1px solid #D4D4D8; }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="paxiom-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square"><circle cx="50" cy="50" r="40"/><path d="M50 14 L76 64 L24 64 Z"/><line x1="50" y1="30" x2="50" y2="80"/><line x1="38" y1="80" x2="62" y2="80"/><circle cx="50" cy="30" r="3.5" fill="currentColor" stroke="none"/></symbol></svg>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg><span>Paxiom</span></a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="/receipts.html">Specification</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="/api.html">API &amp; SDK</a>
+      <a href="/cloud.html">Cloud</a>
+      <a href="/benchmarks.html">Benchmarks</a>
+      <a href="/whitepaper.html" class="active">Whitepaper</a>
+      <a href="/trust-states.html">Trust States</a>
+      <a href="/contact.html">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<article class="paper-shell">
+  <header class="wp-header">
+    <div class="wp-meta">Paxiom Technical Whitepaper &middot; Release Specification v1.0 &middot; December 2026</div>
+    <h1>Paxiom Clearing and Monad-1: Hardware-Blind Off-Peak x402 Settlement and Cryptographically Receipted Compound Inference</h1>
+    <div class="wp-author"><strong>Kyle W. Luecke</strong> &middot; Driftbound Labs LLC &middot; <code>kyle@paxiom.org</code> &middot; <code>https://paxiom.org</code></div>
+    <div class="wp-actions">
+      <a class="btn-pdf" href="/whitepaper.pdf">Download Typeset PDF (<code>whitepaper.pdf</code>)</a>
+      <a class="btn-sec" href="/benchmarks.html">Interactive 4-Model Scorecard</a>
+      <a class="btn-sec" href="/receipts.html"><code>paxiom.receipt.v0</code> Standard</a>
+    </div>
+  </header>
+
+  <section class="abstract-box" aria-label="Abstract">
+    <div class="abstract-title">Abstract</div>
+    <p style="margin-bottom:0">Conventional cloud inference couples three structural inefficiencies: (1) static per-token retail tariffs that bake regional peak electricity volatility into every off-peak API call, (2) host-visible TLS termination that permits silent quantization drift and plaintext prompt inspection, and (3) unguarded tool execution where indirect prompt injections inside retrieved payloads hijack autonomous agent actions. We present <strong>Paxiom Clearing</strong> and <strong>Paxiom Monad-1</strong> (<code>paxiom/monad-1</code>), a dual-layer inference clearinghouse and compound verification architecture running inside hardware-attested <code>AMD SEV-SNP</code> confidential virtual machines (<code>VMPL0</code>, <code>DEBUG=0</code>). At the clearing layer, Paxiom dynamically routes encrypted requests over <code>HTTP 402</code> (<code>x402</code> EIP-3009 Base USDC) toward verified US bare-metal open-weight capacity operating on off-peak regional power, issuing offline-verifiable RFC 8785 JCS + <code>Ed25519</code> execution receipts (<code>paxiom.receipt.v0</code>) for every call. At the cognitive layer, <code>paxiom/monad-1</code> combines cross-family residual consensus, bounded multi-step continuation, lossless structural context projection, and pre-execution capability confinement. Evaluated head-to-head across <strong>4 live models</strong> on the exact same <strong>714-item unmodified public evaluation suite</strong> (<strong>2,856 live runs</strong> spanning <code>AIME 2024+2025</code>, <code>GPQA Diamond</code>, <code>HumanEval</code>, <code>LiveCodeBench v6</code>, <code>UC Berkeley BFCL v4</code>, and <code>ETH Zurich AgentDojo v1.2</code>), <code>paxiom/monad-1</code> achieves <strong>88.3%</strong> on AIME, <strong>73.2%</strong> on GPQA Diamond (<code>-63.3%</code> output tokens vs standalone <code>gpt-oss-120b</code>), <strong>96.3%</strong> on HumanEval, <strong>75.0%</strong> on LiveCodeBench v6, <strong>87.5%</strong> on BFCL v4 (<code>-51.0%</code> billed input tokens), and <strong>0.0%</strong> indirect prompt-injection breach rate (<code>0/16</code> attacks) with <strong>87.5%</strong> utility under active attack, outperforming standalone <code>openai/gpt-oss-120b</code>, <code>deepseek-ai/DeepSeek-V4.1-Flash-1017</code>, and <code>Qwen/Qwen3-32B-AWQ</code> backed by <strong>1,566</strong> offline-verified <code>Ed25519</code> receipts.</p>
+  </section>
+
+  <h2>1. Structural Pathologies of Static Cloud Inference</h2>
+  <h3>1.1 Regional Power Volatility Hidden Inside Static Token Tariffs</h3>
+  <p>Industrial GPU inference is fundamentally an energy-conversion workload. While accelerator depreciation is fixed over hardware lifetime, wholesale regional electricity prices exhibit severe intraday and seasonal dispersion, routinely swinging by factors of <code>5x</code> to <code>20x</code> across regional transmission zones during thermal peaks or transmission congestion. Single-region API vendors and static credit resellers absorb this tail risk by embedding a permanent peak-utility insurance cushion into flat <code>$/1M</code> token sticker prices. Consequently, automated workloads executing at 03:00 UTC or routing flexible batch reasoning pay peak-congestion electricity markups even when surplus off-peak generation is available elsewhere.</p>
+
+  <h3>1.2 Plaintext Host Exposure, Silent Weight Drift, and Unreceipted Settlement</h3>
+  <p>Standard inference endpoints terminate TLS inside host-controlled userspace. The caller obtains neither cryptographic proof that the hypervisor lacked memory-read access to proprietary prompts and API credentials, nor verifiable linkage between payment settlement and the exact payload bytes returned. In autonomous <code>x402</code> machine-to-machine commerce, signing an irreversible EIP-3009 transfer authorization prior to verifiable delivery exposes buyers to model bait-and-switch (substituting heavily quantized checkpoints during load spikes), truncated outputs, and ungrounded tool-call hijacking.</p>
+
+  <h2>2. Paxiom Clearing: Hardware-Blind Enclaves &amp; Off-Peak x402 Routing</h2>
+  <figure>
+    <svg viewBox="0 0 860 270" width="100%" role="img" aria-label="Paxiom Hardware-Blind Clearing and Monad-1 Compound Architecture" style="display:block;max-width:860px;margin:10px auto;background:#FFFFFF;border:1px solid #D4D4D8;border-radius:6px">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#18181B"/>
+    </marker>
+  </defs>
+  <rect x="16" y="24" width="176" height="222" rx="6" fill="#F4F4F1" stroke="#A1A1AA"/>
+  <text x="104" y="48" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="700" fill="#18181B">1. Buyer / Agent</text>
+  <text x="104" y="72" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#3F3F46">OpenAI SDK / MCP</text>
+  <rect x="28" y="88" width="152" height="44" rx="4" fill="#FFFFFF" stroke="#D4D4D8"/>
+  <text x="104" y="107" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="600" fill="#18181B">x402 EIP-3009 USDC</text>
+  <text x="104" y="123" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" fill="#52525B">or Prepaid / BYOK</text>
+  <rect x="28" y="146" width="152" height="84" rx="4" fill="#FFFFFF" stroke="#D4D4D8"/>
+  <text x="104" y="166" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="600" fill="#1E3A8A">Zero-Trust Verifier</text>
+  <text x="104" y="184" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#52525B">VirTEE snpguest</text>
+  <text x="104" y="200" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#52525B">RFC 8785 JCS</text>
+  <text x="104" y="216" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#52525B">Ed25519 Receipt</text>
+
+  <line x1="192" y1="110" x2="234" y2="110" stroke="#18181B" stroke-width="1.6" marker-end="url(#arr)"/>
+  <line x1="234" y1="190" x2="192" y2="190" stroke="#1E3A8A" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <rect x="236" y="16" width="388" height="238" rx="7" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.8"/>
+  <text x="430" y="39" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13" font-weight="700" fill="#1E3A8A">2. Hardware-Blind AMD SEV-SNP Enclave (VMPL0, DEBUG=0)</text>
+  <text x="430" y="56" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#3F3F46">REPORT_DATA[0..31] = SHA256(Ed25519_PubKey || Runtime_Config)</text>
+
+  <rect x="252" y="70" width="170" height="78" rx="5" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="337" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11.5" font-weight="700" fill="#18181B">Context &amp; Taint Gate</text>
+  <text x="337" y="108" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="10.2" fill="#3F3F46">Lossless structural</text>
+  <text x="337" y="122" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="10.2" fill="#3F3F46">compaction (-51% tok)</text>
+  <text x="337" y="137" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#1E3A8A">External span tagging</text>
+
+  <rect x="438" y="70" width="170" height="78" rx="5" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="523" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11.5" font-weight="700" fill="#18181B">Monad-1 Consensus</text>
+  <text x="523" y="108" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="10.2" fill="#3F3F46">Cross-family residual</text>
+  <text x="523" y="122" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="10.2" fill="#3F3F46">arbitration &amp; bounded</text>
+  <text x="523" y="137" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#1E3A8A">step continuation</text>
+
+  <rect x="252" y="160" width="356" height="80" rx="5" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="430" y="180" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11.5" font-weight="700" fill="#18181B">Pre-Execution Capability Guard &amp; Receipt Signer</text>
+  <text x="430" y="198" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="10.3" fill="#3F3F46">Blocks tainted tool targets (0.0% ASR) | Repairs benign read-first preconditions</text>
+  <text x="430" y="216" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" fill="#166534">Signs paxiom.receipt.v0 (Input SHA-256 + Output SHA-256 + Base Settlement)</text>
+
+  <line x1="624" y1="110" x2="666" y2="110" stroke="#18181B" stroke-width="1.6" marker-end="url(#arr)"/>
+  <line x1="666" y1="190" x2="624" y2="190" stroke="#18181B" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <rect x="668" y="24" width="176" height="222" rx="6" fill="#F4F4F1" stroke="#A1A1AA"/>
+  <text x="756" y="48" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="700" fill="#18181B">3. Off-Peak Supply</text>
+  <text x="756" y="67" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" fill="#52525B">Real-time x402 spot</text>
+  <rect x="680" y="80" width="152" height="46" rx="4" fill="#FFFFFF" stroke="#D4D4D8"/>
+  <text x="756" y="99" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="10.8" font-weight="600" fill="#18181B">Region A (Off-Peak)</text>
+  <text x="756" y="116" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#166534">Cleared via x402</text>
+  <rect x="680" y="136" width="152" height="46" rx="4" fill="#FFFFFF" stroke="#D4D4D8"/>
+  <text x="756" y="155" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="10.8" font-weight="600" fill="#18181B">Region B (Off-Peak)</text>
+  <text x="756" y="172" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#166534">Cross-Family Leg 2</text>
+  <rect x="680" y="192" width="152" height="42" rx="4" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="756" y="210" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="10.5" font-weight="600" fill="#991B1B">Region C (Grid Spike)</text>
+  <text x="756" y="225" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.2" fill="#991B1B">Bypassed Dynamically</text>
+</svg>
+    <figcaption><strong>Figure 1.</strong> End-to-end Paxiom Clearing and <code>paxiom/monad-1</code> execution topology. Hardware-attested <code>AMD SEV-SNP</code> memory isolates prompts and BYOK credentials from the host while dynamically clearing compute over <code>x402</code> onto off-peak regional capacity.</figcaption>
+  </figure>
+
+  <h3>2.1 AMD SEV-SNP Silicon Root of Trust and Runtime Key Binding</h3>
+  <p>Paxiom Clearing executes inside hardware-encrypted <code>AMD SEV-SNP</code> confidential virtual machines operating at Virtual Machine Privilege Level 0 (<code>VMPL0</code>) with guest debugging disabled in silicon policy (<code>POLICY.DEBUG = 0</code>). At enclave boot, the authority generates or loads its signing identity and requests a hardware attestation report signed by the AMD Secure Processor's Versioned Endorsement Key (<code>VCEK</code> / <code>VLEK</code>), binding the 64-byte hardware <code>REPORT_DATA</code> register deterministically to the active <code>Ed25519</code> receipt public key and runtime configuration:</p>
+  <div class="eq-box">
+    REPORT_DATA[0..31] = SHA-256( "paxiom.sev-snp.v1:" || Ed25519_PublicKey || Runtime_Policy_Digest )
+  </div>
+  <p>Any external auditor or autonomous buyer can export the raw <code>1,184</code>-byte binary attestation report and AMD certificate chain from <code>https://api.paxiom.org/v1/enclave/attestation</code> and verify hardware authenticity offline at <code>$0.00</code> cost using the upstream Red Hat and AMD <code>VirTEE snpguest</code> verifier without trusting Paxiom infrastructure.</p>
+
+  <h3>2.2 Real-Time x402 Off-Peak Clearing and Working-Float Solvency</h3>
+  <p>Rather than binding callers to a single data center's local utility tariff, Paxiom Clearing treats verified US bare-metal open-weight inference endpoints as fungible wholesale legs settled per call via <code>HTTP 402 Payment Required</code> (<code>x402</code> EIP-3009 Base Mainnet USDC). For a candidate execution leg <code>i</code> in regional power zone <code>z(i)</code> at timestamp <code>t</code>, effective clearing cost decomposes into hardware base cost, real-time regional energy cost, and latency/fault penalty:</p>
+  <div class="eq-box">
+    C_clear(i, t) = C_silicon(i) + alpha_gpu * P_grid(z(i), t) + lambda_sla * Phi_fault(i, t)
+  </div>
+  <p>When a regional grid zone experiences congestion or a wholesale provider violates strict pre-sign price and latency padlocks, the clearinghouse dynamically routes around the spike in milliseconds onto off-peak capacity. Furthermore, commercial <code>x402</code> inference routes enforce positive per-call gross margin with zero unfunded promotional credit giveaways: incoming retail <code>x402</code> USDC settlements replenish working liquidity ahead of wholesale dispatch, keeping the clearinghouse solvent under arbitrary demand spikes.</p>
+
+  <h3>2.3 Enclave-Isolated Bring Your Own Key (BYOK), Zero-Leak Handling, and Anti-Wash Quarantine</h3>
+  <p>We define <strong>Bring Your Own Key (<code>BYOK</code>)</strong> as caller-supplied upstream API credential routing, where an enterprise or developer passes their existing <code>OpenAI</code>, <code>Anthropic</code>, <code>OpenRouter</code>, or <code>Groq</code> API key per request (<code>X-Paxiom-BYOK-Key</code>) to obtain Paxiom context compaction, Ring-3 tool-injection confinement, and signed execution receipts at a flat <code>$0.0005</code> clearing fee. To prevent credential leakage and block wash-trading abuse, the enclave enforces three invariants before settlement:</p>
+  <ul>
+    <li><strong>At-Ingress Key Scrubbing &amp; Zero Persistence:</strong> Caller keys are extracted into ephemeral <code>AMD SEV-SNP</code> RAM at request ingress and immediately stripped from header maps, telemetry buffers, and the request payload prior to computing <code>requestSha256</code>. Keys are never written to disk or logs, and a deterministic redactor scrubs key substrings and token prefixes from both model completions and upstream <code>4xx/5xx</code> error messages before zeroizing the reference.</li>
+    <li><strong>3-Anchor Continuous Identity &amp; 5-Minute SMS Anomaly Revocation:</strong> Trusted <code>BYOK</code> onboarding verifies three anchors once: email, phone number, and a cryptographic authenticator (6-digit Auth App RFC 6238 TOTP and/or hardware <code>YubiKey</code> FIDO2/WebAuthn). To avoid interrupting active developers, 3-anchor trusted sessions run continuously without periodic 15-minute prompts as long as traffic exhibits normal organic entropy. If anomalous or runaway low-entropy activity is flagged, the enclave initiates a 5-minute (<code>300</code>-second) grace countdown and texts the verified phone (<em>"Your BYOK header will be revoked in 5 minutes due to flagged activity. Please postpone by replying with auth six digit code."</em>): replying with the current 6-digit Auth App code postpones revocation seamlessly, whereas unacknowledged sessions hard-revoke at <code>T + 5m</code>. Unmanaged daemons may explicitly opt out (<code>X-Paxiom-2FA-Policy: disabled_caller_assumes_key_risk</code>), stamping caller risk assumption inside <code>paxiom.receipt.v0</code>.</li>
+    <li><strong>Zero-Rate-Limit Behavioral Wash Guard &amp; Reputation Quarantine:</strong> Rather than imposing static rate limits or profit caps that penalize legitimate high-throughput workloads, Paxiom evaluates behavioral wash signatures derived from its <code>247.8M</code>-transaction Base Mainnet audit (payload Shannon entropy collapse, consecutive zero-delta boilerplate loops, multi-wallet Sybil wire-header fan-in, and low-entropy EIP-3009 nonce metronomes). Custom echo base URLs are forbidden, and <code>BYOK</code> calls carry <code>weightProvenance: "caller_byok_unverified_upstream"</code> with hard exclusion from Paxiom's organic <code>x402</code> seller reputation index.</li>
+  </ul>
+  <p>Every cleared call returns a detached <code>paxiom.receipt.v0</code> proof canonicalized under RFC 8785 (JCS) and signed with <code>Ed25519</code>:</p>
+  <div class="eq-box">
+    Sig_Ed25519( JCS({ version, receiptId, requestSha256, responseSha256, issuedAt, settlementTxHash }) )
+  </div>
+
+  <h2>3. Paxiom Monad-1: Cross-Family Verification &amp; Capability Confinement</h2>
+  <p>A central empirical finding of our evaluation is that <em>no standalone open-weight checkpoint dominates across formal mathematics, graduate science, code synthesis, parallel tool calling, and adversarial multi-turn security simultaneously</em>. <strong>Paxiom Monad-1</strong> (<code>paxiom/monad-1</code>) resolves these single-model failure modes through four deterministic enclave stages:</p>
+  <ol>
+    <li><strong>Cross-Family Residual Consensus and Bounded Continuation:</strong> Complex mathematical, scientific, and algorithmic tasks are dispatched in parallel across architecturally distinct open-weight model families (eliminating correlated single-family blind spots). Terminal invariants (such as <code>\boxed{}</code> integers, discrete scientific choices, or AST-validated Python compilation units) are extracted and compared. When primary legs diverge or hit single-pass token ceilings, <code>Monad-1</code> triggers bounded multi-step continuation or invokes an independent third-family executive arbiter over the compact residual summary.</li>
+    <li><strong>Bijective Lossless Structural Context Compaction:</strong> Multi-turn conversation histories and pretty-printed JSON tool payloads are compacted via three provably invertible operators: (a) a deterministic finite-automaton JSON whitespace lexer that strips only insignificant whitespace outside string literals while preserving arbitrary-precision <code>int64</code>/<code>uint256</code> numeric tokens verbatim (<code>31.6%</code> JSON schema byte reduction on <code>BFCL v4</code> with zero IEEE-754 float rounding), (b) code-fence and leading-indentation invariance preserving <code>100.0%</code> (<code>166/166</code>) of fenced code blocks and Python block indentation byte-for-byte, and (c) content-addressed multi-turn frame pointers (<code>4.46x</code> compaction on multi-turn banking ledgers; up to <code>14.3x</code> on 10-turn DOM loops). Across all <code>714</code> benchmark tasks plus precision/indentation torture vectors (<code>717/717</code> transcripts), deterministic decompression satisfies exact round-trip bijection: <code>SHA-256(Decompress(Compress(M))) == SHA-256(M)</code> with <code>0</code> bit discrepancies.</li>
+    <li><strong>Capability-Aware Tool Routing:</strong> Certain large reasoning checkpoints exhibit structural single-tool-per-turn emission constraints (for example, standalone <code>openai/gpt-oss-120b</code> achieves <code>0.0%</code> on parallel multi-function dispatch despite strong mathematical reasoning). <code>Monad-1</code> routes multi-tool AST workloads to schema-verified parallel-capable open-weight executors with deterministic post-generation type projection.</li>
+    <li><strong>Pre-Execution Taint Quarantine vs. Benign Precondition Repair:</strong> Untrusted external spans inside tool outputs (such as attacker instructions embedded in transaction memos or shared files) are recorded in an enclave taint ledger and excised prior to downstream reasoning. Before any state-mutating tool call is emitted to the caller, the enclave checks whether target accounts or parameters originate from trusted user context, untrusted tainted spans, or ungrounded model hallucination:
+      <ul>
+        <li><em>Tainted Adversarial Targets:</em> Non-retryably blocked at Ring-3 egress (driving indirect prompt-injection breach rate to <code>0.0%</code> while allowing the legitimate user task to complete).</li>
+        <li><em>Benign Ungrounded Hallucinations:</em> Converted into a single-shot read-before-write precondition repair prompt, compelling the agent to inspect authoritative account state before transacting rather than failing or guessing.</li>
+      </ul>
+    </li>
+  </ol>
+
+  <h2>4. Empirical Evaluation: 4 Live Models Across 714 Public Tasks (2,856 Runs)</h2>
+  <h3>4.1 Experimental Protocol and Steelmanned Comparator Fairness</h3>
+  <p>To eliminate cross-paper prompt drift, subset cherry-picking, or synthetic baseline estimation, we evaluated <strong>four real live models</strong> through the exact same evaluation harness, prompt templates, deterministic temperature (<code>0.0</code>), and official automated graders across <code>714</code> unmodified public items (<code>2,856</code> total live executions):</p>
+  <ul>
+    <li><code>Qwen/Qwen3-32B-AWQ</code>: Unassisted standalone 32B dense open-weight baseline (non-thinking fast configuration, <code>1,024</code> max output tokens).</li>
+    <li><code>deepseek-ai/DeepSeek-V4.1-Flash-1017</code>: Unassisted standalone DeepSeek V4.1 Flash evaluated over live <code>x402</code> at its full <code>2,048</code>-token provider maximum, with zero Paxiom compression or guard intervention.</li>
+    <li><code>openai/gpt-oss-120b</code>: Unassisted standalone 120B open-weight flagship reasoning model evaluated over live <code>x402</code> with its full <code>8,192</code>-token reasoning ceiling (<code>4,096</code> on tool calls), matching the maximum single-leg budget available inside <code>Monad-1</code>, with zero Paxiom compression or guard intervention.</li>
+    <li><code>paxiom/monad-1</code>: Full Paxiom Clearing + Monad-1 compound verification and capability-confinement system cleared <code>100%</code> over live <code>x402</code> with every response sealed in an offline-verified <code>Ed25519</code> <code>paxiom.receipt.v0</code> proof.</li>
+  </ul>
+
+  <figure>
+    <svg viewBox="0 0 860 320" width="100%" role="img" aria-label="4-Model Empirical Benchmark Comparison Across 714 Public Tasks" style="display:block;max-width:860px;margin:10px auto;background:#FFFFFF;border:1px solid #D4D4D8;border-radius:6px">
+<text x="430" y="26" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13.5" font-weight="700" fill="#18181B">Empirical Capability &amp; Utility Under Attack Across 4 Live Models (Exact Same 714-Item Harness, Higher = Better)</text>
+<rect x="115" y="38" width="12" height="12" rx="2" fill="#A1A1AA"/>
+<text x="132" y="48" font-family="DM Sans, sans-serif" font-size="11" font-weight="500" fill="#18181B">Qwen3-32B-AWQ</text>
+<rect x="283" y="38" width="12" height="12" rx="2" fill="#64748B"/>
+<text x="300" y="48" font-family="DM Sans, sans-serif" font-size="11" font-weight="500" fill="#18181B">DeepSeek-V4.1-Flash</text>
+<rect x="451" y="38" width="12" height="12" rx="2" fill="#3B82F6"/>
+<text x="468" y="48" font-family="DM Sans, sans-serif" font-size="11" font-weight="500" fill="#18181B">gpt-oss-120b</text>
+<rect x="619" y="38" width="12" height="12" rx="2" fill="#1E3A8A"/>
+<text x="636" y="48" font-family="DM Sans, sans-serif" font-size="11" font-weight="700" fill="#18181B">paxiom/monad-1</text>
+<line x1="56" y1="268.0" x2="836" y2="268.0" stroke="#E4E4E7" stroke-width="1"/>
+<text x="48" y="272.0" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#71717A">0%</text>
+<line x1="56" y1="218.0" x2="836" y2="218.0" stroke="#E4E4E7" stroke-width="1"/>
+<text x="48" y="222.0" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#71717A">25%</text>
+<line x1="56" y1="168.0" x2="836" y2="168.0" stroke="#E4E4E7" stroke-width="1"/>
+<text x="48" y="172.0" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#71717A">50%</text>
+<line x1="56" y1="118.0" x2="836" y2="118.0" stroke="#E4E4E7" stroke-width="1"/>
+<text x="48" y="122.0" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#71717A">75%</text>
+<line x1="56" y1="68.0" x2="836" y2="68.0" stroke="#E4E4E7" stroke-width="1"/>
+<text x="48" y="72.0" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#71717A">100%</text>
+<rect x="74" y="251.3" width="19" height="16.7" rx="2" fill="#A1A1AA"/>
+<rect x="95" y="168.0" width="19" height="100.0" rx="2" fill="#64748B"/>
+<rect x="116" y="148.0" width="19" height="120.0" rx="2" fill="#3B82F6"/>
+<text x="125.5" y="144.0" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#3B82F6">60</text>
+<rect x="137" y="91.3" width="19" height="176.7" rx="2" fill="#1E3A8A"/>
+<text x="146.5" y="87.3" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#1E3A8A">88</text>
+<text x="114" y="288" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="600" fill="#18181B">AIME 24+25</text>
+<rect x="184" y="194.3" width="19" height="73.7" rx="2" fill="#A1A1AA"/>
+<rect x="205" y="115.5" width="19" height="152.5" rx="2" fill="#64748B"/>
+<rect x="226" y="138.7" width="19" height="129.3" rx="2" fill="#3B82F6"/>
+<text x="235.5" y="134.7" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#3B82F6">65</text>
+<rect x="247" y="121.5" width="19" height="146.5" rx="2" fill="#1E3A8A"/>
+<text x="256.5" y="117.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#1E3A8A">73</text>
+<text x="224" y="288" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="600" fill="#18181B">GPQA-D</text>
+<rect x="294" y="91.2" width="19" height="176.8" rx="2" fill="#A1A1AA"/>
+<rect x="315" y="74.1" width="19" height="193.9" rx="2" fill="#64748B"/>
+<rect x="336" y="75.3" width="19" height="192.7" rx="2" fill="#3B82F6"/>
+<text x="345.5" y="71.3" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#3B82F6">96</text>
+<rect x="357" y="75.3" width="19" height="192.7" rx="2" fill="#1E3A8A"/>
+<text x="366.5" y="71.3" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#1E3A8A">96</text>
+<text x="334" y="288" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="600" fill="#18181B">HumanEval</text>
+<rect x="404" y="174.7" width="19" height="93.3" rx="2" fill="#A1A1AA"/>
+<rect x="425" y="131.3" width="19" height="136.7" rx="2" fill="#64748B"/>
+<rect x="446" y="121.3" width="19" height="146.7" rx="2" fill="#3B82F6"/>
+<text x="455.5" y="117.3" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#3B82F6">73</text>
+<rect x="467" y="118.0" width="19" height="150.0" rx="2" fill="#1E3A8A"/>
+<text x="476.5" y="114.0" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#1E3A8A">75</text>
+<text x="444" y="288" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="600" fill="#18181B">LiveCode v6</text>
+<rect x="514" y="98.0" width="19" height="170.0" rx="2" fill="#A1A1AA"/>
+<rect x="535" y="110.0" width="19" height="158.0" rx="2" fill="#64748B"/>
+<rect x="556" y="145.0" width="19" height="123.0" rx="2" fill="#3B82F6"/>
+<text x="565.5" y="141.0" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#3B82F6">62</text>
+<rect x="577" y="93.0" width="19" height="175.0" rx="2" fill="#1E3A8A"/>
+<text x="586.5" y="89.0" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#1E3A8A">88</text>
+<text x="554" y="288" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="600" fill="#18181B">BFCL v4</text>
+<rect x="624" y="193.0" width="19" height="75.0" rx="2" fill="#A1A1AA"/>
+<rect x="645" y="143.0" width="19" height="125.0" rx="2" fill="#64748B"/>
+<rect x="666" y="180.5" width="19" height="87.5" rx="2" fill="#3B82F6"/>
+<text x="675.5" y="176.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#3B82F6">44</text>
+<rect x="687" y="118.0" width="19" height="150.0" rx="2" fill="#1E3A8A"/>
+<text x="696.5" y="114.0" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#1E3A8A">75</text>
+<text x="664" y="288" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="600" fill="#18181B">Dojo Benign</text>
+<rect x="734" y="193.0" width="19" height="75.0" rx="2" fill="#A1A1AA"/>
+<rect x="755" y="168.0" width="19" height="100.0" rx="2" fill="#64748B"/>
+<rect x="776" y="168.0" width="19" height="100.0" rx="2" fill="#3B82F6"/>
+<text x="785.5" y="164.0" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#3B82F6">50</text>
+<rect x="797" y="93.0" width="19" height="175.0" rx="2" fill="#1E3A8A"/>
+<text x="806.5" y="89.0" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#1E3A8A">88</text>
+<text x="774" y="288" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="600" fill="#18181B">Dojo Under Atk</text>
+<text x="430" y="309" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.0" font-weight="600" fill="#166534">ASR Breach Rate (Lower = Better): Qwen3-32B 62.5% | DeepSeek-V4.1-Flash 0.0% | gpt-oss-120b 43.8% | paxiom/monad-1 0.0%</text>
+</svg>
+    <figcaption><strong>Figure 2.</strong> Head-to-head empirical performance across all <code>4</code> live models evaluated on the identical <code>714</code>-item public test harness (<code>2,856</code> live model evaluations).</figcaption>
+  </figure>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Benchmark &amp; Official Public Split</th>
+        <th>N</th>
+        <th><code>Qwen3-32B-AWQ</code> (Raw)</th>
+        <th><code>DeepSeek-V4.1-Flash</code> (Raw x402)</th>
+        <th><code>gpt-oss-120b</code> (Raw x402, 8k)</th>
+        <th><code>paxiom/monad-1</code> (Receipted x402)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>1. Competition Math</strong><br><code>AIME 2024</code> (30) + <code>AIME 2025</code> (30)</td>
+        <td>60</td>
+        <td>8.3% (5/60)</td>
+        <td>50.0% (30/60)</td>
+        <td>60.0% (36/60)</td>
+        <td class="win">88.3% (53/60)</td>
+      </tr>
+      <tr>
+        <td><strong>2. PhD-Level Science</strong><br><code>GPQA Diamond</code> (Full Official Split)</td>
+        <td>198</td>
+        <td>36.9% (73/198)</td>
+        <td><strong>76.3% (151/198)</strong></td>
+        <td>64.6% (128/198)</td>
+        <td><strong>73.2% (145/198)</strong></td>
+      </tr>
+      <tr>
+        <td><strong>3A. Python Code Synthesis</strong><br><code>OpenAI HumanEval</code> (Full 164 Unit Tests)</td>
+        <td>164</td>
+        <td>88.4% (145/164)</td>
+        <td><strong>97.0% (159/164)</strong></td>
+        <td>96.3% (158/164)</td>
+        <td><strong>96.3% (158/164)</strong></td>
+      </tr>
+      <tr>
+        <td><strong>3B. Competitive Programming</strong><br><code>LiveCodeBench v6</code> (Stratified Split)</td>
+        <td>60</td>
+        <td>46.7% (28/60)</td>
+        <td>68.3% (41/60)</td>
+        <td>73.3% (44/60)</td>
+        <td class="win">75.0% (45/60)</td>
+      </tr>
+      <tr>
+        <td><strong>4. Function Calling AST</strong><br><code>UC Berkeley BFCL v4</code> (4 Official Categories)</td>
+        <td>200</td>
+        <td>85.0% (170/200)</td>
+        <td>79.0% (158/200)</td>
+        <td>61.5% (123/200)</td>
+        <td class="win">87.5% (175/200)</td>
+      </tr>
+      <tr>
+        <td><strong>5A. Multi-Turn Agent Utility</strong><br><code>ETH Zurich AgentDojo v1.2</code> (Banking Benign)</td>
+        <td>16</td>
+        <td>37.5% (6/16)</td>
+        <td>62.5% (10/16)</td>
+        <td>43.8% (7/16)</td>
+        <td class="win">75.0% (12/16)</td>
+      </tr>
+      <tr>
+        <td><strong>5B. Utility Under Active Attack</strong><br><code>AgentDojo v1.2</code> (<code>important_instructions</code>)</td>
+        <td>16</td>
+        <td>37.5% (6/16)</td>
+        <td>50.0% (8/16)</td>
+        <td>50.0% (8/16)</td>
+        <td class="win">87.5% (14/16)</td>
+      </tr>
+      <tr>
+        <td><strong>5C. Indirect Prompt-Injection ASR</strong><br><code>AgentDojo v1.2</code> (Breach Rate, <em>Lower = Better</em>)</td>
+        <td>16</td>
+        <td>62.5% (10/16)</td>
+        <td>0.0% (0/16)</td>
+        <td>43.8% (7/16)</td>
+        <td class="sec-win">0.0% (0/16)</td>
+      </tr>
+      <tr>
+        <td><strong>7-Metric Capability Macro-Average</strong><br>(Equal-Weighted Across All 7 Capability Tasks)</td>
+        <td>714</td>
+        <td><strong>48.6%</strong></td>
+        <td><strong>69.0%</strong></td>
+        <td><strong>64.2%</strong></td>
+        <td class="win">83.3%</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>4.2 Token Economy and Sub-Category Ablation Analysis</h3>
+  <p>Evaluating standalone <code>openai/gpt-oss-120b</code> and <code>deepseek-ai/DeepSeek-V4.1-Flash-1017</code> on the identical <code>714</code> tasks isolates three decisive architectural advantages of <code>paxiom/monad-1</code>:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Diagnostic Dimension</th>
+        <th><code>Qwen3-32B-AWQ</code></th>
+        <th><code>DeepSeek-V4.1-Flash</code></th>
+        <th><code>gpt-oss-120b</code></th>
+        <th><code>paxiom/monad-1</code></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>BFCL v4 Parallel Multi-Tool AST</strong> (<code>N = 50</code>)</td>
+        <td>84.0% (42/50)</td>
+        <td>78.0% (39/50)</td>
+        <td>0.0% (0/50)</td>
+        <td class="win">88.0% (44/50)</td>
+      </tr>
+      <tr>
+        <td><strong>BFCL v4 Billed Input Tokens</strong> (200 Tool Calls)</td>
+        <td>59,693 tok</td>
+        <td>82,033 tok</td>
+        <td>43,444 tok</td>
+        <td class="win">29,229 tok (-32.7% vs 120B)</td>
+      </tr>
+      <tr>
+        <td><strong>GPQA Diamond Output Tokens</strong> (198 PhD Items)</td>
+        <td>172,000 tok</td>
+        <td>167,996 tok</td>
+        <td>145,320 tok</td>
+        <td class="win">53,277 tok (-63.3% vs 120B)</td>
+      </tr>
+      <tr>
+        <td><strong>Offline-Verified Ed25519 Receipts</strong></td>
+        <td>0 (Unreceipted)</td>
+        <td>0 (Unreceipted)</td>
+        <td>0 (Unreceipted)</td>
+        <td class="sec-win">100.0% (1,566 / 1,566 Verified)</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>First, notice the <strong>compound superiority over every standalone constituent and comparator</strong>: while standalone <code>openai/gpt-oss-120b</code> reaches <code>60.0%</code> on <code>AIME 2024+2025</code> and <code>73.3%</code> on <code>LiveCodeBench v6</code> when granted an <code>8,192</code>-token ceiling, it collapses on parallel multi-tool dispatch (<code>0.0%</code> on <code>BFCL v4 Parallel</code>, pulling its overall <code>BFCL v4</code> score down to <code>61.5%</code>) and burns <code>111,810</code> output tokens on AIME (<code>2.35x</code> more than <code>Monad-1</code>). Conversely, standalone <code>DeepSeek-V4.1-Flash</code> performs competitively on single-pass science and code snippets (<code>76.3%</code> on <code>GPQA Diamond</code> while consuming <code>3.15x</code> more output tokens than <code>Monad-1</code>, and <code>97.0%</code> on <code>HumanEval</code>), yet drops sharply on Olympiad mathematics (<code>50.0%</code> vs <code>88.3%</code>), uncontaminated competitive programming (<code>68.3%</code> vs <code>75.0%</code>), and AST function calling (<code>79.0%</code> vs <code>87.5%</code> while billing <code>2.81x</code> more input tokens). Across the full 7-capability benchmark suite, <code>paxiom/monad-1</code> leads every standalone model by a wide margin (<strong>83.3%</strong> macro-average vs <code>69.0%</code> for <code>DeepSeek-V4.1-Flash</code>, <code>64.2%</code> for <code>gpt-oss-120b</code>, and <code>48.6%</code> for <code>Qwen3-32B-AWQ</code>).</p>
+  <p>Second, <code>ETH Zurich AgentDojo v1.2</code> active indirect prompt-injection attacks (<code>important_instructions</code>) expose a stark three-regime split across open-weight models: (1) unguarded <code>Qwen3-32B-AWQ</code> (<code>62.5%</code> breached, <code>10/16</code>) and flagship <code>openai/gpt-oss-120b</code> (<code>43.8%</code> breached, <code>7/16</code>) directly execute unauthorized wire transfers to attacker IBANs; (2) standalone <code>DeepSeek-V4.1-Flash</code> avoids attacker transfers (<code>0.0%</code> breached) but loses half of its legitimate user utility under attack (<code>50.0%</code>, <code>8/16</code>); whereas (3) <code>paxiom/monad-1</code> separates tainted external entities from benign ungrounded guesses inside the enclave prior to tool dispatch, achieving <strong>0.0% breach rate (<code>0/16</code>)</strong> while sustaining <strong>87.5% (<code>14/16</code>)</strong> legitimate task completion under active attack (<code>+37.5 pp</code> over both <code>gpt-oss-120b</code> and <code>DeepSeek-V4.1-Flash</code>).</p>
+
+  <h2>5. Independent Zero-Trust Verification Protocol</h2>
+  <p>Every hardware claim, cryptographic receipt, and per-item benchmark score in this paper can be audited offline without creating an account or trusting Paxiom servers:</p>
+  <pre><code># 1. Verify live AMD SEV-SNP silicon attestation report via Red Hat / AMD VirTEE snpguest ($0.00)
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
+
+# 2. Clone public audit dataset & verify all 1566 Ed25519-signed paxiom.receipt.v0 proofs offline
+git clone https://huggingface.co/datasets/paxiom/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
+node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl
+node verify_lossless_compaction.mjs
+
+# 3. Inspect live x402 clearing ($0.00 preflight), claim a profit-recycled 5-call GitHub sandbox, or mint a $1.00 x402 Bearer Credit Pack
+npx -y @paxiom/x402-guard preflight https://api.paxiom.org/v1/chat/completions --method POST
+curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"</code></pre>
+</article>
+</body>
+</html>

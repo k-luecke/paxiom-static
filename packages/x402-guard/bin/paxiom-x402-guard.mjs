@@ -7,10 +7,12 @@ import readline from 'node:readline';
 import {
   DEFAULT_PAXIOM_API_URL,
   GUARD_VERSION,
+  buyPaxiomCreditPack,
   executeConfidentialChatCompletion,
   executePaxiomAgentHandshake,
   fetchAndVerifyEnclaveAttestation,
   preflightX402Endpoint,
+  verifyAmdSevSnpAttestationOffline,
   verifyPaxiomReceiptOffline
 } from '../src/index.mjs';
 
@@ -182,8 +184,13 @@ Usage:
   }
 
   if (cmd === 'export-snpguest-bundle') {
-    const outDir = path.resolve(args[1] || './snp-audit');
-    const apiUrl = (args[2] || process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL).replace(/\/+$/, '');
+    const a1 = args[1] || '';
+    const a2 = args[2] || '';
+    const firstIsUrl = /^https?:\/\//i.test(a1);
+    const rawUrl = firstIsUrl ? a1 : (/^https?:\/\//i.test(a2) ? a2 : (process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL));
+    const rawDir = firstIsUrl ? (a2 || './snp-bundle') : (a1 || './snp-bundle');
+    const outDir = path.resolve(rawDir);
+    const apiUrl = String(rawUrl).replace(/\/+$/, '');
     const res = await fetch(`${apiUrl}/v1/x402/enclave/public-key`);
     if (res.status !== 200) {
       throw new Error(`Failed to fetch enclave descriptor (${res.status})`);
@@ -195,21 +202,40 @@ Usage:
     }
     const certsDir = path.join(outDir, 'certs');
     fs.mkdirSync(certsDir, { recursive: true });
-    fs.writeFileSync(path.join(outDir, 'report.bin'), Buffer.from(hw.reportBase64, 'base64'));
-    fs.writeFileSync(path.join(certsDir, 'vlek.pem'), String(hw.vlekPem || '').trim() + '\n');
+    const reportBuf = Buffer.from(hw.reportBase64, 'base64');
+    const offlineCheck = verifyAmdSevSnpAttestationOffline(desc, { requireZeroOperatorAccess: false });
+    fs.writeFileSync(path.join(outDir, 'report.bin'), reportBuf);
     const blocks = String(hw.certChainPem || '').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
-    if (blocks[0]) fs.writeFileSync(path.join(certsDir, 'ask.pem'), blocks[0] + '\n');
-    if (blocks[blocks.length - 1]) fs.writeFileSync(path.join(certsDir, 'ark.pem'), blocks[blocks.length - 1] + '\n');
+    for (const targetCertDir of [outDir, certsDir]) {
+      if (hw.vlekPem) {
+        fs.writeFileSync(path.join(targetCertDir, 'vlek.pem'), String(hw.vlekPem).trim() + '\n');
+        if (blocks[0]) fs.writeFileSync(path.join(targetCertDir, 'asvk.pem'), blocks[0] + '\n');
+      }
+      if (hw.vcekPem) {
+        fs.writeFileSync(path.join(targetCertDir, 'vcek.pem'), String(hw.vcekPem).trim() + '\n');
+        if (blocks[0]) fs.writeFileSync(path.join(targetCertDir, 'ask.pem'), blocks[0] + '\n');
+      }
+      if (!hw.vlekPem && !hw.vcekPem && blocks[0]) {
+        fs.writeFileSync(path.join(targetCertDir, 'ask.pem'), blocks[0] + '\n');
+      }
+      if (blocks[blocks.length - 1]) {
+        fs.writeFileSync(path.join(targetCertDir, 'ark.pem'), blocks[blocks.length - 1] + '\n');
+      }
+    }
     fs.writeFileSync(path.join(outDir, 'descriptor.json'), JSON.stringify(desc, null, 2) + '\n');
     console.log(JSON.stringify({
       ok: true,
       outDir,
       enclaveKeyId: desc.enclaveKeyId,
+        x25519PublicKeyBase64: desc.x25519PublicKeyBase64 || null,
+        reportDataKeyBindingVerified: Boolean(offlineCheck?.valid),
+        reportDataScheme: offlineCheck?.reportDataScheme || hw.reportDataBindingScheme || null,
+        reportDataHex: reportBuf.subarray(0x50, 0x90).toString('hex'),
       guestCodeSha256: hw.guestCodeSha256 || null,
       operatorAccessPolicy: hw.operatorAccessPolicy || null,
       independentVirTeeCommands: [
-        `snpguest verify certs ${certsDir}`,
-        `snpguest verify attestation ${certsDir} ${path.join(outDir, 'report.bin')}`
+        `snpguest verify certs ${outDir}`,
+        `snpguest verify attestation ${outDir} ${path.join(outDir, 'report.bin')}`
       ]
     }, null, 2));
     return;
@@ -231,6 +257,18 @@ Usage:
     });
     console.log(JSON.stringify(verdict, null, 2));
     process.exit(verdict.safe ? 0 : 2);
+  }
+
+  if (cmd === 'buy-credits') {
+    const pk = process.env.X402_PRIVATE_KEY || '';
+    if (!pk) {
+      console.error('Error: set X402_PRIVATE_KEY in environment to sign the $1.00 Base USDC EIP-3009 authorization.');
+      process.exit(1);
+    }
+    const apiUrl = args[1] || process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL;
+    const out = await buyPaxiomCreditPack({ privateKeyHex: pk, paxiomApiUrl: apiUrl });
+    console.log(JSON.stringify(out, null, 2));
+    return;
   }
 
   if (cmd === 'confidential-chat') {

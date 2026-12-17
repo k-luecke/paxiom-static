@@ -954,3 +954,60 @@ export function computeAtomicClearingSplit(grossAmountAtomic, feeBps = 10) {
     residualContractBalanceAtomic: '0'
   };
 }
+
+export async function buyPaxiomCreditPack({
+  privateKeyHex,
+  paxiomApiUrl = DEFAULT_PAXIOM_API_URL,
+  fetchImpl = globalThis.fetch
+} = {}) {
+  if (!privateKeyHex) {
+    throw new Error('privateKeyHex (X402_PRIVATE_KEY) is required to mint a $1.00 x402 Base USDC Bearer Credit Pack.');
+  }
+  const base = paxiomApiUrl.replace(/\/+$/, '');
+  const endpoint = `${base}/v1/infer/credits/buy`;
+  const reqBody = JSON.stringify({ pack: 'starter_1usd' });
+
+  const knock = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'user-agent': `paxiom-x402-guard/${GUARD_VERSION}` },
+    body: reqBody
+  });
+  const knockText = await knock.text();
+  if (knock.status !== 402) {
+    throw new Error(`Expected 402 from ${endpoint}, got ${knock.status}`);
+  }
+  const challenge = decodeBase64FlexibleJson(knock.headers.get('payment-required') || '') || JSON.parse(knockText);
+  const check = evaluatePreSignChallenge(challenge, { maxSpendAtomic: 1_050_000n });
+  if (!check.wireChecksPassed) {
+    throw new Error(`Pre-sign wire guard blocked credit pack purchase: ${check.hazards.join(', ')}`);
+  }
+  const signed = signX402Eip3009PaymentHeader({
+    privateKeyHex,
+    acceptSpec: check.selectedAccept,
+    x402Version: check.x402Version || 2
+  });
+  const paidRes = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'user-agent': `paxiom-x402-guard/${GUARD_VERSION}`,
+      [signed.headerName]: signed.headerValue,
+      ...(signed.headerName === 'PAYMENT-SIGNATURE' ? { 'X-PAYMENT': signed.headerValue } : {})
+    },
+    body: reqBody
+  });
+  const paidText = await paidRes.text();
+  if (paidRes.status !== 200) {
+    throw new Error(`Credit pack settlement failed (${paidRes.status}): ${paidText}`);
+  }
+  const body = JSON.parse(paidText);
+  return {
+    ok: true,
+    packId: body.packId,
+    bearerCreditToken: body.bearerCreditToken,
+    creditUnitsAtomic: body.creditUnitsAtomic,
+    expiresAtSec: body.expiresAtSec,
+    openaiBaseUrl: `${base}/v1`,
+    settlementTxHash: body.settlementTxHash || null
+  };
+}

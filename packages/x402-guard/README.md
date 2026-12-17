@@ -33,15 +33,17 @@ npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bu
 snpguest verify certs ./snp-bundle
 snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 
-# 3. Claim a free 200-credit GitHub-verified developer sandbox key (>= 180d GitHub User, token never stored)
-curl -sX POST https://api.paxiom.org/v1/billing/dev-trial \
-  -H "Authorization: Bearer $(gh auth token)"
+# 3. Claim a profit-recycled 5-request GitHub developer sandbox pack (>=180d GitHub User, token never stored)
+curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"
 
-# 4. Execute an AMD SEV-SNP confidential chat completion (via PAXIOM_API_KEY or X402_PRIVATE_KEY)
+# 4. Or mint an instant T+0 $1.00 Base USDC Bearer Credit Pack (drop-in OPENAI_API_KEY for Cursor / OpenAI SDK / LiteLLM)
+X402_PRIVATE_KEY=0x... npx -y @paxiom/x402-guard buy-credits
+
+# 5. Execute an AMD SEV-SNP confidential chat completion (via PAXIOM_API_KEY or X402_PRIVATE_KEY)
 export PAXIOM_API_KEY="pxm_live_..."
 npx -y @paxiom/x402-guard confidential-chat "Summarize ERC-3009 in one sentence."
 
-# 5. Pre-sign x402 wire check ($0.00 unpaid preflight) & stdio MCP server
+# 6. Pre-sign x402 wire check ($0.00 unpaid preflight) & stdio MCP server
 npx -y @paxiom/x402-guard preflight https://api.paxiom.org/v1/chat/completions --method POST
 npx -y @paxiom/x402-guard --mcp
 ```
@@ -74,7 +76,7 @@ console.log(result.completion, result.receiptId);
 
 ## Drop-In OpenAI SDK Compatibility (`https://api.paxiom.org/v1`)
 
-For standard OpenAI / Cursor / LangChain / LiteLLM workloads using a prepaid credit key (`pxm_live_...` from [paxiom.org/cloud.html](https://paxiom.org/cloud.html#mpp) or `POST /v1/billing/dev-trial`), no custom SDK is required:
+For standard OpenAI / Cursor / LangChain / LiteLLM workloads using a prepaid credit key (`pxm_live_...` from [paxiom.org/cloud.html](https://paxiom.org/cloud.html#mpp)), no custom SDK is required:
 
 ```ts
 import OpenAI from 'openai';
