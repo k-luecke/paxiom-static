@@ -62,6 +62,7 @@ th { background: var(--code-bg); font-weight: 600; font-size: 12.2px; text-trans
       <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
       <a href="/benchmarks.html" class="active">Benchmarks</a>
+      <a href="/energy.html">Energy Metrics</a>
       <a href="/whitepaper.html">Whitepaper</a>
       <a href="/trust-states.html">Trust States</a>
       <a href="/contact.html">Contact</a>
@@ -77,6 +78,7 @@ th { background: var(--code-bg); font-weight: 600; font-size: 12.2px; text-trans
     <p>Below are exact apples-to-apples scores for <strong>4 real live models</strong> evaluated on the identical <strong>714-item unmodified public evaluation suite</strong> (<code>temperature = 0.0</code>, steelmanned <code>8,192</code>-token budget for standalone <code>openai/gpt-oss-120b</code> and <code>2,048</code>-token provider max for standalone <code>DeepSeek-V4.1-Flash</code>).</p>
     <div class="cta-row">
       <a class="btn-primary" href="/whitepaper.html">Read Release Technical Whitepaper</a>
+      <a class="btn-outline" href="/energy.html">Wh / Verified Solve Energy Metrics</a>
       <a class="btn-outline" href="/whitepaper.pdf">Download Whitepaper PDF</a>
       <a class="btn-outline" href="/cloud.html#credits">Start via x402 or Prepaid Credits</a>
     </div>
@@ -206,6 +208,7 @@ snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-
 git clone https://github.com/k-luecke/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
 node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl
 node verify_lossless_compaction.mjs
+node verify_energy_efficiency_metrics.mjs
 
 # 3. Claim a profit-recycled 5-call GitHub sandbox or mint an instant T+0 $1.00 x402 USDC Bearer Credit Pack (https://paxiom.org/cloud.html#credits)
 curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"

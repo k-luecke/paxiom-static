@@ -356,6 +356,7 @@ footer a { color: var(--muted); }
       <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
       <a href="/benchmarks.html">Benchmarks</a>
+      <a href="/energy.html">Energy Metrics</a>
       <a href="/whitepaper.html">Whitepaper</a>
       <a href="/trust-states.html">Trust States</a>
       <a href="/contact.html">Contact</a>
@@ -395,6 +396,7 @@ footer a { color: var(--muted); }
       <a class="btn-primary" href="/cloud.html#credits">Mint 1-Click MetaMask OPENAI_API_KEY</a>
       <a class="btn-outline" href="#verify-zero-trust">Verify Silicon &amp; 1,566 Receipts ($0.00)</a>
       <a class="btn-outline" href="/benchmarks.html">4-Model Benchmarks</a>
+      <a class="btn-outline" href="/energy.html">Wh / Solve Energy Standard</a>
       <a class="btn-outline" href="/whitepaper.html">Technical Whitepaper</a>
     </div>
 
@@ -457,7 +459,7 @@ snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-
 
 <span class="c"># 2. Verify all 1,566 Ed25519 benchmark receipts &amp; 3.33x bit-exact lossless bijection offline ($0.00)</span>
 git clone https://github.com/k-luecke/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
-node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node verify_lossless_compaction.mjs
+node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node verify_lossless_compaction.mjs &amp;&amp; node verify_energy_efficiency_metrics.mjs
 
 <span class="c"># 3. Optional: claim a free profit-recycled 5-request GitHub developer sandbox pack (&gt;=180d GitHub User)</span>
 curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"</code></pre>

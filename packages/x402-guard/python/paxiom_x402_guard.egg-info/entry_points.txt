@@ -1,0 +1,2 @@
+[console_scripts]
+paxiom-x402-guard = paxiom_x402_guard.cli:main

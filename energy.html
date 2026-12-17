@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Paxiom Energy Metrics | Why Wh per Verified Solve &amp; Joules per Token Must Replace $/1M Tokens</title>
+<meta name="description" content="Formalizing Joules per Token (J/tok), Watt-Hours per Verified Solve (Wh/Solve), and Grid-Weighted Inference Efficiency across 2,856 live runs and 1,566 Ed25519-signed paxiom.receipt.v0 proofs.">
+<meta property="og:title" content="Paxiom Energy Standard | Watt-Hours per Verified Solve (Wh/Solve) vs. $/1M Tokens">
+<meta property="og:description" content="Across 714 public tasks (2,856 live runs), paxiom/monad-1 reduces physical silicon energy per verified solve by 53.5% (2.15x) suite-wide and 69.6% (3.28x) on AIME Olympiad math, including +4.0% AMD SEV-SNP encryption overhead.">
+<meta property="og:url" content="https://paxiom.org/energy.html">
+<meta property="og:type" content="article">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #FAFAF8;
+  --ink: #18181B;
+  --muted: #52525B;
+  --faint: #71717A;
+  --line: #E4E4E7;
+  --card-bg: #FFFFFF;
+  --code-bg: #F4F4F1;
+  --pre-bg: #18181B;
+  --pre-ink: #E4E4E7;
+  --link: #1E3A8A;
+  --ok: #166534;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+a:hover { color: var(--ink); }
+code, pre { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code { font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+pre { background: var(--pre-bg); color: var(--pre-ink); padding: 16px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.56; margin: 14px 0; }
+pre code { background: none; color: inherit; padding: 0; }
+pre .c { color: #A1A1AA; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 24px 56px; }
+.topbar { border-bottom: 1px solid var(--line); }
+.topbar-inner { max-width: 980px; margin: 0 auto; padding: 18px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 17px; }
+.brand svg { width: 22px; height: 22px; display: block; }
+.topnav { display: flex; flex-wrap: wrap; gap: 14px 20px; font-size: 14.5px; }
+.topnav a { color: var(--muted); text-decoration: none; }
+.topnav a.active { color: var(--ink); font-weight: 600; text-decoration: underline; }
+.topnav a:hover { color: var(--ink); text-decoration: underline; }
+
+.intro { padding: 44px 0 32px; border-bottom: 1px solid var(--line); }
+.eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--faint); margin-bottom: 10px; }
+.intro h1 { font-size: clamp(26px, 3.5vw, 36px); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; margin-bottom: 14px; max-width: 36ch; }
+.intro p { font-size: 16.8px; color: var(--muted); max-width: 76ch; margin-bottom: 13px; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 20px 0 18px; }
+.kpi-card { background: var(--card-bg); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+.kpi-val { font-family: 'JetBrains Mono', monospace; font-size: 18px; font-weight: 700; color: var(--link); margin-bottom: 4px; }
+.kpi-val.green { color: var(--ok); }
+.kpi-label { font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+.sec { padding: 36px 0; border-bottom: 1px solid var(--line); }
+.sec h2 { font-size: 21px; font-weight: 700; margin-bottom: 10px; letter-spacing: -0.01em; }
+.sec h3 { font-size: 16.5px; font-weight: 700; margin: 18px 0 8px; }
+.sec p { color: var(--muted); max-width: 78ch; margin-bottom: 13px; }
+
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+.card { background: var(--card-bg); border: 1px solid var(--line); border-radius: 7px; padding: 18px; }
+.card h3 { margin-top: 0; color: var(--ink); font-size: 15.5px; }
+.card p { font-size: 14.3px; margin-bottom: 0; line-height: 1.56; }
+
+.eq-box {
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--link);
+  border-radius: 5px;
+  padding: 12px 16px;
+  margin: 12px 0 16px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  overflow-x: auto;
+  color: var(--ink);
+}
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; background: var(--card-bg); border: 1px solid var(--line); }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--code-bg); font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 11.8px; text-transform: uppercase; letter-spacing: 0.04em; }
+.win { background: #EFF6FF; font-weight: 700; color: var(--link); }
+.sec-win { background: #F0FDF4; font-weight: 700; color: var(--ok); }
+
+footer { padding: 28px 0 12px; font-size: 14px; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; }
+footer a { color: var(--muted); }
+
+@media (max-width: 860px) {
+  .kpi-grid { grid-template-columns: 1fr 1fr; }
+  .grid3 { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .kpi-grid { grid-template-columns: 1fr; }
+  .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="paxiom-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square"><circle cx="50" cy="50" r="40"/><path d="M50 14 L76 64 L24 64 Z"/><line x1="50" y1="30" x2="50" y2="80"/><line x1="38" y1="80" x2="62" y2="80"/><circle cx="50" cy="30" r="3.5" fill="currentColor" stroke="none"/></symbol></svg>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg><span>Paxiom</span></a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="/receipts.html">Specification</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="/api.html">API &amp; SDK</a>
+      <a href="/cloud.html">Cloud</a>
+      <a href="/benchmarks.html">Benchmarks</a>
+      <a href="/energy.html" class="active">Energy Metrics</a>
+      <a href="/whitepaper.html">Whitepaper</a>
+      <a href="/trust-states.html">Trust States</a>
+      <a href="/contact.html">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="intro">
+    <div class="eyebrow">Physical Inference Efficiency Standard &middot; 2,856 Live Runs &middot; 1,566 Ed25519 Proofs</div>
+    <h1>Why <code>Wh / Verified Solve</code> and <code>Joules / Token</code> Must Replace Flat <code>$/1M Tokens</code>.</h1>
+    <p>Every major AI leaderboard today ranks inference endpoints exclusively on <strong>flat <code>$/1M tokens</code></strong> and <strong><code>tokens/second</code></strong>. Treating tokens as weightless software strings hides three physical laws governing industrial AI compute: (1) idle accelerator base-load power waste, (2) verbose reasoning failure that burns HBM memory-bandwidth energy without solving the task, and (3) orders-of-magnitude regional electricity price dispersion across congested vs. curtailed power grids.</p>
+    <p>Below we formalize a three-tier physical efficiency standard and audit all <strong>2,856 live model evaluations</strong> (<a href="https://github.com/k-luecke/monad-1-verifiable-benchmarks"><code>monad-1-verifiable-benchmarks</code></a>) offline.</p>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-val">0.313 Wh</div>
+        <div class="kpi-label"><code>paxiom/monad-1</code> energy per verified solve across <code>714</code> public tasks (incl. <code>+4%</code> SEV-SNP overhead)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val green">-53.5% (2.15x)</div>
+        <div class="kpi-label">Suite-wide silicon energy reduction per verified solve vs. standalone <code>gpt-oss-120b</code> (<code>0.673 Wh</code>)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val green">-69.6% (3.28x)</div>
+        <div class="kpi-label">Olympiad math (<code>AIME 24+25</code>) energy reduction per solve (<code>0.622 Wh</code> vs. <code>2.043 Wh</code>)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">60x - 200x</div>
+        <div class="kpi-label">Observed real-time wholesale electricity spread between surplus wind hubs (<code>&lt;$1/MWh</code>) and congested peaks</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>1. Three Physical Blind Spots of <code>$/1M Tokens</code> and <code>tokens/sec</code></h2>
+    <div class="grid3">
+      <div class="card">
+        <h3>1. The Idle Silicon Paradox (<code>Watts / (tok/s) = J/tok</code>)</h3>
+        <p>Power is measured in Watts (<code>1 W = 1 J/s</code>). Dividing facility power <code>P(t)</code> by token throughput <code>R(t)</code> cancels time and yields physical energy per token (<code>J/tok</code>). An idle VRAM-loaded 8-GPU node draws <code>700 W - 1,100 W</code> producing <code>0 tok/s</code> (<code>infinity J/tok</code>). Clearing marginal <code>x402</code> demand onto already-spinning underutilized bare-metal GPUs converts wasted standby heat into useful tokens at only the incremental dynamic power delta.</p>
+      </div>
+      <div class="card">
+        <h3>2. Rambling Failure Inflation (<code>J/tok</code> vs. <code>Wh/Solve</code>)</h3>
+        <p>Autoregressive decoding is HBM memory-bandwidth bound, consuming roughly <code>5x</code> more Joules per output token than batch-amortized prompt prefill. A model with cheap <code>J/tok</code> that rambles for <code>3,100</code> decode tokens and outputs an incorrect answer wastes <code>100%</code> of its physical energy. Measuring <strong>Watt-Hours per Verified Solve (<code>Wh/Solve</code>)</strong> penalizes token bloat, hallucination retries, and prompt-injection hijacks simultaneously.</p>
+      </div>
+      <div class="card">
+        <h3>3. Regional Grid Scarcity Asymmetry (<code>$/MWh</code> Dispersion)</h3>
+        <p>One Watt-hour drawn in a transmission-congested primary cloud corridor during a thermal or winter peak (<code>$55 - $200+/MWh</code>, spiking above <code>$1,000/MWh</code> under scarcity) is physically incomparable to one Watt-hour drawn simultaneously in a wind- or solar-rich zone clearing at <code>&lt;$1/MWh</code> or negative curtailment tariffs. Static <code>$/1M</code> sticker prices hide this dispersion behind a permanent peak-risk markup.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>2. The Three-Tier Physical Inference Metric Hierarchy</h2>
+    <p>To evaluate AI inference systems on true physical and economic work delivered rather than raw token volume, benchmarks and procurement desks should report three coupled metrics:</p>
+
+    <div class="eq-box">
+      <strong>Tier 1 (Hardware Conversion Efficiency):</strong><br>
+      E_tok [Joules / token] = ( P_IT_Watts * PUE ) / Throughput_tok_per_sec &nbsp;&nbsp;|&nbsp;&nbsp; Wh_per_1k_tok = E_tok / 3.6
+    </div>
+
+    <div class="eq-box">
+      <strong>Tier 2 (Cognitive Energy Efficiency - Primary Benchmark Figure of Merit):</strong><br>
+      Wh_Solve [Watt-hours / Verified Solve] = ( (N_in * E_prefill + N_out * E_decode) * PUE * M_TEE ) / ( 3600 * N_verified_solves )
+    </div>
+
+    <div class="eq-box">
+      <strong>Tier 3 (Grid-Weighted Marginal Clearing Cost per Verified Solve):</strong><br>
+      C_grid_Solve(z, t) [USD / Verified Solve] = ( Wh_Solve / 1,000,000 ) * P_wholesale_MWh(z, t)
+    </div>
+
+    <p>Notice how <strong>Tier 2 (<code>Wh/Solve</code>)</strong> captures every architectural efficiency gain inside <code>paxiom/monad-1</code>: (a) lossless bijective input compaction (<code>3.33x</code> multi-turn compression; <code>-32.7%</code> billed prefill tokens on <code>BFCL v4</code>), (b) cross-family residual consensus that halts runaway single-model chain-of-thought loops (<code>-63.3%</code> decode tokens on <code>GPQA Diamond</code> and <code>-57.4%</code> total decode tokens on <code>AIME</code> vs. standalone <code>gpt-oss-120b</code>), and (c) pre-execution taint confinement that prevents wasted multi-turn attacker tool loops (<code>0.0%</code> breach rate on <code>AgentDojo</code>).</p>
+  </section>
+
+  <section class="sec">
+    <h2>3. Empirical 4-Model Audit Across 714 Public Tasks (<code>2,856</code> Live Runs)</h2>
+    <p>Using the exact token counts and ground-truth solve outcomes from our public <a href="https://github.com/k-luecke/monad-1-verifiable-benchmarks"><code>2,856</code>-run evaluation corpus</a> under a uniform reference bare-metal 8xH100 SXM5 power envelope (<code>E_prefill = 0.35 J/tok</code>, <code>E_decode = 1.85 J/tok</code>, baseline <code>PUE = 1.25</code>), we steelman the standalone baselines by charging <code>paxiom/monad-1</code> an explicit <strong><code>+4.0%</code> (<code>1.04x</code>) <code>AMD SEV-SNP</code> hardware memory-encryption overhead</strong> and <code>0%</code> TEE overhead on the raw models:</p>
+
+    <div class="card" style="margin: 16px 0;">
+      <svg viewBox="0 0 860 270" width="100%" role="img" aria-label="Watt-Hours per Verified Solve Across 4 Live Models (Lower = Better)" style="display:block;max-width:860px;margin:4px auto;background:#FFFFFF;border:1px solid #E4E4E7;border-radius:6px">
+        <text x="430" y="26" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13.5" font-weight="700" fill="#18181B">Physical Silicon Energy per Verified Solve (Wh / Solve, Lower = More Efficient, Incl. +4% SEV-SNP Tax on Monad-1)</text>
+
+        <text x="210" y="66" text-anchor="end" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="700" fill="#1E3A8A">paxiom/monad-1 (SEV-SNP)</text>
+        <rect x="224" y="50" width="186" height="24" rx="4" fill="#1E3A8A"/>
+        <text x="418" y="66" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#1E3A8A">0.313 Wh / solve (602/714 solves, 0 breaches)</text>
+
+        <text x="210" y="106" text-anchor="end" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="500" fill="#3F3F46">DeepSeek-V4.1-Flash (Raw)</text>
+        <rect x="224" y="90" width="286" height="24" rx="4" fill="#64748B"/>
+        <text x="518" y="106" font-family="JetBrains Mono, monospace" font-size="12" fill="#3F3F46">0.481 Wh / solve (1.54x energy/solve)</text>
+
+        <text x="210" y="146" text-anchor="end" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="500" fill="#3F3F46">Qwen3-32B-AWQ (Raw)</text>
+        <rect x="224" y="130" width="293" height="24" rx="4" fill="#94A3B8"/>
+        <text x="525" y="146" font-family="JetBrains Mono, monospace" font-size="12" fill="#3F3F46">0.492 Wh / solve (1.57x energy/solve, 62.5% ASR)</text>
+
+        <text x="210" y="186" text-anchor="end" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="500" fill="#3F3F46">openai/gpt-oss-120b (Raw 8k)</text>
+        <rect x="224" y="170" width="400" height="24" rx="4" fill="#3B82F6"/>
+        <text x="632" y="186" font-family="JetBrains Mono, monospace" font-size="12" fill="#18181B">0.673 Wh / solve (2.15x energy/solve)</text>
+
+        <line x1="40" y1="214" x2="820" y2="214" stroke="#E4E4E7" stroke-width="1"/>
+        <text x="430" y="238" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.2" font-weight="600" fill="#166534">AIME 2024+2025 Olympiad Math Wh/Solve: Monad-1 0.622 Wh vs. gpt-oss-120b 2.043 Wh (3.28x) vs. DeepSeek 2.102 Wh (3.38x) vs. Qwen3-32B 7.942 Wh (12.77x)</text>
+      </svg>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Benchmark Corpus</th>
+          <th>Model</th>
+          <th>Verified Solves</th>
+          <th>Prefill / Decode Tokens</th>
+          <th>Decode Tok / Solve</th>
+          <th>Joules / Solve</th>
+          <th>Wh / Verified Solve</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td rowspan="4"><strong>All 714 Public Tasks</strong><br>(Full 7-Benchmark Suite)</td>
+          <td><code>paxiom/monad-1</code> (<code>+4%</code> TEE)</td>
+          <td class="win">602 / 714 (0 breaches)</td>
+          <td>136,281 / 256,695</td>
+          <td class="win">426.4</td>
+          <td class="win">1,128.5 J</td>
+          <td class="sec-win">0.313 Wh (-53.5%)</td>
+        </tr>
+        <tr>
+          <td><code>DeepSeek-V4.1-Flash</code></td>
+          <td>557 / 714 (0 breaches)</td>
+          <td>195,368 / 380,080</td>
+          <td>682.4</td>
+          <td>1,731.4 J</td>
+          <td>0.481 Wh</td>
+        </tr>
+        <tr>
+          <td><code>Qwen3-32B-AWQ</code></td>
+          <td>433 / 714 (10 breaches)</td>
+          <td>182,595 / 297,325</td>
+          <td>686.7</td>
+          <td>1,772.4 J</td>
+          <td>0.492 Wh</td>
+        </tr>
+        <tr>
+          <td><code>openai/gpt-oss-120b</code> (8k)</td>
+          <td>504 / 714 (7 breaches)</td>
+          <td>188,971 / 492,643</td>
+          <td>977.5</td>
+          <td>2,424.4 J</td>
+          <td>0.673 Wh (baseline)</td>
+        </tr>
+
+        <tr>
+          <td rowspan="2"><strong>AIME 2024 + 2025</strong><br>(60 Olympiad Math Problems)</td>
+          <td><code>paxiom/monad-1</code> (<code>+4%</code> TEE)</td>
+          <td class="win">53 / 60 (88.3%)</td>
+          <td>9,180 / 47,615</td>
+          <td class="win">898.4</td>
+          <td class="win">2,239.5 J</td>
+          <td class="sec-win">0.622 Wh (-69.6%)</td>
+        </tr>
+        <tr>
+          <td><code>openai/gpt-oss-120b</code> (8k)</td>
+          <td>36 / 60 (60.0%)</td>
+          <td>14,082 / 111,810</td>
+          <td>3,105.8</td>
+          <td>7,353.4 J</td>
+          <td>2.043 Wh (3.28x higher)</td>
+        </tr>
+
+        <tr>
+          <td rowspan="2"><strong>GPQA Diamond</strong><br>(198 PhD Science Questions)</td>
+          <td><code>paxiom/monad-1</code> (<code>+4%</code> TEE)</td>
+          <td class="win">145 / 198 (73.2%)</td>
+          <td>42,966 / 53,277</td>
+          <td class="win">367.4</td>
+          <td class="win">1,018.5 J</td>
+          <td class="sec-win">0.283 Wh (-63.1%)</td>
+        </tr>
+        <tr>
+          <td><code>openai/gpt-oss-120b</code> (8k)</td>
+          <td>128 / 198 (64.6%)</td>
+          <td>61,451 / 145,320</td>
+          <td>1,135.3</td>
+          <td>2,757.8 J</td>
+          <td>0.766 Wh (2.71x higher)</td>
+        </tr>
+
+        <tr>
+          <td rowspan="2"><strong>UC Berkeley BFCL v4</strong><br>(200 AST Function Calls)</td>
+          <td><code>paxiom/monad-1</code> (<code>+4%</code> TEE)</td>
+          <td class="win">175 / 200 (87.5%)</td>
+          <td>29,229 / 13,234</td>
+          <td class="win">75.6</td>
+          <td class="win">257.9 J</td>
+          <td class="sec-win">0.072 Wh (-69.7%)</td>
+        </tr>
+        <tr>
+          <td><code>openai/gpt-oss-120b</code> (4k)</td>
+          <td>123 / 200 (61.5%)</td>
+          <td>43,444 / 37,399</td>
+          <td>304.1</td>
+          <td>857.7 J</td>
+          <td>0.238 Wh (3.31x higher)</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="sec" style="border-bottom:0;padding-bottom:16px;">
+    <h2>4. Reproduce All Energy-per-Solve Metrics Offline (<code>$0.00</code>, Zero Trust)</h2>
+    <p>Every token count, solve verdict, and Ed25519 delivery signature used above is publicly archived and verifiable offline in under 3 seconds with zero npm dependencies:</p>
+<pre><code><span class="c"># Clone public 2,856-run corpus &amp; verify all 1,566 Ed25519 receipts + Wh/Solve derivations ($0.00)</span>
+git clone https://github.com/k-luecke/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
+node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl
+node verify_lossless_compaction.mjs
+node verify_energy_efficiency_metrics.mjs</code></pre>
+  </section>
+
+  <footer>
+    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div>
+      <a href="/">Home</a> &middot;
+      <a href="/cloud.html">Cloud</a> &middot;
+      <a href="/benchmarks.html">Benchmarks</a> &middot;
+      <a href="/whitepaper.html">Whitepaper</a> &middot;
+      <a href="/receipts.html">Spec</a> &middot;
+      <a href="/contact.html">Contact</a>
+    </div>
+  </footer>
+</main>
+</body>
+</html>

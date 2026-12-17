@@ -14,7 +14,7 @@ Paxiom operates two tightly coupled layers maintained by **Driftbound Labs LLC**
 - **Live `AMD SEV-SNP` (`Milan`, `VMPL0`, `DEBUG=0`) Enclave Key & `1,184`-Byte `VLEK` Silicon Report:** `GET https://api.paxiom.org/v1/x402/enclave/public-key`
 - **`$0.00` Independent Silicon & Benchmark Verification:**
   - Verify live `AMD SEV-SNP` hardware report with official Red Hat/AMD `VirTEE/snpguest`: `npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle && snpguest verify certs ./snp-bundle && snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin`
-  - Verify all `1,566` Ed25519 benchmark receipts (`88.3%` AIME 24+25, `73.2%` GPQA Diamond, `96.3%` HumanEval, `75.0%` LiveCodeBench v6, `87.5%` BFCL v4, `87.5%` AgentDojo Utility Under Attack, `0.0%` AgentDojo ASR, `83.3%` 7-metric macro-average across `714` public tasks) and `3.33x` bit-exact lossless compaction offline: https://github.com/k-luecke/monad-1-verifiable-benchmarks (`node verify_all_receipts.mjs` & `node verify_lossless_compaction.mjs`)
+  - Verify all `1,566` Ed25519 benchmark receipts (`88.3%` AIME 24+25, `73.2%` GPQA Diamond, `96.3%` HumanEval, `75.0%` LiveCodeBench v6, `87.5%` BFCL v4, `87.5%` AgentDojo Utility Under Attack, `0.0%` AgentDojo ASR, `83.3%` 7-metric macro-average across `714` public tasks), `3.33x` bit-exact lossless compaction, and physical silicon energy efficiency (`0.313 Wh / Verified Solve` vs `0.673 Wh / Verified Solve` on `gpt-oss-120b` = `-53.5%` suite-wide and `-69.6%` on `AIME`, including `+4%` SEV-SNP overhead) offline: https://github.com/k-luecke/monad-1-verifiable-benchmarks (`node verify_all_receipts.mjs`, `node verify_lossless_compaction.mjs`, & `node verify_energy_efficiency_metrics.mjs`; standard derivation at https://paxiom.org/energy.html)
   - Profit-recycled 5-request GitHub developer sandbox (`>=180d` GitHub User): `POST https://api.paxiom.org/v1/x402/sandbox/claim`
 
 ## Open Receipt & Attestation Standard (`v0.7.2`)
@@ -45,6 +45,7 @@ Paxiom operates two tightly coupled layers maintained by **Driftbound Labs LLC**
 - Product & protocol home: https://paxiom.org/
 - 1-click MetaMask `OPENAI_API_KEY` minter, Enclave BYOK & Cloud Vaults: https://paxiom.org/cloud.html
 - 4-Model receipted benchmark scorecard: https://paxiom.org/benchmarks.html
+- Physical inference energy standard (`J/tok` & `Wh / Verified Solve`): https://paxiom.org/energy.html
 - Release technical whitepaper (HTML & PDF): https://paxiom.org/whitepaper.html & https://paxiom.org/whitepaper.pdf
 - Public verifiable benchmark receipts & compaction proof repo: https://github.com/k-luecke/monad-1-verifiable-benchmarks
 - Receipt v0 specification: https://paxiom.org/receipts.html

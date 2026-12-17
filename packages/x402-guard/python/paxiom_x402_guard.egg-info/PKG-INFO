@@ -1,0 +1,67 @@
+Metadata-Version: 2.4
+Name: paxiom-x402-guard
+Version: 0.5.0
+Summary: Zero-dependency x402 buyer wire firewall, offline AMD SEV-SNP silicon enclave verifier, VirTEE snpguest bundle exporter, and atomic split calculator.
+Author: Driftbound Labs LLC
+License: Apache-2.0
+Project-URL: Homepage, https://paxiom.org/cloud.html
+Project-URL: Repository, https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard/python
+Project-URL: Issues, https://github.com/k-luecke/paxiom-static/issues
+Keywords: x402,amd-sev-snp,confidential-computing,tee,eip-3009,usdc,base,mcp,paxiom
+Classifier: Development Status :: 4 - Beta
+Classifier: Intended Audience :: Developers
+Classifier: License :: OSI Approved :: Apache Software License
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3 :: Only
+Classifier: Programming Language :: Python :: 3.10
+Classifier: Programming Language :: Python :: 3.11
+Classifier: Programming Language :: Python :: 3.12
+Classifier: Programming Language :: Python :: 3.13
+Classifier: Topic :: Security :: Cryptography
+Classifier: Typing :: Typed
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Provides-Extra: crypto
+Requires-Dist: cryptography>=42.0.0; extra == "crypto"
+Dynamic: license-file
+
+# `paxiom-x402-guard` (`0.5.0`)
+
+Zero-dependency Python (`>= 3.10`) pre-sign `x402` wire firewall, offline `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v2`) silicon attestation verifier, `VirTEE/snpguest` raw report bundle exporter, and OpenAI SDK verified-compute helper.
+
+## Install & CLI Quick Start
+
+```bash
+pip install paxiom-x402-guard
+
+# 1. Verify live AMD SEV-SNP silicon attestation report & REPORT_DATA key binding
+paxiom-x402-guard verify-enclave https://api.paxiom.org
+
+# 2. Export raw 1,184-byte report.bin + VLEK/ASVK/ARK PEMs for Red Hat/AMD VirTEE snpguest
+paxiom-x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+snpguest verify certs ./snp-bundle && snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
+
+# 3. Audit an x402 endpoint for 10^16 decimal quote bombs & Permit2 hazards
+paxiom-x402-guard preflight https://api.paxiom.org/v1/chat/completions --method POST
+
+# 4. Print ready-to-paste OpenAI-compatible config for OpenClaw, Cline, Continue, or shell env
+paxiom-x402-guard print-config --target openclaw
+```
+
+## Drop-In OpenAI Python SDK Usage (`https://api.paxiom.org/v1`)
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    api_key="<OPENAI_API_KEY>",  # Mint in 1 click with MetaMask at https://paxiom.org/cloud.html#credits
+    base_url="https://api.paxiom.org/v1",
+)
+
+resp = client.chat.completions.create(
+    model="paxiom/monad-1",
+    messages=[{"role": "user", "content": "Verify silicon-attested reasoning."}],
+)
+print(resp.choices[0].message.content)
+```
