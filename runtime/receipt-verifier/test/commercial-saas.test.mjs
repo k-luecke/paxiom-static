@@ -1390,7 +1390,7 @@ test('GitHub-verified 200-credit developer trial (POST /v1/billing/dev-trial) en
     assert.equal(wkJson.x402Version, 2);
     const chatAccept = wkJson.accepts.find((a) => a.resource === 'https://api.paxiom.org/v1/chat/completions');
     assert.ok(chatAccept);
-    assert.equal(chatAccept.amount, '1000');
+    assert.equal(chatAccept.amount, '2200');
 
     const oaRes = await fetch(`${base1}/openapi.json`);
     assert.equal(oaRes.status, 200);

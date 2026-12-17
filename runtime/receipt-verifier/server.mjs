@@ -261,8 +261,8 @@ async function buildPublicInferenceX402Manifest(env, fetchImpl, reqHeaders = {})
       {
         scheme: 'exact',
         network: 'eip155:8453',
-        amount: '1000',
-        maxAmountRequired: '1000',
+        amount: '2200',
+        maxAmountRequired: '2200',
         resource: 'https://api.paxiom.org/v1/chat/completions',
         method: 'POST',
         description: 'Drop-in OpenAI /v1/chat/completions endpoint with per-token metering, AMD SEV-SNP confidential enclave support, verified US KYB bare-metal open-weight execution, and Ed25519 paxiom.receipt.v0 verification.',
