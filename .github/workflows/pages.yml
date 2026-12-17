@@ -106,13 +106,13 @@ jobs:
           import glob, os, re, sys
           root = "dist"
           missing = []
-          for fn in sorted(glob.glob(os.path.join(root, "*.html"))):
+          for fn in sorted(glob.glob(os.path.join(root, "**/*.html"), recursive=True)):
               txt = open(fn, encoding="utf-8").read()
               for m in re.finditer(r'(?:href|src)="(/[^"#?]*)"', txt):
                   rel = m.group(1)
                   target = os.path.join(root, "index.html" if rel == "/" else rel.lstrip("/"))
                   if not os.path.exists(target):
-                      missing.append((os.path.basename(fn), rel))
+                      missing.append((os.path.relpath(fn, root), rel))
           sm = open(os.path.join(root, "sitemap.xml"), encoding="utf-8").read()
           for m in re.finditer(r'<loc>https://paxiom\.org(/[^<]*)</loc>', sm):
               rel = m.group(1)

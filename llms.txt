@@ -62,7 +62,6 @@ Every receipt verification returns one deterministic trust state (`verified`, `v
 - Trust Attestation JSON Schema: https://paxiom.org/standards/receipts/v0/paxiom.attestation.v0.schema.json
 - Canonicalization + signing: https://paxiom.org/standards/receipts/v0/canonicalization.md
 - Trust states: https://paxiom.org/standards/receipts/v0/trust-states.md
-- Build Journal & architectural drawing set: https://paxiom.org/journal.html
 - Contact: https://paxiom.org/contact.html
 - Operating organization: https://driftboundlabs.com
 
