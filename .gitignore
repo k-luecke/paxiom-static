@@ -11,3 +11,5 @@ __pycache__/
 *.pyc
 .DS_Store
 *.egg-info/
+!packages/openclaw-paxiom/dist/
+!packages/openclaw-paxiom/dist/**
