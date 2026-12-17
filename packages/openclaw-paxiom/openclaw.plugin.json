@@ -1,0 +1,69 @@
+{
+  "id": "paxiom",
+  "name": "Paxiom Clearing (Monad-1 & AMD SEV-SNP)",
+  "description": "Hardware-attested AMD SEV-SNP inference for OpenClaw. Run paxiom/monad-1 ($0.28/$0.85 per 1M tokens, 16k output, 0.0% AgentDojo prompt-injection breach rate) via Base USDC x402 (port 4020, zero port 8402 collision) or Paxiom API key.",
+  "skills": [
+    "./skills"
+  ],
+  "activation": {
+    "onStartup": true
+  },
+  "enabledByDefault": true,
+  "providers": [
+    "paxiom"
+  ],
+  "contracts": {
+    "tools": [
+      "paxiom_verify_enclave"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "apiKey": {
+        "type": "string",
+        "description": "Optional Paxiom OPENAI_API_KEY (pxk_... credit pack from https://paxiom.org/cloud.html#credits or pxm_live_... trial key). Takes precedence over x402 wallet."
+      },
+      "walletKey": {
+        "type": "string",
+        "description": "Optional Base Mainnet EVM private key (0x...) for x402 USDC micropayments. Auto-generated in ~/.paxiom/agent-wallet.json (0600) if omitted."
+      },
+      "port": {
+        "type": "integer",
+        "default": 4020,
+        "minimum": 1024,
+        "maximum": 65535,
+        "description": "Local loopback port for the receipt-verifying Paxiom x402 proxy (defaults to 4020 so it never collides with ClawRouter on 8402)."
+      },
+      "geoPolicy": {
+        "type": "string",
+        "enum": [
+          "allied",
+          "us-only",
+          "eu-gdpr",
+          "allied-hardware-tee"
+        ],
+        "default": "allied",
+        "description": "Fail-closed allied bare-metal compute jurisdiction policy enforced pre-settlement."
+      },
+      "maxSpendAtomic": {
+        "type": "integer",
+        "default": 50000,
+        "minimum": 100,
+        "description": "Maximum per-call Base USDC spend cap in atomic units (50000 = $0.05) enforced by the local x402 quote firewall."
+      }
+    }
+  },
+  "uiHints": {
+    "apiKey": {
+      "label": "Paxiom API Key",
+      "sensitive": true,
+      "placeholder": "Optional credit pack key (https://paxiom.org/cloud.html#credits)"
+    },
+    "walletKey": {
+      "label": "Base x402 Wallet Private Key",
+      "sensitive": true,
+      "placeholder": "0x... (optional - auto-generated at ~/.paxiom/agent-wallet.json)"
+    }
+  }
+}
