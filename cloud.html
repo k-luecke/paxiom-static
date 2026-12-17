@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src https://api.paxiom.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom Cloud | 1-Click MetaMask OpenAI API Key Minter, Enclave BYOK &amp; Compliance Vaults</title>
-<meta name="description" content="Mint or refill a drop-in OPENAI_API_KEY in one click with MetaMask or any Base Mainnet browser wallet ($0.00 ETH gas via EIP-3009 USDC), execute Monad-1 and Enclave BYOK inside AMD SEV-SNP silicon, and retain hash-chained paxiom.receipt.v0 audit proofs.">
-<meta property="og:title" content="Paxiom Cloud | 1-Click MetaMask OpenAI API Key Minter &amp; Verified Compute">
-<meta property="og:description" content="1-click gasless Base USDC credit packs ($1, $5, $25, $100) for OpenAI SDK, Cursor, Claude Code, and LiteLLM with AMD SEV-SNP hardware attestation and Ed25519 delivery receipts.">
+<title>Paxiom Cloud | Instant OpenAI API Keys (Card, Apple Pay &amp; Base USDC), Enclave BYOK &amp; Compliance Vaults</title>
+<meta name="description" content="Get an instant drop-in OPENAI_API_KEY with Card, Apple Pay, or gasless Base Mainnet USDC (MetaMask EIP-3009), execute paxiom/monad-1 and Enclave BYOK inside AMD SEV-SNP silicon, and retain hash-chained paxiom.receipt.v0 compliance proofs.">
+<meta property="og:title" content="Paxiom Cloud | Instant OpenAI API Keys (Card, Apple Pay &amp; Base USDC) &amp; Verified Compute">
+<meta property="og:description" content="Instant OPENAI_API_KEY credit packs ($5, $25, $100 via Card / Apple Pay, or $1-$100 via gasless Base USDC) for OpenAI SDK, Cursor, Claude Code, and LiteLLM with AMD SEV-SNP hardware attestation.">
 <meta property="og:url" content="https://paxiom.org/cloud.html">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
@@ -317,6 +317,52 @@ code {
   opacity: 0.55;
   cursor: wait;
 }
+.cta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wallet-outline-btn {
+  background: #FFFFFF;
+  color: #1E3A8A;
+  border: 1px solid #1E3A8A;
+}
+.wallet-outline-btn:hover {
+  background: #EFF6FF;
+  color: #1E3A8A;
+  opacity: 1;
+}
+.tier-card.popular {
+  border: 2px solid #18181B;
+  position: relative;
+}
+.popular-pill {
+  display: inline-block;
+  align-self: flex-start;
+  background: #18181B;
+  color: #FFFFFF;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 3px;
+  margin-bottom: 8px;
+}
+.proof-strip {
+  margin-top: 14px;
+  padding: 11px 14px;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  border-radius: 4px;
+  font-size: 14px;
+  color: #065F46;
+}
+.proof-strip a {
+  color: #065F46;
+  font-weight: 600;
+}
 
 .two-col {
   display: grid;
@@ -409,23 +455,26 @@ footer a { color: var(--muted); }
 <main class="wrap">
 
   <section class="intro">
-    <div class="eyebrow">1-Click Browser Wallet Checkout, Verified Compute &amp; Enterprise Compliance</div>
-    <h1>Gasless Base USDC OpenAI API keys and AMD SEV-SNP confidential inference.</h1>
-    <p>Mint or refill an Ed25519-signed <code>OPENAI_API_KEY</code> directly in your browser using <strong>MetaMask, Coinbase Wallet, Rabby, or Brave Wallet</strong> over gasless <code>EIP-3009</code> Base Mainnet USDC (<code>$0.00</code> ETH gas required by the buyer, <code>T+0</code> finality, zero raw private keys in your terminal). Every completion on <code>https://api.paxiom.org/v1/chat/completions</code> returns a verifiable <code>paxiom.receipt.v0</code> proof.</p>
+    <div class="eyebrow">Instant Card, Apple Pay &amp; Gasless Base USDC Checkout &middot; Verified Compute</div>
+    <h1>Instant OpenAI API keys, AMD SEV-SNP Enclave BYOK, and compliance vaults.</h1>
+    <p>Provision a drop-in <code>OPENAI_API_KEY</code> in seconds using <strong>Card, Apple Pay, Google Pay, or US Bank</strong> (via Stripe Checkout, one-time payment, zero recurring lock-in) or <strong>MetaMask, Coinbase Wallet, and Rabby</strong> over gasless <code>EIP-3009</code> Base Mainnet USDC (<code>$0.00</code> processor fee, <code>$0.00</code> buyer ETH gas). Every completion on <code>https://api.paxiom.org/v1/chat/completions</code> returns an Ed25519-signed <code>paxiom.receipt.v0</code> delivery proof.</p>
+    <div class="proof-strip">
+      <strong>Independent Third-Party Audit (Grade A - Verified):</strong> Unannounced live onchain buyer review by <a href="https://whatagentsbuy.com/p/paxiom-checked" target="_blank" rel="noopener noreferrer">What Agents Buy (<code>api.paxiom.org</code>)</a> verified live HTTP 200 delivery, onchain Base USDC settlement receipts, and exact token quotes. Verify our live <code>AMD SEV-SNP</code> silicon report offline anytime for <code>$0.00</code> via <code>npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org</code>.
+    </div>
     <div class="guarantee-bar">
-      <strong>Open-Standard Guarantee:</strong> The <code>paxiom.receipt.v0</code> specification, <a href="https://www.npmjs.com/package/@paxiom/receipts"><code>@paxiom/receipts</code></a>, <a href="https://www.npmjs.com/package/@paxiom/x402-guard"><code>@paxiom/x402-guard</code></a>, <a href="/verify.html">airgapped inspector</a>, and public reference verifier remain 100% free under the MIT license. Furthermore, <strong>30% of realized net clearing spread</strong> automatically unlocks free 5-request GitHub developer sandbox packs.
+      <strong>Open-Standard Guarantee:</strong> The <code>paxiom.receipt.v0</code> specification, <a href="https://www.npmjs.com/package/@paxiom/receipts"><code>@paxiom/receipts</code></a>, <a href="https://www.npmjs.com/package/@paxiom/x402-guard"><code>@paxiom/x402-guard</code></a>, <a href="/verify.html">airgapped inspector</a>, and public reference verifier remain 100% free under the MIT license. Furthermore, <strong>30% of realized net clearing spread</strong> automatically unlocks free GitHub developer sandbox packs below.
     </div>
   </section>
 
   <section class="sec" id="credits">
-    <h2>1. 1-Click MetaMask &amp; Browser Wallet Credit Packs (Drop-In <code>OPENAI_API_KEY</code>)</h2>
-    <p>Works immediately with the official <strong>OpenAI Python &amp; TypeScript SDKs, Cursor, Claude Code, Cline, and LiteLLM</strong> against <code>https://api.paxiom.org/v1</code>. Before asking your wallet to sign <code>eth_signTypedData_v4</code>, this page runs Paxiom's client-side wire firewall to verify canonical Base Mainnet USDC (<code>0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913</code>) and exact 6-decimal atomic pricing.</p>
+    <h2>1. Instant Prepaid <code>OPENAI_API_KEY</code> Credit Packs (Card / Apple Pay or Base USDC)</h2>
+    <p>Works immediately with the official <strong>OpenAI Python &amp; TypeScript SDKs, Cursor, Claude Code, Cline, OpenClaw, and LiteLLM</strong> against <code>https://api.paxiom.org/v1</code> for both <code>paxiom/monad-1</code> verified reasoning (<code>$0.28 / $0.85</code> per 1M exact tokens) and zero-retention <strong>Enclave BYOK</strong> (<code>$0.0005</code>/call).</p>
 
     <div class="wallet-bar">
       <div class="wallet-bar-top">
         <div>
-          <div class="tier-tag" style="color:#1E3A8A;font-weight:700;margin-bottom:2px;">Non-Custodial EIP-3009 Base Mainnet USDC &middot; Zero Buyer ETH Gas</div>
-          <div style="font-size:14px;color:var(--muted);">Connect MetaMask or any EIP-1193 wallet. Need USDC? Top up via Apple Pay or card inside MetaMask on Base network.</div>
+          <div class="tier-tag" style="color:#1E3A8A;font-weight:700;margin-bottom:2px;">Check Balance ($0.00) or Connect Optional Browser Wallet for Gasless USDC</div>
+          <div style="font-size:14px;color:var(--muted);">Paying by Card or Apple Pay? Click any dark button below (no wallet needed). Paying in Base USDC? Connect MetaMask / Rabby for <code>$0</code>-fee gasless <code>EIP-3009</code> minting and zero-rotation refills.</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span id="wallet-account-pill" class="wallet-pill" hidden></span>
@@ -438,7 +487,7 @@ footer a { color: var(--muted); }
           type="text"
           id="topup-token-input"
           class="refill-input"
-          placeholder="Optional zero-rotation refill: paste existing OPENAI_API_KEY credit token to add credits or check balance"
+          placeholder="Check balance ($0.00) or refill: paste any pxm_live_... (Card/Stripe) or Base USDC OPENAI_API_KEY"
           autocomplete="off"
           spellcheck="false"
         >
@@ -449,7 +498,7 @@ footer a { color: var(--muted); }
     </div>
 
     <div id="minted-key-panel" class="minted-panel" hidden>
-      <div class="tier-tag" style="color:#065F46;font-weight:700;">Provisioned Ed25519 Bearer Credit Token (Drop-In OPENAI_API_KEY)</div>
+      <div class="tier-tag" style="color:#065F46;font-weight:700;">Provisioned Bearer Credit Token (Drop-In OPENAI_API_KEY)</div>
       <p id="minted-key-summary" style="font-size:14.5px;color:var(--ink);margin-bottom:8px;"></p>
       <div id="minted-api-key-value" class="minted-key-box"></div>
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
@@ -461,58 +510,86 @@ footer a { color: var(--muted); }
 
     <div class="tier-grid">
       <div class="tier-card">
-        <div class="tier-tag">Tier: packUsd=1 &middot; 1,000,000 Atomic Units</div>
-        <div class="tier-title">Starter Credit Pack</div>
-        <div class="tier-price">$1.00 <span>USDC on Base (gasless EIP-3009)</span></div>
-        <ul>
-          <li><strong>~220</strong> <code>paxiom/monad-1</code> verified completions or <strong>2,000</strong> Enclave BYOK calls (<code>$0.0005</code>/call)</li>
-          <li>Per-token micro-USD metering with <code>X-Quota-Remaining</code> header</li>
-          <li>Valid for 90 days (extended automatically on zero-rotation refill)</li>
-        </ul>
-        <button type="button" class="subscribe-btn" data-buy-pack-usd="1">Mint or Refill $1.00 Key with MetaMask</button>
-      </div>
-
-      <div class="tier-card">
-        <div class="tier-tag">Tier: packUsd=5 &middot; 5,000,000 Atomic Units</div>
+        <div class="tier-tag">Tier: $5.00 &middot; 5,000 Credits (5,000,000 Atomic)</div>
         <div class="tier-title">Builder Credit Pack</div>
-        <div class="tier-price">$5.00 <span>USDC on Base (gasless EIP-3009)</span></div>
+        <div class="tier-price">$5.00 <span>One-Time &middot; Card, Apple Pay, or USDC</span></div>
         <ul>
-          <li><strong>~1,100</strong> <code>paxiom/monad-1</code> verified completions or <strong>10,000</strong> Enclave BYOK calls</li>
-          <li>Drop-in <code>OPENAI_API_KEY</code> for Cursor, Claude Code, Cline, and OpenAI SDKs</li>
-          <li>Supports <code>stream: true</code> SSE and <code>paxiom.receipt.v0</code> delivery proofs</li>
+          <li><strong>~1,100</strong> <code>paxiom/monad-1</code> verified completions or <strong>10,000</strong> Enclave BYOK calls (<code>$0.0005</code>/call)</li>
+          <li>Instant <code>OPENAI_API_KEY</code> for Cursor, Claude Code, Cline, OpenClaw, and OpenAI SDKs</li>
+          <li>Supports <code>stream: true</code> SSE and Ed25519 <code>paxiom.receipt.v0</code> delivery proofs</li>
         </ul>
-        <button type="button" class="subscribe-btn" data-buy-pack-usd="5">Mint or Refill $5.00 Key with MetaMask</button>
+        <div class="cta-stack">
+          <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5">Pay $5.00 with Card / Apple Pay</a>
+          <button type="button" class="subscribe-btn wallet-outline-btn" data-buy-pack-usd="5">Pay $5.00 with Base USDC (MetaMask)</button>
+        </div>
       </div>
 
-      <div class="tier-card">
-        <div class="tier-tag">Tier: packUsd=25 &middot; 25,000,000 Atomic Units</div>
+      <div class="tier-card popular">
+        <div class="popular-pill">Most Popular &middot; Production Agents &amp; BYOK</div>
+        <div class="tier-tag">Tier: $25.00 &middot; 25,000 Credits (25,000,000 Atomic)</div>
         <div class="tier-title">Pro Agentic Pack</div>
-        <div class="tier-price">$25.00 <span>USDC on Base (gasless EIP-3009)</span></div>
+        <div class="tier-price">$25.00 <span>One-Time &middot; Card, Apple Pay, or USDC</span></div>
         <ul>
-          <li><strong>~5,500</strong> <code>paxiom/monad-1</code> verified completions or <strong>50,000</strong> Enclave BYOK calls</li>
-          <li>Full AMD SEV-SNP sealed <code>confidentialEnvelope</code> X25519 + AES-256-GCM support</li>
-          <li>Zero-rotation top-up support so IDE and production secrets never change</li>
+          <li><strong>~5,500</strong> <code>paxiom/monad-1</code> verified completions or <strong>50,000</strong> Enclave BYOK calls (<code>$0.0005</code>/call)</li>
+          <li>Full <code>AMD SEV-SNP</code> hardware isolation, <code>0.0%</code> ASR prompt-injection confinement &amp; lossless compaction</li>
+          <li>Universal key also works on <code>/v1/vault/*</code> compliance sinks and <code>/v1/evm/preflight</code></li>
         </ul>
-        <button type="button" class="subscribe-btn" data-buy-pack-usd="25">Mint or Refill $25.00 Key with MetaMask</button>
+        <div class="cta-stack">
+          <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_25">Pay $25.00 with Card / Apple Pay</a>
+          <button type="button" class="subscribe-btn wallet-outline-btn" data-buy-pack-usd="25">Pay $25.00 with Base USDC (MetaMask)</button>
+        </div>
       </div>
 
       <div class="tier-card">
-        <div class="tier-tag">Tier: packUsd=100 &middot; 100,000,000 Atomic Units</div>
+        <div class="tier-tag">Tier: $100.00 &middot; 100,000 Credits (100,000,000 Atomic)</div>
         <div class="tier-title">Team &amp; Autonomous Swarm Pack</div>
-        <div class="tier-price">$100.00 <span>USDC on Base (gasless EIP-3009)</span></div>
+        <div class="tier-price">$100.00 <span>One-Time &middot; Card, Apple Pay, or USDC</span></div>
         <ul>
           <li><strong>~22,000</strong> <code>paxiom/monad-1</code> verified completions or <strong>200,000</strong> Enclave BYOK calls</li>
-          <li>180-day validity window with continuous zero-rotation balance refills</li>
+          <li>High-concurrency evaluation and autonomous multi-agent fleet execution</li>
           <li>Full per-call Ed25519 <code>Payment-Receipt</code> auditability for compliance sinks</li>
         </ul>
-        <button type="button" class="subscribe-btn" data-buy-pack-usd="100">Mint or Refill $100.00 Key with MetaMask</button>
+        <div class="cta-stack">
+          <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_100">Pay $100.00 with Card / Apple Pay</a>
+          <button type="button" class="subscribe-btn wallet-outline-btn" data-buy-pack-usd="100">Pay $100.00 with Base USDC (MetaMask)</button>
+        </div>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Micro-Tier: $1.00 &middot; 1,000,000 Atomic Units</div>
+        <div class="tier-title">Crypto Micro-Starter Pack</div>
+        <div class="tier-price">$1.00 <span>Gasless Base USDC (EIP-3009)</span></div>
+        <ul>
+          <li><strong>~220</strong> <code>paxiom/monad-1</code> verified completions or <strong>2,000</strong> Enclave BYOK calls</li>
+          <li>Zero payment-processor minimum fees via native Base Mainnet USDC (Card / Apple Pay starts at <code>$5</code>)</li>
+          <li>Valid for 90 days (extended automatically on zero-rotation USDC refill)</li>
+        </ul>
+        <div class="cta-stack">
+          <button type="button" class="subscribe-btn wallet-outline-btn" data-buy-pack-usd="1">Pay $1.00 with Base USDC (MetaMask)</button>
+        </div>
       </div>
     </div>
   </section>
 
   <section class="sec" id="quickstart">
-    <h2>2. CLI Minting, Profit-Recycled GitHub Sandbox &amp; Enclave BYOK</h2>
-    <p>Running headless agents or testing before funding a wallet? Verify our live AMD SEV-SNP hardware attestation for <code>$0.00</code>, claim a profit-recycled GitHub starter pack, or route your existing OpenAI / Anthropic / OpenRouter key through AMD SEV-SNP hardware isolation at <code>$0.0005</code>/call.</p>
+    <h2>2. Free GitHub Developer Sandbox, Enclave BYOK &amp; CLI Proxy</h2>
+    <p>Want to test before buying a <code>$5</code> or <code>$25</code> pack? Developers with a GitHub account at least <code>180</code> days old can claim a one-time profit-recycled starter <code>OPENAI_API_KEY</code> for <code>$0.00</code>, verify our live <code>AMD SEV-SNP</code> silicon report, or route existing Anthropic/OpenAI keys through hardware isolation at <code>$0.0005</code>/call.</p>
+
+    <div class="wallet-bar" style="margin-bottom:22px;">
+      <div class="tier-tag" style="color:#065F46;font-weight:700;margin-bottom:4px;">Instant $0.00 GitHub-Verified Starter Key (Requires &ge;180-Day GitHub Account)</div>
+      <div style="font-size:14px;color:var(--muted);margin-bottom:8px;">Paste a read-only GitHub token (e.g. output of <code>gh auth token</code>, zero scopes required - used once to verify GitHub account age and never stored) to mint a free starter <code>OPENAI_API_KEY</code>:</div>
+      <div class="refill-row" style="margin-top:0;">
+        <input
+          type="password"
+          id="github-token-input"
+          class="refill-input"
+          placeholder="Paste GitHub token (ghp_... or github_pat_...) to claim $0.00 starter OPENAI_API_KEY"
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <button type="button" id="claim-github-trial-btn" class="subscribe-btn" style="width:auto;background:#065F46;">Claim Free GitHub Starter Key</button>
+      </div>
+    </div>
 
     <div class="two-col">
       <div class="col-block">
@@ -530,16 +607,71 @@ npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org</pre>
       <div class="col-block">
         <h3>2. Enclave-Isolated BYOK (<code>$0.0005</code>/call, Zero Key Retention)</h3>
 <pre><span class="c"># Scrubbed at ingress inside AMD SEV-SNP encrypted RAM;</span>
-<span class="c"># protected by 3-anchor step-up lease + 5m SMS grace alert</span>
-curl -sX POST https://api.paxiom.org/v1/chat/completions   -H "Authorization: Bearer $OPENAI_API_KEY"   -H "X-Paxiom-BYOK-Provider: anthropic"   -H "X-Paxiom-BYOK-Key: $ANTHROPIC_API_KEY"   -H "X-Paxiom-2FA-Lease: $PAXIOM_TRUSTED_LEASE"   -H "Content-Type: application/json"   -d '{"model":"claude-sonnet-4-20250514",
+<span class="c"># lossless prompt compaction cuts upstream token spend 20%-35%</span>
+curl -sX POST https://api.paxiom.org/v1/chat/completions \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "X-Paxiom-BYOK-Provider: anthropic" \
+  -H "X-Paxiom-BYOK-Key: $ANTHROPIC_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"claude-sonnet-4-20250514",
        "messages":[{"role":"user","content":"Hello."}]}'</pre>
       </div>
     </div>
   </section>
 
   <section class="sec" id="enterprise">
-    <h2>3. Enterprise Cloud Audit Vault &amp; Signed EVM Pre-Flight</h2>
-    <p>For teams requiring hosted multi-month SHA-256 hash-chained compliance retention (<code>onReceipt: paxiomCloud</code>), automatic Base Mainnet RPC counter-attestation, or dedicated <code>POST /v1/evm/preflight</code> <code>Multicall3</code> simulation quotas, Driftbound Labs LLC provisions dedicated tenant vaults settled via USDC or enterprise invoice.</p>
+    <h2>3. Hosted Cloud Audit Vault &amp; Signed EVM Pre-Flight Subscriptions</h2>
+    <p>For engineering and compliance teams requiring hosted multi-month SHA-256 hash-chained receipt retention (<code>onReceipt: paxiomCloud</code>), automatic Base Mainnet RPC <code>verified_settled</code> counter-attestation, or high-volume <code>POST /v1/evm/preflight</code> <code>Multicall3</code> simulation quotas, subscribe instantly via Stripe below.</p>
+
+    <div class="tier-grid">
+      <div class="tier-card">
+        <div class="tier-tag">Cloud Audit Vault &middot; Starter</div>
+        <div class="tier-title">Compliance Vault Starter</div>
+        <div class="tier-price">$49 <span>/ month &middot; Card or US Bank (Stripe)</span></div>
+        <ul>
+          <li><strong>25,000</strong> receipts &amp; guard firewall events / month (<code>x402</code> &amp; <code>MPP</code>)</li>
+          <li>Tamper-evident SHA-256 hash-chained compliance vault with <strong>90-day</strong> retention</li>
+          <li>1-click CSV &amp; signed JSON auditor export + tamper webhook alerts</li>
+        </ul>
+        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=vault_starter">Subscribe - $49 / month</a>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Cloud Audit Vault &middot; Pro</div>
+        <div class="tier-title">Compliance Vault Pro</div>
+        <div class="tier-price">$199 <span>/ month &middot; Card or US Bank (Stripe)</span></div>
+        <ul>
+          <li><strong>250,000</strong> receipts &amp; guard firewall events / month (<code>x402</code> &amp; <code>MPP</code>)</li>
+          <li>Automatic Base Mainnet USDC <code>verified_settled</code> RPC counter-attestation</li>
+          <li><strong>365-day</strong> searchable retention + real-time Slack/HTTPS mismatch alerts</li>
+        </ul>
+        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=vault_pro">Subscribe - $199 / month</a>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Signed EVM Pre-Flight &middot; Builder</div>
+        <div class="tier-title">EVM Simulation Builder</div>
+        <div class="tier-price">$29 <span>/ month &middot; Card or US Bank (Stripe)</span></div>
+        <ul>
+          <li><strong>30,000</strong> Paxiom-signed EVM pre-flight &amp; reference calls / month</li>
+          <li>Base Mainnet <code>Multicall3</code> swap &amp; calldata revert simulation</li>
+          <li>Every HTTP 200 response Ed25519-signed with <code>Payment-Receipt</code></li>
+        </ul>
+        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=quant_starter">Subscribe - $29 / month</a>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Signed EVM Pre-Flight &middot; Pro</div>
+        <div class="tier-title">EVM Multi-Venue Pro</div>
+        <div class="tier-price">$79 <span>/ month &middot; Card or US Bank (Stripe)</span></div>
+        <ul>
+          <li><strong>150,000</strong> Paxiom-signed EVM pre-flight &amp; reference calls / month</li>
+          <li>Multi-venue Base routing simulation &amp; slippage guard verification</li>
+          <li>Every HTTP 200 response Ed25519-signed with <code>Payment-Receipt</code></li>
+        </ul>
+        <a class="subscribe-btn" href="https://api.paxiom.org/v1/billing/checkout-redirect?plan=quant_pro">Subscribe - $79 / month</a>
+      </div>
+    </div>
 
     <div class="two-col" style="margin-bottom:20px;">
       <div class="col-block">
@@ -575,7 +707,7 @@ app.add_middleware(
     </div>
 
     <div class="guarantee-bar" style="margin-top:0;">
-      <strong>Enterprise Provisioning &amp; Dedicated Clearing Commitments:</strong> Contact <strong>Kyle Luecke</strong> at <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a> for dedicated Cloud Audit Vault retention keys, Signed EVM Pre-Flight quotas, or institutional clearing agreements. Inspect a free signed EVM simulation sample anytime at <a href="https://api.paxiom.org/v1/evm/demo"><code>GET /v1/evm/demo</code></a>.
+      <strong>Custom Enterprise Clearing &amp; Invoiced SLAs:</strong> Need custom retention limits, dedicated Allied Compute regional pinning (<code>X-Paxiom-Geo-Policy: us-only | eu-gdpr</code>), or annual USDC/ACH invoicing? Email <strong>Kyle Luecke</strong> at <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>, or inspect a free signed EVM simulation sample anytime at <a href="https://api.paxiom.org/v1/evm/demo"><code>GET /v1/evm/demo</code></a>.
     </div>
   </section>
 
@@ -591,24 +723,34 @@ app.add_middleware(
       </thead>
       <tbody>
         <tr>
+          <td><code>GET /v1/billing/checkout-redirect</code></td>
+          <td>Card / Apple Pay / Bank</td>
+          <td>1-click Stripe Checkout session for <code>plan=credits_5|credits_25|credits_100|vault_starter|vault_pro</code>; reveals <code>pxm_live_...</code> key immediately on completion.</td>
+        </tr>
+        <tr>
+          <td><code>GET /v1/billing/key-status</code></td>
+          <td><code>Bearer pxm_live_...</code> (<code>$0.00</code>)</td>
+          <td>Returns remaining universal credits or monthly subscription quota for Stripe-provisioned keys.</td>
+        </tr>
+        <tr>
           <td><code>POST /v1/infer/credits/buy</code></td>
           <td>MetaMask / <code>x402</code> USDC</td>
-          <td>Mints or refills (<code>topUpToken</code>) an Ed25519-signed <code>OPENAI_API_KEY</code> for <code>packUsd=1|5|25|100</code>.</td>
+          <td>Mints or refills (<code>topUpToken</code>) an Ed25519-signed <code>OPENAI_API_KEY</code> for <code>packUsd=1|5|25|100</code> over gasless Base Mainnet USDC.</td>
         </tr>
         <tr>
           <td><code>GET /v1/infer/credits/balance</code></td>
           <td><code>Bearer &lt;token&gt;</code> (<code>$0.00</code>)</td>
-          <td>Returns remaining micro-USD atomic units, estimated call capacity, and expiration timestamp.</td>
+          <td>Returns remaining micro-USD atomic units, estimated call capacity, and expiration timestamp for USDC credit keys.</td>
         </tr>
         <tr>
           <td><code>POST /v1/chat/completions</code></td>
           <td><code>Bearer &lt;token&gt;</code> or <code>x402</code></td>
-          <td>OpenAI-compatible chat completions (<code>paxiom/monad-1</code>, open-weight catalog, SSE streaming, and Enclave BYOK).</td>
+          <td>OpenAI-compatible chat completions (<code>paxiom/monad-1</code>, open-weight catalog, SSE streaming, Allied Compute geo-fencing, and Enclave BYOK).</td>
         </tr>
         <tr>
           <td><code>GET /v1/models</code></td>
           <td>Public (<code>$0.00</code>)</td>
-          <td>Lists verified compute models, per-token USDC pricing, and AMD SEV-SNP hardware attestation metadata.</td>
+          <td>Lists verified compute models, per-token pricing, and AMD SEV-SNP hardware attestation metadata.</td>
         </tr>
         <tr>
           <td><code>GET /v1/x402/enclave/public-key</code></td>
@@ -616,17 +758,17 @@ app.add_middleware(
           <td>Returns signed ephemeral X25519 enclave key descriptor + 1,184-byte AMD SEV-SNP VMPL0 silicon report.</td>
         </tr>
         <tr>
-          <td><code>POST /v1/x402/sandbox/claim</code></td>
+          <td><code>POST /v1/billing/dev-trial</code></td>
           <td>GitHub Token (<code>$0.00</code>)</td>
-          <td>Claims a one-time profit-recycled developer sandbox credit pack (requires &ge;180-day GitHub User account).</td>
+          <td>Claims a one-time profit-recycled developer sandbox <code>OPENAI_API_KEY</code> (requires &ge;180-day GitHub User account).</td>
         </tr>
       </tbody>
     </table>
 
     <div class="two-col" style="margin-top:24px;" id="terms">
       <div class="col-block">
-        <h3>Non-Custodial Settlement &amp; Support</h3>
-        <p style="font-size:14.5px;color:var(--muted);line-height:1.6;">All prepaid credit packs on this page are operated by <strong>Driftbound Labs LLC</strong> and settle directly on Base Mainnet (<code>eip155:8453</code>) via non-custodial <code>EIP-3009</code> <code>TransferWithAuthorization</code> in Circle USDC (<code>0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913</code>). Paxiom never touches wallet seed phrases or private keys. For billing questions or support within 7 days of purchase, email <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
+        <h3>Card, Apple Pay &amp; Non-Custodial USDC Settlement</h3>
+        <p style="font-size:14.5px;color:var(--muted);line-height:1.6;">All prepaid credit packs and subscriptions are operated by <strong>Driftbound Labs LLC</strong>. Card, Apple Pay, Google Pay, and US Bank checkouts are processed via PCI-DSS Level 1 Stripe Checkout (Paxiom never sees or stores card numbers). Base Mainnet (<code>eip155:8453</code>) checkouts settle non-custodially via <code>EIP-3009</code> Circle USDC (<code>0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913</code>). For billing support within 7 days of purchase, email <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>.</p>
       </div>
       <div class="col-block">
         <h3>Zero-Retention Compute &amp; BYOK Privacy</h3>

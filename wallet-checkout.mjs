@@ -111,7 +111,7 @@ async function connectWallet() {
   const eth = globalThis.ethereum;
   if (!eth || typeof eth.request !== 'function') {
     throw new Error(
-      'No browser wallet detected. Open this page with MetaMask, Coinbase Wallet, Rabby, or Brave Wallet enabled, or mint from terminal via npx -y @paxiom/x402-guard buy-credits.'
+      'No browser wallet detected. Click "Pay with Card / Apple Pay" on any $5, $25, or $100 pack below for an instant OPENAI_API_KEY, or open this page with MetaMask / Coinbase Wallet / Rabby enabled for Base USDC.'
     );
   }
   const accounts = await eth.request({ method: 'eth_requestAccounts' });
@@ -373,11 +373,32 @@ async function checkExistingBalance() {
   const outEl = byId('balance-check-result');
   const tok = topUpInput && topUpInput.value.trim() ? topUpInput.value.trim() : state.lastMintedKey;
   if (!tok) {
-    setStatus('Paste an existing OPENAI_API_KEY credit token in the refill field first to check its balance.', 'error');
+    setStatus('Paste an existing OPENAI_API_KEY (pxm_live_... or Base USDC credit key) in the field above to check its balance.', 'error');
     return;
   }
   try {
     setStatus('Checking live credit balance ($0.00)...', 'info');
+    if (tok.startsWith('pxm_live_')) {
+      const res = await fetch(`${PAXIOM_API_ORIGIN}/v1/billing/key-status`, {
+        method: 'GET',
+        headers: { authorization: `Bearer ${tok}`, accept: 'application/json' }
+      });
+      const json = await res.json();
+      if (res.status !== 200 || !json.ok) {
+        throw new Error(json?.error?.message || `Key status lookup returned HTTP ${res.status}.`);
+      }
+      const remCredits = Number(json.remainingQuota || 0);
+      const msg = json.isPrepaid
+        ? `Active Stripe Key (${json.plan} · ${json.keyPrefix}): ${remCredits.toFixed(2)} credits ($${(remCredits / 1000).toFixed(4)} USD equivalent · ~${Math.floor(remCredits / 4.5)} Monad-1 calls or ${Math.floor(remCredits / 0.5)} Enclave BYOK calls).`
+        : `Active Subscription Key (${json.plan} · ${json.keyPrefix}): ${remCredits.toLocaleString('en-US')} / ${Number(json.monthlyQuota || 0).toLocaleString('en-US')} units remaining in period ${json.periodKey}.`;
+      if (outEl) {
+        outEl.textContent = msg;
+        outEl.hidden = false;
+      }
+      setStatus(msg, 'ok');
+      return;
+    }
+
     const res = await fetch(`${PAXIOM_API_ORIGIN}/v1/infer/credits/balance`, {
       method: 'GET',
       headers: { authorization: `Bearer ${tok}`, accept: 'application/json' }
@@ -388,7 +409,7 @@ async function checkExistingBalance() {
     }
     const expDate = new Date(Number(json.expiresAtSec) * 1000).toISOString().slice(0, 10);
     const msg =
-      `Active Key (${json.packId}): $${Number(json.remainingUsd).toFixed(4)} USDC remaining ` +
+      `Active USDC Key (${json.packId}): $${Number(json.remainingUsd).toFixed(4)} USDC remaining ` +
       `(${json.remainingUnitsAtomic} atomic units · ~${json.approxMonad1Calls} Monad-1 calls or ${json.approxByokCalls} BYOK calls · valid through ${expDate}).`;
     if (outEl) {
       outEl.textContent = msg;
@@ -397,6 +418,57 @@ async function checkExistingBalance() {
     setStatus(msg, 'ok');
   } catch (err) {
     setStatus(err?.message || String(err), 'error');
+  }
+}
+
+async function claimGithubSandboxPack() {
+  const input = byId('github-token-input');
+  const btn = byId('claim-github-trial-btn');
+  const ghTok = input && input.value ? input.value.trim() : '';
+  if (!ghTok) {
+    setStatus('Paste a read-only GitHub token (e.g. from `gh auth token`, account >= 180 days old) to claim your free starter OPENAI_API_KEY.', 'error');
+    return;
+  }
+  if (state.busy) return;
+  state.busy = true;
+  if (btn) btn.disabled = true;
+  try {
+    setStatus('Verifying >= 180-day GitHub account & minting starter OPENAI_API_KEY ($0.00)...', 'info');
+    const res = await fetch(`${PAXIOM_API_ORIGIN}/v1/billing/dev-trial`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${ghTok}`,
+        'content-type': 'application/json',
+        accept: 'application/json'
+      },
+      body: '{}'
+    });
+    const json = await res.json().catch(() => ({ ok: false }));
+    if (res.status !== 200 || !json.ok) {
+      throw new Error(json?.error?.message || `GitHub trial claim returned HTTP ${res.status}.`);
+    }
+    if (input) input.value = '';
+    const token = String(json.bearerCreditToken || json.apiKey || '');
+    const atomic = Number(json.creditUnitsAtomic || (Number(json.creditsIssued || 200) * 1000));
+    renderMintedKeyResult(
+      {
+        bearerCreditToken: token,
+        creditUnitsAtomic: atomic,
+        approxMonad1Calls: json.approxMonad1Calls || Math.max(1, Math.floor(atomic / 4500)),
+        approxByokCalls: json.approxByokCalls || Math.max(1, Math.floor(atomic / 500))
+      },
+      (atomic / 1e6).toFixed(2)
+    );
+    const panel = byId('minted-key-panel');
+    if (panel && typeof panel.scrollIntoView === 'function') {
+      panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    setStatus('Provisioned GitHub developer starter OPENAI_API_KEY. Copy your key above, then reload anytime with Card / Apple Pay or Base USDC.', 'ok');
+  } catch (err) {
+    setStatus(err?.message || String(err), 'error');
+  } finally {
+    state.busy = false;
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -423,6 +495,18 @@ function initWalletCheckout() {
   if (checkBalBtn) {
     checkBalBtn.addEventListener('click', checkExistingBalance);
   }
+
+  const ghTrialBtn = byId('claim-github-trial-btn');
+  if (ghTrialBtn) {
+    ghTrialBtn.addEventListener('click', claimGithubSandboxPack);
+  }
+
+  try {
+    const params = new URLSearchParams(globalThis.location?.search || '');
+    if (params.get('checkout') === 'canceled') {
+      setStatus('Card / Apple Pay checkout was canceled (no charge made). Select any pack below whenever you are ready.', 'info');
+    }
+  } catch {}
 
   const copyBtn = byId('copy-minted-key-btn');
   if (copyBtn) {

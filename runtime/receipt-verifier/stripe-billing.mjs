@@ -11,7 +11,7 @@ export const STRIPE_PLANS = Object.freeze({
   vault_starter: Object.freeze({
     id: 'vault_starter',
     product: 'cloud_vault',
-    name: 'Paxiom Cloud Audit Vault — Starter',
+    name: 'Paxiom Cloud Audit Vault - Starter',
     priceUsdMonthly: 49,
     unitAmountCents: 4900,
     monthlyQuota: 25_000,
@@ -28,7 +28,7 @@ export const STRIPE_PLANS = Object.freeze({
   vault_pro: Object.freeze({
     id: 'vault_pro',
     product: 'cloud_vault',
-    name: 'Paxiom Cloud Audit Vault — Pro',
+    name: 'Paxiom Cloud Audit Vault - Pro',
     priceUsdMonthly: 199,
     unitAmountCents: 19900,
     monthlyQuota: 250_000,
@@ -45,7 +45,7 @@ export const STRIPE_PLANS = Object.freeze({
   quant_starter: Object.freeze({
     id: 'quant_starter',
     product: 'quant_api',
-    name: 'Paxiom Signed EVM Pre-Flight — Builder',
+    name: 'Paxiom Signed EVM Pre-Flight - Builder',
     priceUsdMonthly: 29,
     unitAmountCents: 2900,
     monthlyQuota: 30_000,
@@ -59,7 +59,7 @@ export const STRIPE_PLANS = Object.freeze({
   quant_pro: Object.freeze({
     id: 'quant_pro',
     product: 'quant_api',
-    name: 'Paxiom Signed EVM Pre-Flight — Pro',
+    name: 'Paxiom Signed EVM Pre-Flight - Pro',
     priceUsdMonthly: 79,
     unitAmountCents: 7900,
     monthlyQuota: 150_000,
@@ -76,7 +76,7 @@ export const STRIPE_MPP_CREDIT_PACKS = Object.freeze({
   credits_5: Object.freeze({
     id: 'credits_5',
     product: 'universal',
-    name: 'Paxiom Prepaid Agent Credit Pack — 5,000 Credits',
+    name: 'Paxiom Prepaid Agent Credit Pack ($5.00 OPENAI_API_KEY - 5,000 Credits)',
     amountUsd: '5.00',
     unitAmountCents: 500,
     credits: 5_000
@@ -84,18 +84,18 @@ export const STRIPE_MPP_CREDIT_PACKS = Object.freeze({
   credits_25: Object.freeze({
     id: 'credits_25',
     product: 'universal',
-    name: 'Paxiom Prepaid Agent Credit Pack (30,000 Credits)',
+    name: 'Paxiom Prepaid Agent Credit Pack ($25.00 OPENAI_API_KEY - 25,000 Credits)',
     amountUsd: '25.00',
     unitAmountCents: 2500,
-    credits: 30_000
+    credits: 25_000
   }),
   credits_100: Object.freeze({
     id: 'credits_100',
     product: 'universal',
-    name: 'Paxiom Enterprise Spot Compute Credit Pack (110,000 Credits)',
+    name: 'Paxiom Team & Swarm Credit Pack ($100.00 OPENAI_API_KEY - 100,000 Credits)',
     amountUsd: '100.00',
     unitAmountCents: 10_000,
-    credits: 110_000
+    credits: 100_000
   })
 });
 
@@ -1679,7 +1679,7 @@ export function createStripePortalLoginResolver({
             },
             body: encodeFormBody([
               ['login_page[enabled]', 'true'],
-              ['business_profile[headline]', 'Paxiom Cloud — Driftbound Labs LLC'],
+              ['business_profile[headline]', 'Paxiom Cloud - Driftbound Labs LLC'],
               ['default_return_url', 'https://paxiom.org/cloud.html'],
               ['features[invoice_history][enabled]', 'true'],
               ['features[payment_method_update][enabled]', 'true'],
@@ -1997,7 +1997,7 @@ export async function createStripeCheckoutSession(
     formPairs.push(['line_items[0][price_data][product_data][name]', plan.name]);
     formPairs.push([
       'line_items[0][price_data][product_data][description]',
-      `${plan.credits.toLocaleString('en-US')} universal Paxiom Cloud Vault & Signed EVM Pre-Flight credits (one-time purchase, no recurring charge).`
+      `${plan.credits.toLocaleString('en-US')} universal Paxiom credits ($${plan.amountUsd} USD balance for paxiom/monad-1 OPENAI_API_KEY chat completions, AMD SEV-SNP Enclave BYOK, Cloud Audit Vault, and Signed EVM Pre-Flight - one-time purchase, no recurring charge).`
     ]);
   } else {
     formPairs.push(['line_items[0][price_data][currency]', 'usd']);
@@ -2006,7 +2006,7 @@ export async function createStripeCheckoutSession(
     formPairs.push(['line_items[0][price_data][product_data][name]', plan.name]);
     formPairs.push([
       'line_items[0][price_data][product_data][description]',
-      `${plan.features[0]} — Billed monthly by Driftbound Labs LLC.`
+      `${plan.features[0]} - Billed monthly by Driftbound Labs LLC.`
     ]);
   }
 
@@ -2073,7 +2073,7 @@ export async function createStripeCheckoutSession(
 }
 
 /**
- * Handles Machine Payments Protocol (`MPP` — `WWW-Authenticate: Payment method="stripe"`)
+ * Handles Machine Payments Protocol (`MPP` - `WWW-Authenticate: Payment method="stripe"`)
  * purchases of healthy-margin ($5 / $25) prepaid agent credit packs using Stripe Shared Payment Tokens (`spt_...`).
  */
 export async function handleMppCreditPackPurchase(
@@ -2326,7 +2326,7 @@ export function renderBillingWelcomeHtml(claimed) {
   if (!claimed || !claimed.apiKey) {
     return {
       status: 404,
-      html: `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Paxiom Cloud — Key Already Claimed or Pending</title><style>body{background:#FAFAF8;color:#18181B;font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:48px auto;padding:0 24px;line-height:1.6}code{background:#F4F4F1;padding:2px 6px;border-radius:3px;font-family:ui-monospace,monospace}a{color:#1E3A8A}</style></head><body><h1>API key already revealed or session not found</h1><p>For security, plaintext <code>pxm_live_...</code> keys are never stored at rest and can only be displayed once immediately after Stripe Checkout completes.</p><p>If you closed the tab before copying your key, email <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a> from your billing address to rotate your key, or return to <a href="https://paxiom.org/cloud.html">paxiom.org/cloud.html</a>.</p></body></html>`
+      html: `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Paxiom Cloud | Key Already Claimed or Pending</title><style>body{background:#FAFAF8;color:#18181B;font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:48px auto;padding:0 24px;line-height:1.6}code{background:#F4F4F1;padding:2px 6px;border-radius:3px;font-family:ui-monospace,monospace}a{color:#1E3A8A}</style></head><body><h1>API key already revealed or session not found</h1><p>For security, plaintext <code>pxm_live_...</code> keys are never stored at rest and can only be displayed once immediately after Stripe Checkout completes.</p><p>If you closed the tab before copying your key, email <a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a> from your billing address to rotate your key, or return to <a href="https://paxiom.org/cloud.html">paxiom.org/cloud.html</a>.</p></body></html>`
     };
   }
   const keyEsc = escapeHtml(claimed.apiKey);
@@ -2335,11 +2335,11 @@ export function renderBillingWelcomeHtml(claimed) {
   const isPrepaid = Boolean(STRIPE_MPP_CREDIT_PACKS[claimed.plan]);
   const headingText = isPrepaid ? `Prepaid Credit Pack active (${planEsc})` : `Subscription active (${planEsc})`;
   const quotaText = isPrepaid
-    ? `Prepaid balance: <strong>${quotaEsc}</strong> universal credits (one-time purchase)`
+    ? `Prepaid balance: <strong>${quotaEsc}</strong> universal credits (one-time purchase, zero recurring charge)`
     : `Monthly quota: <strong>${quotaEsc}</strong> units/month`;
   return {
     status: 200,
-    html: `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Paxiom Cloud | Your API Key</title><style>body{background:#FAFAF8;color:#18181B;font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:48px auto;padding:0 24px;line-height:1.6}h1{font-size:26px;margin-bottom:8px}.warn{background:#F4F4F1;border-left:3px solid #18181B;padding:12px 16px;margin:18px 0;font-size:14.5px}pre{background:#18181B;color:#E4E4E7;padding:16px;border-radius:4px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px}code{font-family:ui-monospace,monospace}a{color:#1E3A8A}</style></head><body><h1>${headingText}</h1><p>${quotaText} &middot; Billed via Stripe (Driftbound Labs LLC).</p><div class="warn"><strong>Copy this API key now:</strong> For security, Paxiom stores only the SHA-256 digest of your key and will never display this plaintext value again.</div><pre>${keyEsc}</pre>${isPrepaid ? `<h2>OpenAI / Cursor / LangChain Drop-In Quickstart</h2><pre>import OpenAI from 'openai';
+    html: `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Paxiom Cloud | Your API Key</title><style>body{background:#FAFAF8;color:#18181B;font-family:system-ui,-apple-system,sans-serif;max-width:760px;margin:48px auto;padding:0 24px;line-height:1.6}h1{font-size:26px;margin-bottom:8px}h2{font-size:18px;margin-top:26px;margin-bottom:8px}.warn{background:#F4F4F1;border-left:3px solid #18181B;padding:12px 16px;margin:18px 0;font-size:14.5px}pre{background:#18181B;color:#E4E4E7;padding:16px;border-radius:4px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px}pre.keybox{color:#A7F3D0;font-size:14px;user-select:all;-webkit-user-select:all;border:1px solid #065F46}code{font-family:ui-monospace,monospace}a{color:#1E3A8A}</style></head><body><h1>${headingText}</h1><p>${quotaText} &middot; Billed via Stripe (Driftbound Labs LLC).</p><div class="warn"><strong>Click &amp; copy this API key now:</strong> For security, Paxiom stores only the SHA-256 digest of your key and will never display this plaintext value again. Check your remaining balance anytime for <code>$0.00</code> at <a href="https://paxiom.org/cloud.html#credits">paxiom.org/cloud.html</a>.</div><pre class="keybox">${keyEsc}</pre>${isPrepaid ? `<h2>1. OpenAI SDK / Cursor / Claude Code / LiteLLM Quickstart (<code>paxiom/monad-1</code>)</h2><pre>import OpenAI from 'openai';
 
 const client = new OpenAI({
   apiKey: '${keyEsc}',
@@ -2347,14 +2347,19 @@ const client = new OpenAI({
 });
 
 const res = await client.chat.completions.create({
-  model: 'paxiom-spot-auto',
-  messages: [{ role: 'user', content: 'Summarize verified delivery receipts in one sentence.' }]
-});</pre>` : ''}<h2>Receipt Middleware Quickstart (<code>@paxiom/receipts</code>)</h2><pre>import { withPaxiomReceipt, paxiomCloud } from '@paxiom/receipts';
+  model: 'paxiom/monad-1',
+  messages: [{ role: 'user', content: 'Prove sqrt(2) is irrational.' }]
+});</pre><h2>2. Enclave-Isolated BYOK (<code>$0.0005</code>/call, Zero Key Retention)</h2><pre>curl -sX POST https://api.paxiom.org/v1/chat/completions \\
+  -H "Authorization: Bearer ${keyEsc}" \\
+  -H "X-Paxiom-BYOK-Provider: anthropic" \\
+  -H "X-Paxiom-BYOK-Key: $ANTHROPIC_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"claude-sonnet-4-20250514","messages":[{"role":"user","content":"Hello."}]}'</pre>` : ''}<h2>Receipt Middleware &amp; Compliance Vault Sink (<code>@paxiom/receipts</code>)</h2><pre>import { withPaxiomReceipt, paxiomCloud } from '@paxiom/receipts';
 
 export default withPaxiomReceipt(handler, {
   privateKey: process.env.PAXIOM_PRIVATE_KEY_PEM,
   issuer: { name: 'my-service', keyId: 'k1' },
   onReceipt: paxiomCloud({ apiKey: '${keyEsc}' })
-});</pre><p><a href="https://paxiom.org/cloud.html">&larr; Return to Paxiom Cloud documentation</a></p></body></html>`
+});</pre><p style="margin-top:24px;"><a href="https://paxiom.org/cloud.html">&larr; Return to Paxiom Cloud documentation &amp; balance checker</a></p></body></html>`
   };
 }

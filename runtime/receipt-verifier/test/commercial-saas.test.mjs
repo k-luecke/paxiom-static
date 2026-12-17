@@ -1499,3 +1499,33 @@ test('POST /v1/billing/dev-trial defaults to disabled (PAXIOM_MAX_DEV_TRIALS=0) 
     await new Promise((resolve) => srv.close(resolve));
   }
 });
+
+
+test('Dual Card/Apple Pay + Base USDC checkout parity: 1:1 margin-safe packs, Monad-1 + BYOK welcome page, and cloud.html/index.html CTAs', async () => {
+  const { STRIPE_MPP_CREDIT_PACKS, renderBillingWelcomeHtml } = await import('../stripe-billing.mjs');
+  assert.equal(STRIPE_MPP_CREDIT_PACKS.credits_5.credits, 5000);
+  assert.equal(STRIPE_MPP_CREDIT_PACKS.credits_25.credits, 25000);
+  assert.equal(STRIPE_MPP_CREDIT_PACKS.credits_100.credits, 100000);
+
+  const welcome = renderBillingWelcomeHtml({
+    apiKey: 'pxm_live_' + 'a'.repeat(48),
+    plan: 'credits_25',
+    monthlyQuota: 25000
+  });
+  assert.equal(welcome.status, 200);
+  assert.ok(welcome.html.includes("model: 'paxiom/monad-1'"));
+  assert.ok(welcome.html.includes('X-Paxiom-BYOK-Key'));
+  assert.ok(!welcome.html.includes('\u2014') && !welcome.html.includes('\u2013'));
+
+  const { readFileSync } = await import('node:fs');
+  const cloudHtml = readFileSync(new URL('../../../cloud.html', import.meta.url), 'utf8');
+  const indexHtml = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
+  for (const planId of ['credits_5', 'credits_25', 'credits_100', 'vault_starter', 'vault_pro', 'quant_starter', 'quant_pro']) {
+    assert.ok(cloudHtml.includes(`checkout-redirect?plan=${planId}`), `Missing ${planId} checkout link in cloud.html`);
+  }
+  for (const usd of ['1', '5', '25', '100']) {
+    assert.ok(cloudHtml.includes(`data-buy-pack-usd="${usd}"`), `Missing $${usd} MetaMask button in cloud.html`);
+  }
+  assert.ok(indexHtml.includes('Get Instant OPENAI_API_KEY (Card / Apple Pay / USDC)'));
+  assert.ok(cloudHtml.includes('https://whatagentsbuy.com/p/paxiom-checked'));
+});
