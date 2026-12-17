@@ -375,6 +375,8 @@ export function computeTransferWithAuthorizationDigest({
 export function signX402Eip3009PaymentHeader({
   privateKeyHex,
   acceptSpec,
+  resource = null,
+  extensions = null,
   x402Version = 2,
   chainId = BASE_MAINNET_CHAIN_ID,
   nowSec = Math.floor(Date.now() / 1000),
@@ -419,13 +421,16 @@ export function signX402Eip3009PaymentHeader({
     nonce
   };
 
+  const { resource: embeddedResource, ...cleanAcceptSpec } = acceptSpec || {};
+  const topResource = resource || embeddedResource || null;
   const ver = Number(x402Version) === 1 ? 1 : 2;
   const payloadObj = ver === 2
     ? {
         x402Version: 2,
-        ...(acceptSpec.resource ? { resource: typeof acceptSpec.resource === "object" ? acceptSpec.resource : { url: acceptSpec.resource } } : {}),
-        accepted: acceptSpec,
-        payload: { signature, authorization }
+        ...(topResource ? { resource: typeof topResource === 'object' ? topResource : { url: topResource } } : {}),
+        accepted: cleanAcceptSpec,
+        payload: { signature, authorization },
+        ...(extensions && typeof extensions === 'object' ? { extensions } : {})
       }
     : {
         x402Version: 1,
