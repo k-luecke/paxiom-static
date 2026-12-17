@@ -31,9 +31,9 @@ jobs:
             echo "::error::Inline event handler attribute detected — see audit/I-3."
             exit 1
           fi
-          # 2. <script> tags are forbidden on every HTML file EXCEPT ./verify.html (Sheet PXM-RC-103).
-          if grep -rEn --include='*.html' --exclude='verify.html' '<script(\s[^>]*)?>' .; then
-            echo "::error::Unexpected <script> tag outside verify.html — see audit/I-3."
+          # 2. <script> tags are forbidden on every HTML file EXCEPT ./verify.html and ./cloud.html (audit I-3).
+          if grep -rEn --include='*.html' --exclude='verify.html' --exclude='cloud.html' '<script(\s[^>]*)?>' .; then
+            echo "::error::Unexpected <script> tag outside verify.html / cloud.html - see audit/I-3."
             exit 1
           fi
           # 3. verify.html must enforce CSP connect-src 'none' + script-src 'self' and load ONLY /verify-inspector.mjs.
@@ -42,6 +42,14 @@ jobs:
           AIRGAP_CSP=$(grep -Ec "script-src 'self'; connect-src 'none'" ./verify.html || true)
           if [ "$SCRIPT_COUNT" -ne 1 ] || [ "$EXACT_MODULE" -ne 1 ] || [ "$AIRGAP_CSP" -ne 1 ]; then
             echo "::error::verify.html must carry exactly one external module script (/verify-inspector.mjs) and CSP connect-src 'none'."
+            exit 1
+          fi
+          # 4. cloud.html must enforce CSP script-src 'self' + connect-src https://api.paxiom.org and load ONLY /wallet-checkout.mjs.
+          CLOUD_SCRIPTS=$(grep -Ec '<script' ./cloud.html || true)
+          CLOUD_MODULE=$(grep -Ec '^<script type="module" src="/wallet-checkout\.mjs"></script>$' ./cloud.html || true)
+          CLOUD_CSP=$(grep -Ec "script-src 'self'; connect-src https://api\.paxiom\.org;" ./cloud.html || true)
+          if [ "$CLOUD_SCRIPTS" -ne 1 ] || [ "$CLOUD_MODULE" -ne 1 ] || [ "$CLOUD_CSP" -ne 1 ]; then
+            echo "::error::cloud.html must carry exactly one external module script (/wallet-checkout.mjs) and CSP connect-src https://api.paxiom.org."
             exit 1
           fi
       - name: Validate & test @paxiom/receipts (Node, runtime & Python)

@@ -957,15 +957,25 @@ export function computeAtomicClearingSplit(grossAmountAtomic, feeBps = 10) {
 
 export async function buyPaxiomCreditPack({
   privateKeyHex,
+  packUsd = 1,
+  topUpToken = null,
   paxiomApiUrl = DEFAULT_PAXIOM_API_URL,
   fetchImpl = globalThis.fetch
 } = {}) {
   if (!privateKeyHex) {
-    throw new Error('privateKeyHex (X402_PRIVATE_KEY) is required to mint a $1.00 x402 Base USDC Bearer Credit Pack.');
+    throw new Error('privateKeyHex (X402_PRIVATE_KEY) is required to mint an x402 Base USDC Bearer Credit Pack.');
+  }
+  const normalizedUsd = Number(packUsd);
+  if (![1, 5, 25, 100].includes(normalizedUsd)) {
+    throw new Error(`Unsupported packUsd=${packUsd}. Supported credit pack tiers are 1, 5, 25, or 100.`);
   }
   const base = paxiomApiUrl.replace(/\/+$/, '');
-  const endpoint = `${base}/v1/infer/credits/buy`;
-  const reqBody = JSON.stringify({ pack: 'starter_1usd' });
+  const endpoint = `${base}/v1/infer/credits/buy?packUsd=${normalizedUsd}`;
+  const reqBody = JSON.stringify({
+    packUsd: normalizedUsd,
+    ...(topUpToken && String(topUpToken).trim() ? { topUpToken: String(topUpToken).trim() } : {})
+  });
+  const exactExpectedAtomic = BigInt(normalizedUsd) * 1_000_000n;
 
   const knock = await fetchImpl(endpoint, {
     method: 'POST',
@@ -974,16 +984,22 @@ export async function buyPaxiomCreditPack({
   });
   const knockText = await knock.text();
   if (knock.status !== 402) {
-    throw new Error(`Expected 402 from ${endpoint}, got ${knock.status}`);
+    throw new Error(`Expected 402 from ${endpoint}, got ${knock.status}: ${knockText.slice(0, 200)}`);
   }
   const challenge = decodeBase64FlexibleJson(knock.headers.get('payment-required') || '') || JSON.parse(knockText);
-  const check = evaluatePreSignChallenge(challenge, { maxSpendAtomic: 1_050_000n });
+  const check = evaluatePreSignChallenge(challenge, { maxSpendAtomic: exactExpectedAtomic });
   if (!check.wireChecksPassed) {
     throw new Error(`Pre-sign wire guard blocked credit pack purchase: ${check.hazards.join(', ')}`);
   }
+  if (BigInt(check.selectedAccept.amount ?? check.selectedAccept.maxAmountRequired ?? '0') !== exactExpectedAtomic) {
+    throw new Error(`Server quote mismatch: expected ${exactExpectedAtomic} atomic units for $${normalizedUsd} pack.`);
+  }
   const signed = signX402Eip3009PaymentHeader({
     privateKeyHex,
-    acceptSpec: check.selectedAccept,
+    acceptSpec: {
+      ...check.selectedAccept,
+      resource: challenge.resource || endpoint
+    },
     x402Version: check.x402Version || 2
   });
   const paidRes = await fetchImpl(endpoint, {
@@ -1003,8 +1019,11 @@ export async function buyPaxiomCreditPack({
   const body = JSON.parse(paidText);
   return {
     ok: true,
+    packUsd: normalizedUsd,
     packId: body.packId,
+    toppedUpExistingKey: Boolean(body.toppedUpExistingKey),
     bearerCreditToken: body.bearerCreditToken,
+    apiKey: body.bearerCreditToken,
     creditUnitsAtomic: body.creditUnitsAtomic,
     expiresAtSec: body.expiresAtSec,
     openaiBaseUrl: `${base}/v1`,

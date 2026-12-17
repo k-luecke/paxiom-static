@@ -175,3 +175,22 @@ export function computeAtomicClearingSplit(
   sellerNetAtomic: bigint;
   feeBps: number;
 };
+
+export function buyPaxiomCreditPack(options: {
+  privateKeyHex: string;
+  packUsd?: 1 | 5 | 25 | 100;
+  topUpToken?: string | null;
+  paxiomApiUrl?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{
+  ok: true;
+  packUsd: number;
+  packId: string;
+  toppedUpExistingKey: boolean;
+  bearerCreditToken: string;
+  apiKey: string;
+  creditUnitsAtomic: number;
+  expiresAtSec: number;
+  openaiBaseUrl: string;
+  settlementTxHash: string | null;
+}>;

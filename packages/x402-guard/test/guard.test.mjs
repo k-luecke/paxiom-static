@@ -1,3 +1,4 @@
+import { buyPaxiomCreditPack } from '../src/index.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
@@ -186,4 +187,67 @@ test('7. verifyAmdSevSnpAttestationOffline enforces v2 Sigstore/SLSA guestCodeSh
   // Certificate chain check happens before report parse when certs are omitted; verify incomplete chain rejection
   assert.equal(wrongGuest.valid, false);
   assert.equal(wrongGuest.reason, 'incomplete_sev_snp_certificate_chain');
+});
+
+test('buyPaxiomCreditPack supports $1/$5/$25/$100 tiers, zero-rotation topUpToken, and blocks server quote mismatches', async () => {
+  const testPk = '0x0000000000000000000000000000000000000000000000000000000000000022';
+  let step = 0;
+  const mockFetch = async (url, init = {}) => {
+    assert.equal(url, 'https://api.paxiom.org/v1/infer/credits/buy?packUsd=25');
+    const parsedReq = JSON.parse(init.body || '{}');
+    assert.equal(parsedReq.packUsd, 25);
+    assert.equal(parsedReq.topUpToken, 'existing_token_abc');
+    step += 1;
+    if (step === 1) {
+      return new Response(
+        JSON.stringify({
+          x402Version: 2,
+          resource: { url },
+          accepts: [
+            {
+              scheme: 'exact',
+              network: 'eip155:8453',
+              amount: '25000000',
+              payTo: '0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3',
+              maxTimeoutSeconds: 300,
+              asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+              extra: { name: 'USD Coin', version: '2' }
+            }
+          ]
+        }),
+        { status: 402, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    assert.ok(init.headers['PAYMENT-SIGNATURE']);
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        packId: 'pack_topup_25',
+        toppedUpExistingKey: true,
+        bearerCreditToken: 'existing_token_abc',
+        creditUnitsAtomic: 30000000,
+        expiresAtSec: 1900000000,
+        settlementTxHash: '0x' + 'c'.repeat(64)
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  };
+
+  const out = await buyPaxiomCreditPack({
+    privateKeyHex: testPk,
+    packUsd: 25,
+    topUpToken: 'existing_token_abc',
+    fetchImpl: mockFetch
+  });
+  assert.equal(out.ok, true);
+  assert.equal(out.packUsd, 25);
+  assert.equal(out.toppedUpExistingKey, true);
+  assert.equal(out.apiKey, 'existing_token_abc');
+  assert.equal(out.creditUnitsAtomic, 30000000);
+
+  // Reject unsupported tier
+  await assert.rejects(
+    () => buyPaxiomCreditPack({ privateKeyHex: testPk, packUsd: 12, fetchImpl: mockFetch }),
+    /Unsupported packUsd/
+  );
 });

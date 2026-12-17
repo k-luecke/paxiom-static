@@ -41,7 +41,7 @@ import {
   buildPinnedHttpsRequestOptions,
   runX402Preflight
 } from './x402-preflight.mjs';
-import { handleMcpHttpRequest, buildMcpServerCard } from './mcp-http.mjs';
+import { handleMcpHttpRequest, buildMcpServerCard, isPublicInferenceLive, isPublicOpenAtSatisfied } from './mcp-http.mjs';
 import {
   verifyStripeWebhookSignature,
   createCommercialKeyStore,
@@ -179,6 +179,24 @@ const PUBLIC_INFERENCE_OPENAPI_PATHS = Object.freeze({
       responses: { '200': { description: 'Ed25519-signed enclave key descriptor with 1,184-byte AMD SEV-SNP hardware attestation' } }
     }
   },
+  '/v1/infer/credits/buy': {
+    post: {
+      summary: 'Mint or refill an Ed25519-signed OPENAI_API_KEY prepaid credit pack ($1, $5, $25, or $100 gasless Base USDC via MetaMask or x402 EIP-3009)',
+      responses: {
+        '200': { description: 'Issued or refilled bearerCreditToken (OPENAI_API_KEY) with Ed25519 paxiom.receipt.v0' },
+        '402': { description: 'x402 v2 PAYMENT-REQUIRED challenge for requested packUsd (1, 5, 25, or 100)' }
+      }
+    }
+  },
+  '/v1/x402/sandbox/claim': {
+    post: {
+      summary: 'Claim a profit-recycled developer sandbox credit pack using a GitHub User token (>= 180 days old)',
+      responses: {
+        '200': { description: 'Provisioned profit-recycled OPENAI_API_KEY sandbox token' },
+        '409': { description: 'GitHub User ID already claimed starter sandbox pack' }
+      }
+    }
+  },
   '/v1/billing/dev-trial': {
     post: {
       summary: 'Claim a one-time 200-credit universal pxm_live_... developer trial key using a GitHub User token (>= 180 days old)',
@@ -193,11 +211,14 @@ const PUBLIC_INFERENCE_OPENAPI_PATHS = Object.freeze({
 let cachedAuthorityX402Manifest = null;
 let cachedAuthorityX402ManifestAtMs = 0;
 
-async function buildPublicInferenceX402Manifest(env, fetchImpl) {
+async function buildPublicInferenceX402Manifest(env, fetchImpl, reqHeaders = {}) {
   const nowMs = Date.now();
+  const opTok = String(
+    (reqHeaders && (reqHeaders['x-paxiom-operator-token'] || reqHeaders['X-Paxiom-Operator-Token'])) || ''
+  ).trim();
   const authorityOrigin = resolveSafeAuthorityUpstreamBase(env && env.PAXIOM_AUTHORITY_UPSTREAM_URL);
   if (authorityOrigin && typeof fetchImpl === 'function') {
-    if (cachedAuthorityX402Manifest && nowMs - cachedAuthorityX402ManifestAtMs < 15_000) {
+    if (!opTok && cachedAuthorityX402Manifest && nowMs - cachedAuthorityX402ManifestAtMs < 15_000) {
       return cachedAuthorityX402Manifest;
     }
     const ctrl = new AbortController();
@@ -206,14 +227,19 @@ async function buildPublicInferenceX402Manifest(env, fetchImpl) {
     try {
       const res = await fetchImpl(`${authorityOrigin}/v1/x402/manifest.json`, {
         method: 'GET',
-        headers: { accept: 'application/json' },
+        headers: {
+          accept: 'application/json',
+          ...(opTok ? { 'x-paxiom-operator-token': opTok } : {})
+        },
         signal: ctrl.signal
       });
       if (res.status === 200) {
         const json = await res.json();
         if (json && Array.isArray(json.accepts) && json.accepts.length > 0) {
-          cachedAuthorityX402Manifest = json;
-          cachedAuthorityX402ManifestAtMs = nowMs;
+          if (!opTok) {
+            cachedAuthorityX402Manifest = json;
+            cachedAuthorityX402ManifestAtMs = nowMs;
+          }
           return json;
         }
       }
@@ -223,7 +249,7 @@ async function buildPublicInferenceX402Manifest(env, fetchImpl) {
       clearTimeout(timer);
     }
   }
-  const chatPayTo = String(env.PAXIOM_OPENAI_CHAT_PAY_TO || '0x586A64982ee8BC118C8588d8c915A5580A50Dc16').trim();
+  const chatPayTo = String(env.PAXIOM_OPENAI_CHAT_PAY_TO || '0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3').trim();
   const verifyPayTo = String(env.X402_PAY_TO || '0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4').trim();
   return {
     x402Version: 2,
@@ -248,6 +274,23 @@ async function buildPublicInferenceX402Manifest(env, fetchImpl) {
           version: '2',
           receiptVersion: 'paxiom.receipt.v0',
           hardwareTee: 'amd-sev-snp-milan-vmpl0'
+        }
+      },
+      {
+        scheme: 'exact',
+        network: 'eip155:8453',
+        amount: '1000000',
+        maxAmountRequired: '1000000',
+        resource: 'https://api.paxiom.org/v1/infer/credits/buy',
+        method: 'POST',
+        description: 'Mint or refill an Ed25519-signed OPENAI_API_KEY prepaid credit pack ($1, $5, $25, or $100 gasless Base USDC via MetaMask or x402).',
+        payTo: chatPayTo,
+        maxTimeoutSeconds: 300,
+        asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+        extra: {
+          name: 'USD Coin',
+          version: '2',
+          receiptVersion: 'paxiom.receipt.v0'
         }
       },
       {
@@ -385,7 +428,9 @@ function createFunnelStats() {
         get_x402_verifier_info: 0,
         verify_trust_attestation: 0,
         check_seller_reputation: 0,
-        submit_fraud_proof: 0
+        submit_fraud_proof: 0,
+        list_verified_compute_models: 0,
+        execute_verified_chat_completion: 0
       }
     },
     offlineVerify: {
@@ -653,8 +698,8 @@ function isFlagEnabled(val) {
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
-  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining, X-Paxiom-Metered-Atomic, X-Paxiom-Metered-Usd, X-Paxiom-Credits-Debited'
+  'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, x-paxiom-byok-provider, x-paxiom-byok-key, x-paxiom-byok-model, x-paxiom-2fa-lease, x-paxiom-2fa-code, x-paxiom-2fa-policy, x-paxiom-operator-token, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
+  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining, X-Paxiom-Metered-Atomic, X-Paxiom-Metered-Usd, X-Paxiom-Credits-Debited, X-Paxiom-2FA-Lease, X-Paxiom-BYOK-Warning'
 };
 
 function send(res, status, body, extraHeaders = {}) {
@@ -1452,6 +1497,7 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     'x-paxiom-2fa-lease',
     'x-paxiom-2fa-code',
     'x-paxiom-2fa-policy',
+    'x-paxiom-operator-token',
     'user-agent'
   ]) {
     const val = req.headers && req.headers[hName];
@@ -2239,6 +2285,8 @@ export function createHandler({
       else if (ev.tool === 'verify_trust_attestation') stats.discovery.mcpToolCalls.verify_trust_attestation += 1;
       else if (ev.tool === 'check_seller_reputation') stats.discovery.mcpToolCalls.check_seller_reputation += 1;
       else if (ev.tool === 'submit_fraud_proof') stats.discovery.mcpToolCalls.submit_fraud_proof += 1;
+      else if (ev.tool === 'list_verified_compute_models') stats.discovery.mcpToolCalls.list_verified_compute_models += 1;
+      else if (ev.tool === 'execute_verified_chat_completion') stats.discovery.mcpToolCalls.execute_verified_chat_completion += 1;
     }
   };
 
@@ -2257,7 +2305,7 @@ export function createHandler({
     }
     if (isRead && path === '/openapi.json') {
       if (method === 'GET') stats.discovery.openApiReads += 1;
-      if (isFlagEnabled(env.PAXIOM_PUBLIC_INFERENCE_DISCOVERY_ENABLED)) {
+      if (isPublicInferenceLive(env, req.headers || {})) {
         return send(res, 200, {
           ...openApiSpec,
           paths: {
@@ -2279,7 +2327,7 @@ export function createHandler({
     }
     if (isRead && path === '/.well-known/mcp.json') {
       if (method === 'GET') stats.discovery.mcpCardReads += 1;
-      return send(res, 200, buildMcpServerCard(env));
+      return send(res, 200, buildMcpServerCard(env, req.headers || {}));
     }
     if (isRead && path === '/stats') {
       return send(res, 200, snapshotFunnelStats(stats, replicaHub.snapshot()));
@@ -2361,9 +2409,9 @@ export function createHandler({
       });
     }
     if (isRead && (path === '/.well-known/x402.json' || path === '/.well-known/x402')) {
-      if (isFlagEnabled(env.PAXIOM_PUBLIC_INFERENCE_DISCOVERY_ENABLED)) {
+      if (isPublicInferenceLive(env, req.headers || {})) {
         if (method === 'GET') stats.discovery.x402ManifestReads += 1;
-        const manifest = await buildPublicInferenceX402Manifest(env, fetchImpl);
+        const manifest = await buildPublicInferenceX402Manifest(env, fetchImpl, req.headers || {});
         return send(res, 200, manifest);
       }
       if (!isFlagEnabled(env.X402_ENABLED) || !env.X402_PAY_TO) {
@@ -3380,6 +3428,18 @@ export function createHandler({
     }
 
     // ─── Thin Upstream Authority Forwarder (opt-in via PAXIOM_AUTHORITY_UPSTREAM_URL) ───
+    const isPhase2EmbargoedGatewayPath =
+      path === '/v1/models' ||
+      path === '/v1/chat/completions' ||
+      path.startsWith('/v1/infer/') ||
+      path === '/v1/x402/manifest.json' ||
+      path === '/v1/x402/enclave/public-key' ||
+      path === '/v1/x402/inos/mint-grant' ||
+      path.startsWith('/v1/x402/sandbox/') ||
+      path.startsWith('/v1/x402/auth/2fa/');
+    if (isPhase2EmbargoedGatewayPath && !isPublicOpenAtSatisfied(env, req.headers || {})) {
+      return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
+    }
     const authorityUpstreamBase = resolveSafeAuthorityUpstreamBase(env.PAXIOM_AUTHORITY_UPSTREAM_URL);
     if (authorityUpstreamBase && isAuthorityProxyRoute(method, path)) {
       const rawUrl = req.url || path;

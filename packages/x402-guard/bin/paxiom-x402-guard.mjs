@@ -262,11 +262,25 @@ Usage:
   if (cmd === 'buy-credits') {
     const pk = process.env.X402_PRIVATE_KEY || '';
     if (!pk) {
-      console.error('Error: set X402_PRIVATE_KEY in environment to sign the $1.00 Base USDC EIP-3009 authorization.');
+      console.error('Error: set X402_PRIVATE_KEY in environment (or use 1-click MetaMask checkout at https://paxiom.org/cloud.html).');
       process.exit(1);
     }
-    const apiUrl = args[1] || process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL;
-    const out = await buyPaxiomCreditPack({ privateKeyHex: pk, paxiomApiUrl: apiUrl });
+    let packUsd = 1;
+    let topUpToken = null;
+    let apiUrl = process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL;
+    for (let i = 1; i < args.length; i += 1) {
+      const a = args[i];
+      if ((a === '--usd' || a === '--tier') && args[i + 1]) {
+        packUsd = Number(args[i + 1]);
+        i += 1;
+      } else if (a === '--top-up' && args[i + 1]) {
+        topUpToken = args[i + 1];
+        i += 1;
+      } else if (!a.startsWith('-')) {
+        apiUrl = a;
+      }
+    }
+    const out = await buyPaxiomCreditPack({ privateKeyHex: pk, packUsd, topUpToken, paxiomApiUrl: apiUrl });
     console.log(JSON.stringify(out, null, 2));
     return;
   }

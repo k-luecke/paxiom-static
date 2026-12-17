@@ -19,6 +19,7 @@ import {
   resolveSafeApiOrigin,
   submitFraudProof
 } from '../../standards/receipts/v0/src/client.mjs';
+import crypto from 'node:crypto';
 import { lookupSellerRating } from './seller-ratings.mjs';
 
 export const DEFAULT_MCP_HTTP_PROTOCOL_VERSION = '2025-03-26';
@@ -620,7 +621,129 @@ export function buildVerifierDiscoveryPayload(env = {}) {
   };
 }
 
-export function buildMcpServerCard(env = {}) {
+export function parsePublicOpenAtMs(rawVal) {
+  const clean = String(rawVal ?? '').trim();
+  if (!clean) return null;
+  if (/^[0-9]+$/.test(clean)) {
+    const num = Number(clean);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return num < 1e11 ? num * 1000 : num;
+  }
+  const parsed = Date.parse(clean);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function isPublicOpenAtSatisfied(env = {}, reqHeaders = {}, nowMs = Date.now()) {
+  const openAtMs = parsePublicOpenAtMs(env.PAXIOM_PUBLIC_OPEN_AT);
+  if (openAtMs === null || nowMs >= openAtMs) return true;
+  const supplied = String(
+    (reqHeaders && (reqHeaders['x-paxiom-operator-token'] || reqHeaders['X-Paxiom-Operator-Token'])) || ''
+  ).trim();
+  if (!supplied) return false;
+  const supDigest = crypto.createHash('sha256').update(supplied, 'utf8').digest();
+  for (const cand of [
+    env.PAXIOM_OPERATOR_BYPASS_TOKEN,
+    env.PAXIOM_ADMIN_BEARER_TOKEN,
+    env.PAXIOM_DESK_ADMIN_TOKEN,
+    env.PAXIOM_ENCLAVE_RPC_TOKEN
+  ]) {
+    const cleanCand = String(cand || '').trim();
+    if (!cleanCand) continue;
+    const expDigest = crypto.createHash('sha256').update(cleanCand, 'utf8').digest();
+    if (crypto.timingSafeEqual(supDigest, expDigest)) return true;
+  }
+  return false;
+}
+
+export function isPublicInferenceLive(env = {}, reqHeaders = {}, nowMs = Date.now()) {
+  const flag = String(env.PAXIOM_PUBLIC_INFERENCE_DISCOVERY_ENABLED || '').trim().toLowerCase();
+  if (flag !== '1' && flag !== 'true' && flag !== 'yes') return false;
+  return isPublicOpenAtSatisfied(env, reqHeaders, nowMs);
+}
+
+export const PUBLIC_INFERENCE_MCP_TOOLS = Object.freeze([
+  {
+    name: 'list_verified_compute_models',
+    title: 'List Verified Compute Models & Pricing (Monad-1 & SEV-SNP)',
+    description:
+      'Discover OpenAI-compatible models on https://api.paxiom.org/v1/chat/completions (including paxiom/monad-1 verified reasoning and open-weight execution inside AMD SEV-SNP confidential silicon), per-token Base Mainnet USDC pricing, 1-click MetaMask credit pack checkout (https://paxiom.org/cloud.html), and Ed25519 paxiom.receipt.v0 delivery guarantees.',
+    annotations: {
+      title: 'List Verified Compute Models & Pricing',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {}
+    }
+  },
+  {
+    name: 'execute_verified_chat_completion',
+    title: 'Execute Verified OpenAI-Compatible Chat Completion',
+    description:
+      'Call Paxiom verified compute (POST /v1/chat/completions, default model paxiom/monad-1) using either a prepaid bearer credit pack token (apiKey) or an x402 Base Mainnet USDC EIP-3009 header (paymentSignature). If neither credential is provided, returns the live x402 v2 PAYMENT-REQUIRED challenge ($0.0008 entry quote) and 1-click MetaMask / CLI credit-pack minting instructions.',
+    annotations: {
+      title: 'Execute Verified Chat Completion',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true
+    },
+    inputSchema: {
+      type: 'object',
+      required: ['messages'],
+      additionalProperties: false,
+      properties: {
+        model: {
+          type: 'string',
+          default: 'paxiom/monad-1',
+          description: 'Model ID from list_verified_compute_models (e.g. paxiom/monad-1).'
+        },
+        messages: {
+          type: 'array',
+          minItems: 1,
+          description: 'OpenAI-compatible chat messages array ([{ role: "user", content: "..." }]).',
+          items: {
+            type: 'object',
+            required: ['role', 'content'],
+            properties: {
+              role: { type: 'string' },
+              content: { type: 'string' }
+            }
+          }
+        },
+        apiKey: {
+          type: 'string',
+          description: 'Optional prepaid OPENAI_API_KEY bearer credit token minted on https://paxiom.org/cloud.html or via npx -y @paxiom/x402-guard buy-credits.'
+        },
+        paymentSignature: {
+          type: 'string',
+          description: 'Optional base64-encoded x402 v2 EIP-3009 Base Mainnet USDC PAYMENT-SIGNATURE header.'
+        },
+        max_tokens: {
+          type: 'integer',
+          default: 512
+        },
+        temperature: {
+          type: 'number',
+          default: 0.2
+        }
+      }
+    }
+  }
+]);
+
+export function getActiveRemoteMcpTools(env = {}, reqHeaders = {}, nowMs = Date.now()) {
+  if (isPublicInferenceLive(env, reqHeaders, nowMs)) {
+    return [...REMOTE_MCP_TOOLS, ...PUBLIC_INFERENCE_MCP_TOOLS];
+  }
+  return REMOTE_MCP_TOOLS;
+}
+
+export function buildMcpServerCard(env = {}, reqHeaders = {}, nowMs = Date.now()) {
   const verifyLiveResource = env.X402_RESOURCE_URL || 'https://api.paxiom.org/v1/receipt/verify-live';
   let baseUrl = 'https://api.paxiom.org';
   try {
@@ -628,13 +751,16 @@ export function buildMcpServerCard(env = {}) {
   } catch {
     baseUrl = 'https://api.paxiom.org';
   }
+  const activeTools = getActiveRemoteMcpTools(env, reqHeaders, nowMs);
+  const inferLive = isPublicInferenceLive(env, reqHeaders, nowMs);
   return {
     name: REMOTE_MCP_SERVER_INFO.name,
     title: REMOTE_MCP_SERVER_INFO.title,
     version: REMOTE_MCP_SERVER_INFO.version,
-    description:
-      'Verify and explain Ed25519 proof-bound delivery receipts (paxiom.receipt.v0) for x402 APIs, and discover free public Base USDC settlement & preflight reference endpoints.',
-    websiteUrl: 'https://paxiom.org/receipts.html',
+    description: inferLive
+      ? 'Verify Ed25519 proof-bound delivery receipts (paxiom.receipt.v0), check empirical x402 seller reputation, and execute verified OpenAI-compatible compute (paxiom/monad-1 & AMD SEV-SNP) settled in Base Mainnet USDC.'
+      : 'Verify and explain Ed25519 proof-bound delivery receipts (paxiom.receipt.v0) for x402 APIs, and discover free public Base USDC settlement & preflight reference endpoints.',
+    websiteUrl: inferLive ? 'https://paxiom.org/benchmarks.html' : 'https://paxiom.org/receipts.html',
     transport: {
       type: 'streamable-http',
       url: `${baseUrl}/mcp`
@@ -642,7 +768,7 @@ export function buildMcpServerCard(env = {}) {
     protocolVersion: DEFAULT_MCP_HTTP_PROTOCOL_VERSION,
     supportedProtocolVersions: Array.from(SUPPORTED_MCP_HTTP_VERSIONS),
     stateless: true,
-    tools: REMOTE_MCP_TOOLS.map((t) => ({ name: t.name, description: t.description }))
+    tools: activeTools.map((t) => ({ name: t.name, description: t.description }))
   };
 }
 
@@ -696,7 +822,9 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
   }
 
   if (method === 'tools/list') {
-    return jsonRpcResult(id, { tools: REMOTE_MCP_TOOLS });
+    return jsonRpcResult(id, {
+      tools: getActiveRemoteMcpTools(env, runtimeOpts.reqHeaders || {}, runtimeOpts.nowMs || Date.now())
+    });
   }
 
   if (method === 'prompts/list') {
@@ -711,6 +839,7 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
     const toolName = params.name;
     const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
 
+    const inferLiveNow = isPublicInferenceLive(env, runtimeOpts.reqHeaders || {}, runtimeOpts.nowMs || Date.now());
     if (
       typeof onMcpEvent === 'function' &&
       (toolName === 'verify_receipt' ||
@@ -718,7 +847,9 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
         toolName === 'get_x402_verifier_info' ||
         toolName === 'verify_trust_attestation' ||
         toolName === 'check_seller_reputation' ||
-        toolName === 'submit_fraud_proof')
+        toolName === 'submit_fraud_proof' ||
+        (inferLiveNow &&
+          (toolName === 'list_verified_compute_models' || toolName === 'execute_verified_chat_completion')))
     ) {
       onMcpEvent({ kind: 'tool', tool: toolName });
     }
@@ -997,6 +1128,149 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
         );
       }
 
+      if (inferLiveNow && toolName === 'list_verified_compute_models') {
+        const upstreamBase = resolveRemoteAuthorityApiOrigin(env);
+        const fImpl = runtimeOpts.fetchImpl || globalThis.fetch;
+        const opTok = String(
+          (runtimeOpts.reqHeaders &&
+            (runtimeOpts.reqHeaders['x-paxiom-operator-token'] || runtimeOpts.reqHeaders['X-Paxiom-Operator-Token'])) ||
+            ''
+        ).trim();
+        const fallbackCatalog = {
+          ok: true,
+          openaiBaseUrl: 'https://api.paxiom.org/v1',
+          chatCompletionsUrl: 'https://api.paxiom.org/v1/chat/completions',
+          browserWalletCheckoutUrl: 'https://paxiom.org/cloud.html',
+          creditPackMintEndpoint: 'https://api.paxiom.org/v1/infer/credits/buy',
+          creditPackTiersUsd: [1, 5, 25, 100],
+          enclaveAttestationUrl: 'https://api.paxiom.org/v1/x402/enclave/public-key',
+          hardwareTee: 'amd-sev-snp-milan-vmpl0',
+          receiptStandard: 'paxiom.receipt.v0',
+          defaultModel: 'paxiom/monad-1'
+        };
+        if (typeof fImpl !== 'function') {
+          return jsonRpcResult(id, {
+            isError: false,
+            content: [{ type: 'text', text: JSON.stringify(fallbackCatalog, null, 2) }],
+            structuredContent: fallbackCatalog
+          });
+        }
+        return fImpl(`${upstreamBase}/v1/models`, {
+          method: 'GET',
+          headers: {
+            accept: 'application/json',
+            ...(opTok ? { 'x-paxiom-operator-token': opTok } : {})
+          }
+        })
+          .then(async (r) => {
+            if (r.status === 200) {
+              const catalog = await r.json();
+              const out = { ...fallbackCatalog, models: catalog.data || [], clearing: catalog.paxiomClearing || null };
+              return jsonRpcResult(id, {
+                isError: false,
+                content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+                structuredContent: out
+              });
+            }
+            return jsonRpcResult(id, {
+              isError: false,
+              content: [{ type: 'text', text: JSON.stringify(fallbackCatalog, null, 2) }],
+              structuredContent: fallbackCatalog
+            });
+          })
+          .catch(() =>
+            jsonRpcResult(id, {
+              isError: false,
+              content: [{ type: 'text', text: JSON.stringify(fallbackCatalog, null, 2) }],
+              structuredContent: fallbackCatalog
+            })
+          );
+      }
+
+      if (inferLiveNow && toolName === 'execute_verified_chat_completion') {
+        if (!Array.isArray(args.messages) || args.messages.length === 0) {
+          return jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: 'Missing required non-empty array argument: messages' }]
+          });
+        }
+        const upstreamBase = resolveRemoteAuthorityApiOrigin(env);
+        const fImpl = runtimeOpts.fetchImpl || globalThis.fetch;
+        if (typeof fImpl !== 'function') {
+          return jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: 'HTTP fetch unavailable in this runtime.' }]
+          });
+        }
+        const opTok = String(
+          (runtimeOpts.reqHeaders &&
+            (runtimeOpts.reqHeaders['x-paxiom-operator-token'] || runtimeOpts.reqHeaders['X-Paxiom-Operator-Token'])) ||
+            ''
+        ).trim();
+        const reqHeadersOut = {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          ...(opTok ? { 'x-paxiom-operator-token': opTok } : {})
+        };
+        if (typeof args.apiKey === 'string' && args.apiKey.trim()) {
+          reqHeadersOut.authorization = `Bearer ${args.apiKey.trim()}`;
+        }
+        if (typeof args.paymentSignature === 'string' && args.paymentSignature.trim()) {
+          reqHeadersOut['payment-signature'] = args.paymentSignature.trim();
+        }
+        const bodyPayload = JSON.stringify({
+          model: typeof args.model === 'string' && args.model.trim() ? args.model.trim() : 'paxiom/monad-1',
+          messages: args.messages,
+          max_tokens: Number.isInteger(args.max_tokens) ? args.max_tokens : 512,
+          temperature: typeof args.temperature === 'number' ? args.temperature : 0.2
+        });
+
+        return fImpl(`${upstreamBase}/v1/chat/completions`, {
+          method: 'POST',
+          headers: reqHeadersOut,
+          body: bodyPayload
+        })
+          .then(async (r) => {
+            const text = await r.text();
+            let parsedBody = null;
+            try { parsedBody = JSON.parse(text); } catch { parsedBody = { raw: text }; }
+            if (r.status === 402) {
+              const out402 = {
+                ok: false,
+                paymentRequired: true,
+                status: 402,
+                endpoint: 'https://api.paxiom.org/v1/chat/completions',
+                browserWalletCheckoutUrl: 'https://paxiom.org/cloud.html',
+                cliBuyCreditsCommand: 'X402_PRIVATE_KEY=0x... npx -y @paxiom/x402-guard buy-credits --usd 5',
+                challenge: parsedBody
+              };
+              return jsonRpcResult(id, {
+                isError: false,
+                content: [{ type: 'text', text: JSON.stringify(out402, null, 2) }],
+                structuredContent: out402
+              });
+            }
+            const out = {
+              ok: r.status === 200,
+              status: r.status,
+              paymentReceiptHeader: r.headers.get('payment-receipt') || r.headers.get('x-paxiom-receipt') || null,
+              quotaRemainingAtomic: r.headers.get('x-quota-remaining') || null,
+              response: parsedBody
+            };
+            return jsonRpcResult(id, {
+              isError: r.status >= 400,
+              content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+              structuredContent: out
+            });
+          })
+          .catch((err) =>
+            jsonRpcResult(id, {
+              isError: true,
+              content: [{ type: 'text', text: `Upstream compute request failed: ${(err && err.message) || err}` }]
+            })
+          );
+      }
+
       if (toolName === 'issue_receipt') {
         return jsonRpcResult(id, {
           isError: true,
@@ -1052,6 +1326,7 @@ export async function handleMcpHttpRequest(
       );
     }
     if (typeof onMcpEvent === 'function') onMcpEvent({ kind: 'get_metadata' });
+    const activeTools = getActiveRemoteMcpTools(env, (req && req.headers) || {});
     return sendJson(200, {
       service: REMOTE_MCP_SERVER_INFO.name,
       title: REMOTE_MCP_SERVER_INFO.title,
@@ -1061,7 +1336,7 @@ export async function handleMcpHttpRequest(
       supportedProtocolVersions: Array.from(SUPPORTED_MCP_HTTP_VERSIONS),
       stateless: true,
       endpoint: 'POST /mcp',
-      tools: REMOTE_MCP_TOOLS.map((t) => ({ name: t.name, description: t.description }))
+      tools: activeTools.map((t) => ({ name: t.name, description: t.description }))
     });
   }
 
@@ -1101,7 +1376,10 @@ export async function handleMcpHttpRequest(
     }
     const responses = [];
     for (const item of parsed) {
-      const out = await handleRemoteMcpMessage(item, env, onMcpEvent, { fetchImpl });
+      const out = await handleRemoteMcpMessage(item, env, onMcpEvent, {
+        fetchImpl,
+        reqHeaders: (req && req.headers) || {}
+      });
       if (out !== null) responses.push(out);
     }
     if (responses.length === 0) {
@@ -1111,7 +1389,10 @@ export async function handleMcpHttpRequest(
     return sendJson(200, responses);
   }
 
-  const singleResponse = await handleRemoteMcpMessage(parsed, env, onMcpEvent, { fetchImpl });
+  const singleResponse = await handleRemoteMcpMessage(parsed, env, onMcpEvent, {
+    fetchImpl,
+    reqHeaders: (req && req.headers) || {}
+  });
   if (singleResponse === null) {
     res.writeHead(202, { 'x-content-type-options': 'nosniff', ...corsHeaders });
     return res.end();
