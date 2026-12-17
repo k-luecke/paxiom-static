@@ -124,7 +124,10 @@ function resolveSafeAuthorityUpstreamBase(rawUrl) {
   if (parsed.username || parsed.password) return null;
   const bareHost = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   const isLoopback = bareHost === '127.0.0.1' || bareHost === 'localhost' || bareHost === '::1';
-  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
+  const isPrivateVpc =
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(bareHost) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(bareHost);
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && (isLoopback || isPrivateVpc))) {
     return null;
   }
   const cleanPath = parsed.pathname.replace(/\/+$/, '');
@@ -170,7 +173,7 @@ const PUBLIC_INFERENCE_OPENAPI_PATHS = Object.freeze({
       summary: 'OpenAI-compatible chat completions (supports Bearer pxm_live_..., x402 Base USDC EIP-3009, stream: true SSE, and AMD SEV-SNP sealed confidentialEnvelope)',
       responses: {
         '200': { description: 'Chat completion JSON or text/event-stream SSE with Ed25519 paxiom.receipt.v0' },
-        '402': { description: 'x402 v2 PAYMENT-REQUIRED challenge (800 atomic Base USDC entry quote)' }
+        '402': { description: 'x402 v2 PAYMENT-REQUIRED challenge (2200 atomic Base USDC entry quote)' }
       }
     }
   },
@@ -2265,6 +2268,7 @@ export function createHandler({
   });
   const replicaHub = createVaultReplicaHub({ env });
   let lastVaultJournalSeq = 0;
+  let activeRegisteredSevVpcOrigin = '';
   const keyStore = explicitKeyStore || createCommercialKeyStore({
     env,
     onLedgerMutation: (ev) => replicaHub.recordBillingEvent(ev)
@@ -3306,21 +3310,26 @@ export function createHandler({
       });
     }
 
-    // ─── Authenticated Private-VPC AMD SEV-SNP Enclave Relay (opt-in via PAXIOM_SEV_ENCLAVE_VPC_URL) ───
+    // --- Authenticated Private-VPC AMD SEV-SNP Enclave Relay (opt-in via PAXIOM_SEV_ENCLAVE_VPC_URL / register-vpc-ip) ---
     if (path.startsWith('/_internal/sev-enclave/')) {
+      const expectedToken = typeof env.PAXIOM_ENCLAVE_RPC_TOKEN === 'string' ? env.PAXIOM_ENCLAVE_RPC_TOKEN.trim() : '';
+      if (expectedToken.length < 32) {
+        return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
+      }
       const stateFile = typeof env.PAXIOM_SEV_ENCLAVE_STATE_FILE === 'string' && env.PAXIOM_SEV_ENCLAVE_STATE_FILE.trim()
         ? env.PAXIOM_SEV_ENCLAVE_STATE_FILE.trim()
-        : null;
-      let rawVpcUrl = typeof env.PAXIOM_SEV_ENCLAVE_VPC_URL === 'string' ? env.PAXIOM_SEV_ENCLAVE_VPC_URL.trim() : '';
+        : (typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim()
+            ? `${env.PAXIOM_STATE_DIR.trim().replace(/\/+$/, '')}/active-sev-enclave.url`
+            : null);
+      let rawVpcUrl = activeRegisteredSevVpcOrigin || (typeof env.PAXIOM_SEV_ENCLAVE_VPC_URL === 'string' ? env.PAXIOM_SEV_ENCLAVE_VPC_URL.trim() : '');
       if (stateFile) {
         try {
           const persisted = readFileSync(stateFile, 'utf8').trim();
           if (persisted) rawVpcUrl = persisted;
         } catch {
-          // fall back to env.PAXIOM_SEV_ENCLAVE_VPC_URL
+          // fall back to activeRegisteredSevVpcOrigin or env.PAXIOM_SEV_ENCLAVE_VPC_URL
         }
       }
-      const expectedToken = typeof env.PAXIOM_ENCLAVE_RPC_TOKEN === 'string' ? env.PAXIOM_ENCLAVE_RPC_TOKEN.trim() : '';
       const parsePrivateVpcOrigin = (candidateUrl) => {
         if (!candidateUrl) return null;
         try {
@@ -3339,19 +3348,13 @@ export function createHandler({
         return null;
       };
 
-      let vpcBase = expectedToken.length >= 32 ? parsePrivateVpcOrigin(rawVpcUrl) : null;
-      if (!vpcBase) {
-        return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
-      }
-
-      const suppliedToken = String((req.headers && req.headers['x-paxiom-enclave-token']) || '').trim();
-      const suppliedDigest = crypto.createHash('sha256').update(suppliedToken, 'utf8').digest();
-      const expectedDigest = crypto.createHash('sha256').update(expectedToken, 'utf8').digest();
-      if (!suppliedToken || !crypto.timingSafeEqual(suppliedDigest, expectedDigest)) {
-        return send(res, 401, { ok: false, error: { code: 'unauthorized_enclave_relay', message: 'Invalid enclave RPC token.' } });
-      }
-
       if (method === 'POST' && path === '/_internal/sev-enclave/register-vpc-ip') {
+        const suppliedToken = String((req.headers && req.headers['x-paxiom-enclave-token']) || '').trim();
+        const suppliedDigest = crypto.createHash('sha256').update(suppliedToken, 'utf8').digest();
+        const expectedDigest = crypto.createHash('sha256').update(expectedToken, 'utf8').digest();
+        if (!suppliedToken || !crypto.timingSafeEqual(suppliedDigest, expectedDigest)) {
+          return send(res, 401, { ok: false, error: { code: 'unauthorized_enclave_relay', message: 'Invalid enclave RPC token.' } });
+        }
         let regBody;
         try {
           regBody = JSON.parse((await readBody(req)) || '{}');
@@ -3359,8 +3362,8 @@ export function createHandler({
           return send(res, 400, errBody('invalid_json', 'Invalid JSON body'));
         }
         const candidateOrigin = parsePrivateVpcOrigin(String(regBody.vpcUrl || ''));
-        if (!candidateOrigin || !stateFile) {
-          return send(res, 400, errBody('invalid_vpc_url', 'Must supply valid private VPC http:// origin and configured stateFile'));
+        if (!candidateOrigin) {
+          return send(res, 400, errBody('invalid_vpc_url', 'Must supply valid private VPC http:// origin'));
         }
         try {
           const healthRes = await fetchImpl(`${candidateOrigin}/health`, {
@@ -3372,11 +3375,30 @@ export function createHandler({
           if (healthRes.status !== 200 || !healthJson?.ok) {
             return send(res, 502, errBody('enclave_health_failed', 'Candidate enclave failed /health verification'));
           }
-          writeFileSync(stateFile, candidateOrigin + '\n', { encoding: 'utf8', mode: 0o600 });
+          activeRegisteredSevVpcOrigin = candidateOrigin;
+          if (stateFile) {
+            try {
+              writeFileSync(stateFile, candidateOrigin + '\n', { encoding: 'utf8', mode: 0o600 });
+            } catch {
+              // keep activeRegisteredSevVpcOrigin in memory if stateFile directory is read-only
+            }
+          }
           return send(res, 200, { ok: true, activeVpcOrigin: candidateOrigin, enclaveKeyId: healthJson.enclaveKeyId });
         } catch {
           return send(res, 502, errBody('enclave_unreachable', 'Candidate enclave unreachable over private VPC'));
         }
+      }
+
+      const vpcBase = parsePrivateVpcOrigin(rawVpcUrl);
+      if (!vpcBase) {
+        return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
+      }
+
+      const suppliedToken = String((req.headers && req.headers['x-paxiom-enclave-token']) || '').trim();
+      const suppliedDigest = crypto.createHash('sha256').update(suppliedToken, 'utf8').digest();
+      const expectedDigest = crypto.createHash('sha256').update(expectedToken, 'utf8').digest();
+      if (!suppliedToken || !crypto.timingSafeEqual(suppliedDigest, expectedDigest)) {
+        return send(res, 401, { ok: false, error: { code: 'unauthorized_enclave_relay', message: 'Invalid enclave RPC token.' } });
       }
 
       let targetSubpath = null;
@@ -3393,17 +3415,17 @@ export function createHandler({
       let rawBodyText = '';
       if (method === 'POST') {
         try {
-          rawBodyText = await readBody(req);
+          rawBodyText = await readBody(req, MAX_CHAT_BODY_BYTES);
         } catch (err) {
           if (err && err.code === 'body_too_large') {
-            return send(res, 413, errBody('body_too_large', `Request body exceeds ${MAX_BODY_BYTES / 1024} KiB`), { connection: 'close' });
+            return send(res, 413, errBody('body_too_large', `Request body exceeds ${MAX_CHAT_BODY_BYTES / 1024} KiB`), { connection: 'close' });
           }
           return send(res, 400, errBody('read_error', 'Failed to read request body'));
         }
       }
 
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 25_000);
+      const timer = setTimeout(() => ctrl.abort(), 120_000);
       if (timer && typeof timer.unref === 'function') timer.unref();
       try {
         const encRes = await fetchImpl(`${vpcBase}${targetSubpath}`, {

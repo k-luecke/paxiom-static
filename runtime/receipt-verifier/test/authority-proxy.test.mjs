@@ -493,7 +493,7 @@ test('authenticated private-VPC SEV-SNP enclave relay rejects unconfigured, non-
         res.writeHead(401, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ ok: false }));
       }
-      if (req.method === 'GET' && req.url === '/enclave/public-key') {
+      if (req.method === 'GET' && (req.url === '/enclave/public-key' || req.url === '/health')) {
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ ok: true, enclaveKeyId: 'enclave-snp-test0001', vmpl: 0 }));
       }
@@ -550,6 +550,35 @@ test('authenticated private-VPC SEV-SNP enclave relay rejects unconfigured, non-
           assert.equal(goodPost.status, 200);
           const postJson = await goodPost.json();
           assert.equal(postJson.ok, true);
+        }
+      );
+
+      // 3. Spot ASG rotation self-healing: register-vpc-ip succeeds even when initial PAXIOM_SEV_ENCLAVE_VPC_URL is unset
+      await withGatewayServer(
+        {
+          env: {
+            PAXIOM_ENCLAVE_RPC_TOKEN: rpcToken
+          }
+        },
+        async (gwBase) => {
+          const beforeReg = await fetch(`${gwBase}/_internal/sev-enclave/public-key`, {
+            headers: { 'x-paxiom-enclave-token': rpcToken }
+          });
+          assert.equal(beforeReg.status, 404);
+
+          const regRes = await fetch(`${gwBase}/_internal/sev-enclave/register-vpc-ip`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-paxiom-enclave-token': rpcToken },
+            body: JSON.stringify({ vpcUrl: mockEnclaveBase })
+          });
+          assert.equal(regRes.status, 200);
+
+          const afterReg = await fetch(`${gwBase}/_internal/sev-enclave/public-key`, {
+            headers: { 'x-paxiom-enclave-token': rpcToken }
+          });
+          assert.equal(afterReg.status, 200);
+          const afterJson = await afterReg.json();
+          assert.equal(afterJson.enclaveKeyId, 'enclave-snp-test0001');
         }
       );
     }

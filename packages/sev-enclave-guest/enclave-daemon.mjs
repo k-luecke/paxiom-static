@@ -218,7 +218,7 @@ function unsealAndPrepareReply(envelope) {
   return { plaintextObj, sealReply };
 }
 
-function buildUpstreamPayloadFromPlaintext(plaintextObj, up, maxOutputTokensCap = 2048) {
+function buildUpstreamPayloadFromPlaintext(plaintextObj, up, maxOutputTokensCap = 16384) {
   if (up.isSentimentEndpoint) {
     const text = String(
       plaintextObj.text ||
@@ -238,17 +238,18 @@ function buildUpstreamPayloadFromPlaintext(plaintextObj, up, maxOutputTokensCap 
       { role: 'user', content: text }
     ];
   }
-  const hardCap = Math.min(Math.max(Number(maxOutputTokensCap || 2048), 16), 4096);
-  const reqMax = Number(plaintextObj.max_tokens);
-  if (Number.isFinite(reqMax) && reqMax > hardCap) {
-    throw new Error(`max_tokens_exceeds_${hardCap}_cap`);
-  }
-  const boundedMax = Number.isFinite(reqMax) && reqMax > 0 ? Math.min(Math.floor(reqMax), hardCap) : Math.min(256, hardCap);
+  const hardCap = Math.min(Math.max(Number(maxOutputTokensCap || 16384), 16), 16384);
+  const rawReqMax = plaintextObj.max_tokens ?? plaintextObj.max_completion_tokens;
+  const reqMax = Number(rawReqMax);
+  const boundedMax = Number.isFinite(reqMax) && reqMax > 0 ? Math.min(Math.floor(reqMax), hardCap) : Math.min(4096, hardCap);
   const outPayload = {
     messages,
     max_tokens: boundedMax,
     temperature: typeof plaintextObj.temperature === 'number' ? Math.max(0, Math.min(plaintextObj.temperature, 1.2)) : 0.2,
-    stream: false
+    stream: false,
+    ...(Array.isArray(plaintextObj.tools) && plaintextObj.tools.length > 0 ? { tools: plaintextObj.tools } : {}),
+    ...(plaintextObj.tool_choice ? { tool_choice: plaintextObj.tool_choice } : {}),
+    ...(plaintextObj.response_format ? { response_format: plaintextObj.response_format } : {})
   };
   if (!up.omitModelField && up.defaultModel) {
     outPayload.model = up.defaultModel;
@@ -278,7 +279,7 @@ async function readJsonBody(req, res) {
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > 256 * 1024) {
+    if (total > 2 * 1024 * 1024) {
       res.writeHead(413, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: 'payload_too_large' }));
       return null;
@@ -390,7 +391,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), Number(up.timeoutMs || 40000));
+      const timer = setTimeout(() => controller.abort(), Number(up.timeoutMs || 115000));
       let upRes, upText;
       try {
         upRes = await fetch(targetUrl, {
@@ -464,6 +465,47 @@ const server = http.createServer(async (req, res) => {
   res.end(JSON.stringify({ ok: false, error: 'not_found' }));
 });
 
+async function registerVpcOriginOnce() {
+  const rawTargets = String(process.env.PAXIOM_EDGE_REGISTER_URLS || '').trim();
+  if (!rawTargets) return;
+  const targets = rawTargets.split(',').map((s) => s.trim()).filter(Boolean);
+  if (targets.length === 0) return;
+  try {
+    const tokRes = await fetch('http://169.254.169.254/latest/api/token', {
+      method: 'PUT',
+      headers: { 'X-aws-ec2-metadata-token-ttl-seconds': '60' }
+    });
+    if (!tokRes.ok) return;
+    const imdsTok = (await tokRes.text()).trim();
+    const ipRes = await fetch('http://169.254.169.254/latest/meta-data/local-ipv4', {
+      headers: { 'X-aws-ec2-metadata-token': imdsTok }
+    });
+    if (!ipRes.ok) return;
+    const localIp = (await ipRes.text()).trim();
+    if (!localIp) return;
+    const payloadStr = JSON.stringify({ vpcUrl: `http://${localIp}:${PORT}` });
+    for (const url of targets) {
+      try {
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-paxiom-enclave-token': RPC_TOKEN },
+          body: payloadStr
+        });
+        if (r.ok) break;
+      } catch {
+        // try next configured relay endpoint
+      }
+    }
+  } catch {
+    // non-AWS or IMDS unavailable
+  }
+}
+
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`paxiom-sev-enclave v2 (${GUEST_CODE_SHA256.slice(0, 12)}) listening on 0.0.0.0:${PORT}`);
+  registerVpcOriginOnce().catch(() => {});
+  const hb = setInterval(() => {
+    registerVpcOriginOnce().catch(() => {});
+  }, 60_000);
+  if (hb && typeof hb.unref === 'function') hb.unref();
 });
