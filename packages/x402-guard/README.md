@@ -1,4 +1,4 @@
-# `@paxiom/x402-guard` (`v0.4.0`)
+# `@paxiom/x402-guard` (`v0.5.0`)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Paxiom Cloud](https://img.shields.io/badge/Paxiom-Verified_Confidential_Compute-18181B)](https://paxiom.org/cloud.html)
@@ -21,6 +21,23 @@ Zero-dependency Node.js (`>= 20`) buyer-side pre-sign `x402` wire firewall, offl
    - Blocks `18`-decimal (`10^16`) Base USDC quote-scale bombs, unbounded `Permit2` allowances, spoofed token contracts, and catalog-vs-wire `payTo` or price drift prior to signing irreversible `EIP-3009` authorizations.
 5. **Explicit Claim & Liability Boundary (`PAXIOM_CLAIM_BOUNDARY`):**
    - All preflight checks, silicon verifications, and `paxiom.receipt.v0` receipts attest strictly to cryptographic wire parameters, payload integrity digests, and historical telemetry observations (`merchantOrSolvencyWarranty: false`, `paxiomBalanceSheetLiabilityUsd: 0`; financial recourse is strictly bounded to seller-staked collateral in posted on-chain seller collateral vaults).
+
+## 1-Command Local OpenAI-to-`x402` Proxy (`OpenClaw`, `Cline`, `Roo Code`, `Cursor`, `Continue`, `ElizaOS`)
+
+Standard AI coding and agent tools speak OpenAI `Bearer` HTTP rather than native `HTTP 402` `EIP-3009` Base USDC signatures. Run the zero-dependency local proxy on `127.0.0.1:4020/v1` to turn any OpenAI-compatible agent harness into a native per-call `x402` buyer with automatic pre-sign quote-bomb protection and offline `Ed25519` `paxiom.receipt.v0` verification:
+
+```bash
+# Start local OpenAI-compatible x402 proxy on http://127.0.0.1:4020/v1
+# (Auto-generates ~/.paxiom/agent-wallet.json [0600] if X402_PRIVATE_KEY / PAXIOM_API_KEY is unset)
+npx -y @paxiom/x402-guard proxy --port 4020 --model paxiom/monad-1
+
+# Optional: add --confidential to seal every prompt end-to-end (X25519 + AES-256-GCM) to Paxiom's AMD SEV-SNP enclave
+npx -y @paxiom/x402-guard proxy --port 4020 --confidential
+
+# Print ready-to-paste provider config for OpenClaw, Cline, Continue, or shell env
+npx -y @paxiom/x402-guard print-config --target openclaw
+npx -y @paxiom/x402-guard print-config --target cline
+```
 
 ## CLI & MCP Quick Start
 

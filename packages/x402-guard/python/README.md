@@ -1,4 +1,4 @@
-# `paxiom-x402-guard` (`0.4.0`)
+# `paxiom-x402-guard` (`0.5.0`)
 
 Zero-dependency Python (`>= 3.10`) pre-sign `x402` wire firewall, offline `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v2`) silicon attestation verifier, `VirTEE/snpguest` raw report bundle exporter, and OpenAI SDK verified-compute helper.
 

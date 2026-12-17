@@ -515,15 +515,15 @@ footer a { color: var(--muted); }
 
     <div class="two-col">
       <div class="col-block">
-        <h3>1. $0.00 Silicon Audit, GitHub Sandbox &amp; Headless CLI</h3>
-<pre><span class="c"># 1. Verify live AMD SEV-SNP silicon attestation ($0.00)</span>
-npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org
+        <h3>1. Local x402 Proxy (OpenClaw, Cline, Roo, Cursor) &amp; $0.00 Audit</h3>
+<pre><span class="c"># 1. Start local OpenAI-to-x402 proxy on 127.0.0.1:4020/v1</span>
+npx -y @paxiom/x402-guard proxy --port 4020 --model paxiom/monad-1
 
-<span class="c"># 2. Claim a profit-recycled GitHub starter pack (&gt;=180d user)</span>
-curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim   -H "Authorization: Bearer $(gh auth token)"
+<span class="c"># 2. Print drop-in provider config for OpenClaw or Cline</span>
+npx -y @paxiom/x402-guard print-config --target openclaw
 
-<span class="c"># 3. Headless agent credit mint or zero-rotation refill</span>
-X402_PRIVATE_KEY=0x... npx -y @paxiom/x402-guard   buy-credits --usd 5</pre>
+<span class="c"># 3. Verify live AMD SEV-SNP silicon attestation ($0.00)</span>
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org</pre>
       </div>
 
       <div class="col-block">

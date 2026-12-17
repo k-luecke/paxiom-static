@@ -251,3 +251,198 @@ test('buyPaxiomCreditPack supports $1/$5/$25/$100 tiers, zero-rotation topUpToke
     /Unsupported packUsd/
   );
 });
+
+
+test('8. Local OpenAI-to-x402 Verified Proxy (startLocalOpenAiX402Proxy) creates 0600 wallet, negotiates EIP-3009 402, verifies Ed25519 receipt, blocks quote bombs, streams SSE, and prints OpenClaw config', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const {
+    ensureOrLoadLocalAgentWallet,
+    generateClientConfigSnippet,
+    startLocalOpenAiX402Proxy
+  } = await import('../src/index.mjs');
+
+  // 1. Wallet auto-generation & idempotent reload
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paxiom-proxy-test-'));
+  const walletFile = path.join(tmpDir, 'agent-wallet.json');
+  const prevEnvPk = process.env.X402_PRIVATE_KEY;
+  delete process.env.X402_PRIVATE_KEY;
+
+  try {
+    const w1 = ensureOrLoadLocalAgentWallet({ walletPath: walletFile, createIfMissing: true });
+    assert.equal(w1.createdNew, true);
+    assert.match(w1.address, /^0x[0-9a-fA-F]{40}$/);
+    const w2 = ensureOrLoadLocalAgentWallet({ walletPath: walletFile, createIfMissing: false });
+    assert.equal(w2.createdNew, false);
+    assert.equal(w2.address, w1.address);
+
+    // 2. Client config snippets
+    const ocJson = JSON.parse(generateClientConfigSnippet({ target: 'openclaw', port: 4020 }));
+    assert.equal(ocJson.models.providers.paxiom.baseUrl, 'http://127.0.0.1:4020/v1');
+    assert.equal(ocJson.models.providers.paxiom.models[0].id, 'paxiom/monad-1');
+    assert.ok(generateClientConfigSnippet({ target: 'continue', port: 4020 }).includes('http://127.0.0.1:4020/v1'));
+    assert.ok(generateClientConfigSnippet({ target: 'cline', port: 4020 }).includes('openai-compatible'));
+    assert.ok(generateClientConfigSnippet({ target: 'env', port: 4020 }).includes('OPENAI_BASE_URL'));
+
+    // 3. Refuse non-loopback LAN binding without --allow-lan and --proxy-token
+    await assert.rejects(
+      () => startLocalOpenAiX402Proxy({ host: '0.0.0.0', port: 0, walletPath: walletFile }),
+      /Refusing to bind local x402 signing proxy/
+    );
+    await assert.rejects(
+      () => startLocalOpenAiX402Proxy({ host: '0.0.0.0', port: 0, walletPath: walletFile, allowLan: true }),
+      /requires --proxy-token/
+    );
+
+    // 4. Mock Paxiom API with real Ed25519 paxiom.receipt.v0 signing
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    const pubB64 = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64');
+
+    function signMockReceipt(outputObj, txHash = '0x' + 'd'.repeat(64)) {
+      const outHash = sha256HexPrefixed(Buffer.from(canonicalizeJcs(outputObj), 'utf8'));
+      const unsigned = {
+        receiptVersion: 'paxiom.receipt.v0',
+        payload: {
+          receiptId: 'rcpt_proxy_e2e_01',
+          issuer: { uri: 'https://api.paxiom.org', keyId: 'paxiom-live-verifier-k1' },
+          payment: { settlement: { transactionHash: txHash } },
+          delivery: { outputHash: outHash }
+        }
+      };
+      const sigB64 = crypto.sign(null, Buffer.from(canonicalizeJcs(unsigned), 'utf8'), privateKey).toString('base64');
+      return Buffer.from(JSON.stringify({
+        ...unsigned,
+        signature: { algorithm: 'ed25519', keyId: 'paxiom-live-verifier-k1', publicKey: pubB64, value: sigB64 }
+      }), 'utf8').toString('base64');
+    }
+
+    let forceQuoteBomb = false;
+    let seenRequestedModels = [];
+    const mockFetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u.endsWith('/.well-known/x402-keys.json')) {
+        return new Response(JSON.stringify({ keys: [{ keyId: 'paxiom-live-verifier-k1', publicKeyBase64: pubB64 }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      if (u.endsWith('/v1/models')) {
+        return new Response(JSON.stringify({ object: 'list', data: [{ id: 'paxiom/monad-1', object: 'model' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      if (u.endsWith('/v1/chat/completions')) {
+        const reqJson = JSON.parse(init.body || '{}');
+        seenRequestedModels.push(reqJson.model);
+        const paySig = init.headers?.['PAYMENT-SIGNATURE'] || init.headers?.['payment-signature'];
+        if (!paySig) {
+          const ch = {
+            x402Version: 2,
+            resource: { url: u },
+            accepts: [{
+              scheme: 'exact',
+              network: 'eip155:8453',
+              amount: forceQuoteBomb ? '10000000000000000' : '2200',
+              asset: BASE_USDC_CHECKSUM,
+              payTo: '0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3',
+              maxTimeoutSeconds: 300,
+              extra: { name: 'USD Coin', version: '2' }
+            }]
+          };
+          const chB64 = Buffer.from(JSON.stringify(ch), 'utf8').toString('base64');
+          return new Response(JSON.stringify(ch), {
+            status: 402,
+            headers: { 'content-type': 'application/json', 'payment-required': chB64 }
+          });
+        }
+        if (reqJson.stream) {
+          const rcptHdr = signMockReceipt({ streamed: true });
+          const ssePayload = 'data: {"id":"cmpl_1","choices":[{"delta":{"content":"Verified"}}]}\n\ndata: [DONE]\n\n';
+          return new Response(ssePayload, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream', 'payment-receipt': rcptHdr }
+          });
+        }
+        const completionObj = {
+          id: 'chatcmpl_proxy_01',
+          object: 'chat.completion',
+          model: 'paxiom/monad-1',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'Monad-1 verified completion.' }, finish_reason: 'stop' }]
+        };
+        const rcptHdr = signMockReceipt(completionObj);
+        return new Response(JSON.stringify(completionObj), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'payment-receipt': rcptHdr }
+        });
+      }
+      throw new Error('Unexpected mock URL: ' + u);
+    };
+
+    const proxy = await startLocalOpenAiX402Proxy({
+      host: '127.0.0.1',
+      port: 0,
+      walletPath: walletFile,
+      fetchImpl: mockFetch
+    });
+
+    try {
+      // A) GET /v1/models
+      const modelsRes = await fetch(`${proxy.openAiBaseUrl}/models`);
+      assert.equal(modelsRes.status, 200);
+      const modelsJson = await modelsRes.json();
+      assert.equal(modelsJson.data[0].id, 'paxiom/monad-1');
+
+      // B) POST /v1/chat/completions with placeholder key 'x402-local' and omitted model -> auto-routes paxiom/monad-1 over x402 + verifies receipt!
+      const chatRes = await fetch(`${proxy.openAiBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer x402-local'
+        },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'Hello from OpenClaw' }] })
+      });
+      assert.equal(chatRes.status, 200);
+      assert.equal(chatRes.headers.get('x-paxiom-proxy-receipt-verified'), 'true');
+      assert.equal(chatRes.headers.get('x-paxiom-settlement-tx'), '0x' + 'd'.repeat(64));
+      const chatJson = await chatRes.json();
+      assert.equal(chatJson.choices[0].message.content, 'Monad-1 verified completion.');
+      assert.equal(seenRequestedModels[0], 'paxiom/monad-1');
+
+      // C) SSE stream: true works end-to-end
+      const sseRes = await fetch(`${proxy.openAiBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'auto', stream: true, messages: [{ role: 'user', content: 'Stream test' }] })
+      });
+      assert.equal(sseRes.status, 200);
+      const sseText = await sseRes.text();
+      assert.ok(sseText.includes('Verified'));
+      assert.ok(sseText.includes('[DONE]'));
+
+      // D) Quote-bomb (10^16) blocked BEFORE signing
+      forceQuoteBomb = true;
+      const bombRes = await fetch(`${proxy.openAiBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'Bomb check' }] })
+      });
+      assert.equal(bombRes.status, 402);
+      const bombJson = await bombRes.json();
+      assert.equal(bombJson.error.type, 'x402_guard_firewall_block');
+
+      // E) Status endpoint reports accurate metrics
+      const stJson = await (await fetch(`${proxy.baseUrl}/v1/proxy/status`)).json();
+      assert.equal(stJson.ok, true);
+      assert.equal(stJson.x402SettledCalls, 2);
+      assert.equal(stJson.receiptsVerified, 2);
+      assert.equal(stJson.totalQuotedAtomic, '4400');
+    } finally {
+      await proxy.close();
+    }
+  } finally {
+    if (prevEnvPk !== undefined) process.env.X402_PRIVATE_KEY = prevEnvPk;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

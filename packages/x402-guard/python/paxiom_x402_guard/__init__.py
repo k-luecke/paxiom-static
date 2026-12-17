@@ -11,7 +11,7 @@ import struct
 import urllib.request
 from typing import Any, Dict, List, Optional
 
-GUARD_VERSION = "0.4.0"
+GUARD_VERSION = "0.5.0"
 DEFAULT_PAXIOM_API_URL = "https://api.paxiom.org"
 CANONICAL_BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000

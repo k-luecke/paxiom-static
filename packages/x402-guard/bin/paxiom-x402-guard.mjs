@@ -10,8 +10,11 @@ import {
   buyPaxiomCreditPack,
   executeConfidentialChatCompletion,
   executePaxiomAgentHandshake,
+  ensureOrLoadLocalAgentWallet,
   fetchAndVerifyEnclaveAttestation,
+  generateClientConfigSnippet,
   preflightX402Endpoint,
+  startLocalOpenAiX402Proxy,
   verifyAmdSevSnpAttestationOffline,
   verifyPaxiomReceiptOffline
 } from '../src/index.mjs';
@@ -148,8 +151,12 @@ async function main() {
   }
   const cmd = args[0];
   if (!cmd || cmd === '--help' || cmd === '-h') {
-    console.log(`@paxiom/x402-guard v${GUARD_VERSION} - Pre-sign x402 wire firewall, AMD SEV-SNP verifier & paxiom.receipt.v0 verifier
+    console.log(`@paxiom/x402-guard v${GUARD_VERSION} - Local OpenAI-to-x402 proxy, pre-sign wire firewall, AMD SEV-SNP verifier & paxiom.receipt.v0 verifier
 Usage:
+  npx @paxiom/x402-guard proxy [--port 4020] [--model paxiom/monad-1] [--max-usd 0.05] [--confidential]
+  npx @paxiom/x402-guard print-config [--target openclaw|cline|continue|env] [--port 4020]
+  npx @paxiom/x402-guard init-wallet [--wallet ~/.paxiom/agent-wallet.json]
+  npx @paxiom/x402-guard buy-credits [--usd 1|5|25|100] [--top-up <existingToken>]
   npx @paxiom/x402-guard verify-enclave [https://api.paxiom.org] [--guest-sha256 <hex>] [--require-zero-operator]
   npx @paxiom/x402-guard export-snpguest-bundle [./snp-audit] [https://api.paxiom.org]
   npx @paxiom/x402-guard preflight <https://endpoint> [--method GET|POST] [--max-usd 0.10]
@@ -157,6 +164,101 @@ Usage:
   npx @paxiom/x402-guard attest [--agent-id my-agent] [--origin https://my-api.com --pay-to 0x...]
   npx @paxiom/x402-guard --mcp`);
     return;
+  }
+
+  if (cmd === 'init-wallet') {
+    const wIdx = args.indexOf('--wallet');
+    const walletInfo = ensureOrLoadLocalAgentWallet({
+       ...(wIdx >= 0 && args[wIdx + 1] ? { walletPath: args[wIdx + 1] } : {}),
+      createIfMissing: true
+    });
+    console.log(JSON.stringify({
+      ok: true,
+      address: walletInfo.address,
+      createdNew: walletInfo.createdNew,
+      walletPath: walletInfo.walletPath,
+      network: 'eip155:8453 (Base Mainnet)',
+      usdcContract: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      fundingOptions: [
+        `Send $1-$5 Base USDC directly to ${walletInfo.address} for per-call x402 execution`,
+        'Or mint a 1-click MetaMask OPENAI_API_KEY credit pack at https://paxiom.org/cloud.html'
+      ]
+    }, null, 2));
+    return;
+  }
+
+  if (cmd === 'print-config') {
+    const tIdx = args.indexOf('--target');
+    const pIdx = args.indexOf('--port');
+    const mIdx = args.indexOf('--model');
+    const target = tIdx >= 0 && args[tIdx + 1] ? args[tIdx + 1] : (args[1] && !args[1].startsWith('-') ? args[1] : 'openclaw');
+    const port = pIdx >= 0 && args[pIdx + 1] ? Number(args[pIdx + 1]) : 4020;
+    const defaultModel = mIdx >= 0 && args[mIdx + 1] ? args[mIdx + 1] : 'paxiom/monad-1';
+    console.log(generateClientConfigSnippet({ target, port, defaultModel }));
+    return;
+  }
+
+  if (cmd === 'proxy') {
+    let host = '127.0.0.1';
+    let port = Number(process.env.PAXIOM_PROXY_PORT || 4020);
+    let defaultModel = process.env.PAXIOM_MODEL || 'paxiom/monad-1';
+    let maxPerCallUsd = 0.05;
+    let confidential = false;
+    let allowLan = false;
+    let proxyToken = process.env.PAXIOM_PROXY_TOKEN || '';
+    let walletPath;
+    let apiUrl = process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL;
+
+    for (let i = 1; i < args.length; i += 1) {
+      const a = args[i];
+      if (a === '--host' && args[i + 1]) { host = args[i + 1]; i += 1; }
+      else if (a === '--port' && args[i + 1]) { port = Number(args[i + 1]); i += 1; }
+      else if (a === '--model' && args[i + 1]) { defaultModel = args[i + 1]; i += 1; }
+      else if (a === '--max-usd' && args[i + 1]) { maxPerCallUsd = Number(args[i + 1]); i += 1; }
+      else if (a === '--wallet' && args[i + 1]) { walletPath = args[i + 1]; i += 1; }
+      else if (a === '--proxy-token' && args[i + 1]) { proxyToken = args[i + 1]; i += 1; }
+      else if (a === '--api-url' && args[i + 1]) { apiUrl = args[i + 1]; i += 1; }
+      else if (a === '--confidential') { confidential = true; }
+      else if (a === '--allow-lan') { allowLan = true; }
+    }
+
+    const started = await startLocalOpenAiX402Proxy({
+      host,
+      port,
+      paxiomApiUrl: apiUrl,
+      defaultModel,
+      ...(walletPath ? { walletPath } : {}),
+      maxPerCallUsd,
+      confidential,
+      proxyToken,
+      allowLan
+    });
+
+    console.log(JSON.stringify({
+      ok: true,
+      service: 'paxiom-x402-local-openai-proxy',
+      openAiBaseUrl: started.openAiBaseUrl,
+      statusUrl: `${started.baseUrl}/v1/proxy/status`,
+      defaultModel,
+      confidentialSevSnpSealing: confidential,
+      paymentMode: started.stats.paymentMode,
+      walletAddress: started.walletInfo ? started.walletInfo.address : null,
+      walletCreatedNew: started.walletInfo ? started.walletInfo.createdNew : false,
+      walletPath: started.walletInfo ? started.walletInfo.walletPath : null,
+      quickConnect: {
+        OPENAI_BASE_URL: started.openAiBaseUrl,
+        OPENAI_API_KEY: proxyToken || 'x402-local',
+        model: defaultModel,
+        openClawConfigCmd: `npx @paxiom/x402-guard print-config --target openclaw --port ${started.port}`
+      }
+    }, null, 2));
+
+    const shutdown = () => {
+      started.close().then(() => process.exit(0));
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+    await new Promise(() => {});
   }
 
   if (cmd === 'verify-enclave') {

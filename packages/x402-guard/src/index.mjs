@@ -1,5 +1,5 @@
 // Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
-// @paxiom/x402-guard v0.4.0: Buyer-Side Pre-Sign Wire Firewall, Offline AMD SEV-SNP Silicon Verifier,
+// @paxiom/x402-guard v0.5.0: Buyer-Side Pre-Sign Wire Firewall, Offline AMD SEV-SNP Silicon Verifier,
 // X25519+AES-256-GCM Blind Enclave Sealer & Offline Ed25519 paxiom.receipt.v0 Verifier.
 
 import crypto from 'node:crypto';
@@ -17,7 +17,7 @@ export {
   signX402Eip3009PaymentHeader
 };
 
-export const GUARD_VERSION = '0.4.0';
+export const GUARD_VERSION = '0.5.0';
 export const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 export const BASE_USDC_CHECKSUM = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000n;
@@ -1030,3 +1030,9 @@ export async function buyPaxiomCreditPack({
     settlementTxHash: body.settlementTxHash || null
   };
 }
+
+export {
+  ensureOrLoadLocalAgentWallet,
+  generateClientConfigSnippet,
+  startLocalOpenAiX402Proxy
+} from './local-proxy.mjs';

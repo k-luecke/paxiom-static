@@ -194,3 +194,49 @@ export function buyPaxiomCreditPack(options: {
   openaiBaseUrl: string;
   settlementTxHash: string | null;
 }>;
+
+export function ensureOrLoadLocalAgentWallet(options?: {
+  privateKeyHex?: string;
+  walletPath?: string;
+  createIfMissing?: boolean;
+}): {
+  address: string;
+  privateKeyHex: string;
+  walletPath: string | null;
+  createdNew: boolean;
+  source: string;
+};
+
+export function generateClientConfigSnippet(options?: {
+  target?: 'openclaw' | 'cline' | 'roo' | 'continue' | 'env';
+  host?: string;
+  port?: number;
+  defaultModel?: string;
+  proxyToken?: string;
+}): string;
+
+export function startLocalOpenAiX402Proxy(options?: {
+  host?: string;
+  port?: number;
+  paxiomApiUrl?: string;
+  defaultModel?: string;
+  privateKeyHex?: string;
+  apiKey?: string;
+  walletPath?: string;
+  createWalletIfMissing?: boolean;
+  maxPerCallUsd?: number;
+  confidential?: boolean;
+  verifyReceipts?: boolean;
+  proxyToken?: string;
+  allowLan?: boolean;
+  fetchImpl?: typeof fetch;
+}): Promise<{
+  server: import('node:http').Server;
+  host: string;
+  port: number;
+  baseUrl: string;
+  openAiBaseUrl: string;
+  walletInfo: { address: string; walletPath: string | null; createdNew: boolean } | null;
+  stats: Record<string, unknown>;
+  close: () => Promise<void>;
+}>;
