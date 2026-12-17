@@ -702,7 +702,7 @@ function isFlagEnabled(val) {
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, x-paxiom-byok-provider, x-paxiom-byok-key, x-paxiom-byok-model, x-paxiom-2fa-lease, x-paxiom-2fa-code, x-paxiom-2fa-policy, x-paxiom-operator-token, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
+  'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, x-paxiom-byok-provider, x-paxiom-byok-key, x-paxiom-byok-model, x-paxiom-2fa-lease, x-paxiom-2fa-code, x-paxiom-2fa-policy, x-paxiom-geo-policy, x-paxiom-operator-token, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
   'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining, X-Paxiom-Metered-Atomic, X-Paxiom-Metered-Usd, X-Paxiom-Credits-Debited, X-Paxiom-2FA-Lease, X-Paxiom-BYOK-Warning'
 };
 
@@ -1503,6 +1503,7 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     'x-paxiom-2fa-lease',
     'x-paxiom-2fa-code',
     'x-paxiom-2fa-policy',
+    'x-paxiom-geo-policy',
     'x-paxiom-operator-token',
     'user-agent'
   ]) {

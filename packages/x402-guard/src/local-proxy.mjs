@@ -327,7 +327,7 @@ export async function startLocalOpenAiX402Proxy({
       res.writeHead(204, {
         'access-control-allow-origin': '*',
         'access-control-allow-methods': 'GET, POST, OPTIONS',
-        'access-control-allow-headers': 'content-type, authorization, x-paxiom-byok'
+        'access-control-allow-headers': 'content-type, authorization, x-paxiom-byok, x-paxiom-geo-policy'
       });
       res.end();
       return;
@@ -406,6 +406,7 @@ export async function startLocalOpenAiX402Proxy({
         ? incomingAuth
         : configuredApiKey;
       const incomingByokHeader = req.headers['x-paxiom-byok'] ? String(req.headers['x-paxiom-byok']) : '';
+      const incomingGeoPolicyHeader = req.headers['x-paxiom-geo-policy'] ? String(req.headers['x-paxiom-geo-policy']) : '';
 
       if (confidential && !parsed.stream) {
         try {
@@ -452,7 +453,8 @@ export async function startLocalOpenAiX402Proxy({
         'content-type': 'application/json',
         accept: parsed.stream ? 'text/event-stream' : 'application/json',
         'user-agent': `paxiom-x402-guard-proxy/${GUARD_VERSION}`,
-        ...(incomingByokHeader ? { 'x-paxiom-byok': incomingByokHeader } : {})
+        ...(incomingByokHeader ? { 'x-paxiom-byok': incomingByokHeader } : {}),
+        ...(incomingGeoPolicyHeader ? { 'x-paxiom-geo-policy': incomingGeoPolicyHeader } : {})
       };
 
       try {
