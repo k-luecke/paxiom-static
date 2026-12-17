@@ -63,6 +63,7 @@ import { getRatingsSummary, lookupSellerRating, getRatingsLeaderboard } from './
 
 export const RUNTIME_VERSION = '0.7.2';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
+const MAX_CHAT_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB for OpenAI /v1/chat/completions long-context probes
 const MAX_DRAIN_AFTER_413 = 64 * 1024; // bounded post-413 drain window before destroying socket
 const MAX_RATE_LIMIT_BUCKETS = 4096;
 const AUTHORITY_PROXY_TIMEOUT_MS = 10_000;
@@ -714,7 +715,7 @@ function send(res, status, body, extraHeaders = {}) {
 
 const errBody = (code, message) => ({ valid: false, trustState: 'error', error: { code, message } });
 
-function readBody(req) {
+function readBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     let size = 0;
     let tooLarge = false;
@@ -722,10 +723,10 @@ function readBody(req) {
     req.on('data', (c) => {
       size += c.length;
       if (tooLarge) {
-        if (size > MAX_BODY_BYTES + MAX_DRAIN_AFTER_413) req.destroy();
+        if (size > maxBytes + MAX_DRAIN_AFTER_413) req.destroy();
         return;
       }
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         tooLarge = true;
         chunks.length = 0;
         reject(Object.assign(new Error('body too large'), { code: 'body_too_large' }));
@@ -1443,15 +1444,17 @@ async function handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats
 async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search, env, fetchImpl, keyStore = null }) {
   const method = req.method || 'GET';
   let rawBodyText;
+  const isChatProxyPath = pathname === '/v1/chat/completions' || pathname === '/v1/x402/chat/completions';
+  const proxyBodyCap = isChatProxyPath ? MAX_CHAT_BODY_BYTES : MAX_BODY_BYTES;
   if (method === 'POST') {
     try {
-      rawBodyText = await readBody(req);
+      rawBodyText = await readBody(req, proxyBodyCap);
     } catch (err) {
       if (err && err.code === 'body_too_large') {
         return send(
           res,
           413,
-          { ok: false, error: { code: 'body_too_large', message: `Request body exceeds ${MAX_BODY_BYTES / 1024} KiB` } },
+          { ok: false, error: { code: 'body_too_large', message: `Request body exceeds ${proxyBodyCap / 1024} KiB` } },
           { connection: 'close' }
         );
       }
@@ -1563,9 +1566,10 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
   const ctrl = new AbortController();
   const baseProxyTimeoutMs = resolveAuthorityProxyTimeoutMs(env);
   const isSettlementRoute = pathname.startsWith('/v1/x402/') || pathname.startsWith('/v1/infer/') || pathname === '/v1/chat/completions';
+  const defaultSettlementTimeoutMs = isChatProxyPath ? 120_000 : 45_000;
   const proxyTimeoutMs =
     isSettlementRoute && !(env && env.PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS)
-      ? Math.max(baseProxyTimeoutMs, 45_000)
+      ? Math.max(baseProxyTimeoutMs, defaultSettlementTimeoutMs)
       : baseProxyTimeoutMs;
   const timer = setTimeout(() => ctrl.abort(), proxyTimeoutMs);
   if (timer && typeof timer.unref === 'function') timer.unref();
