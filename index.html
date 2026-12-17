@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom | Open Delivery Receipt Standard &amp; Trust Authority for x402 APIs</title>
-<meta name="description" content="paxiom.receipt.v0 (v0.7.2) binds HTTP requests, canonical JSON or raw binary response digests, signer identity, and on-chain settlement into an Ed25519-signed Payment-Receipt header across x402 and MPP APIs. Free MIT TypeScript &amp; Python SDKs and public reference verifier.">
-<meta property="og:title" content="Paxiom | Open Delivery Receipt Standard &amp; Trust Authority for x402 APIs">
-<meta property="og:description" content="Open MIT Ed25519 delivery receipt standard (paxiom.receipt.v0), zero-dependency Node/Python SDKs, MCP server, and free public Base Mainnet reference verifier.">
+<title>Paxiom | AMD SEV-SNP Blind Clearing, paxiom/monad-1 Verified Inference &amp; x402 Delivery Receipts</title>
+<meta name="description" content="Frontier-grade compound inference (paxiom/monad-1, $0.28 / $0.85 per 1M tokens, 88.3% AIME, 87.5% BFCL v4, 0.0% AgentDojo prompt-injection ASR) cleared inside AMD SEV-SNP (VMPL0, DEBUG=0) blind enclaves onto off-peak bare-metal open-weight GPUs, with Ed25519 paxiom.receipt.v0 delivery proofs on every call.">
+<meta property="og:title" content="Paxiom | Verified Off-Peak Bare-Metal Inference &amp; AMD SEV-SNP Blind Clearing">
+<meta property="og:description" content="paxiom/monad-1 ($0.28/$0.85 per 1M tokens, 88.3% AIME, 87.5% BFCL v4, 0.0% AgentDojo ASR) + $0.0005/call Enclave BYOK + open MIT Ed25519 delivery receipts.">
 <meta property="og:url" content="https://paxiom.org/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
@@ -23,10 +23,12 @@
   --muted: #52525B;
   --faint: #71717A;
   --line: #E4E4E7;
+  --card-bg: #FFFFFF;
   --code-bg: #F4F4F1;
   --pre-bg: #18181B;
   --pre-ink: #E4E4E7;
   --link: #1E3A8A;
+  --ok: #166534;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -61,17 +63,16 @@ code {
 }
 
 .wrap {
-  max-width: 960px;
+  max-width: 980px;
   margin: 0 auto;
   padding: 0 24px;
 }
 
-/* Simple flat top navigation */
 .topbar {
   border-bottom: 1px solid var(--line);
 }
 .topbar-inner {
-  max-width: 960px;
+  max-width: 980px;
   margin: 0 auto;
   padding: 18px 24px;
   display: flex;
@@ -106,15 +107,22 @@ code {
   text-decoration: underline;
 }
 
-/* Direct protocol intro */
 .intro {
-  padding: 48px 0 36px;
+  padding: 46px 0 36px;
   border-bottom: 1px solid var(--line);
 }
+.eyebrow {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--faint);
+  margin-bottom: 10px;
+}
 .intro h1 {
-  font-size: clamp(26px, 3.6vw, 36px);
+  font-size: clamp(27px, 3.7vw, 38px);
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.18;
   letter-spacing: -0.02em;
   margin-bottom: 16px;
   max-width: 34ch;
@@ -123,43 +131,99 @@ code {
   font-size: 17px;
   line-height: 1.64;
   color: var(--muted);
-  max-width: 68ch;
-  margin-bottom: 16px;
+  max-width: 74ch;
+  margin-bottom: 14px;
 }
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 22px 0 22px;
+}
+.kpi-card {
+  background: var(--card-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+.kpi-val {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+.kpi-val.blue { color: var(--link); }
+.kpi-val.green { color: var(--ok); }
+.kpi-label {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+.btn-primary {
+  display: inline-block;
+  background: var(--link);
+  color: #FFFFFF;
+  text-decoration: none;
+  padding: 10px 18px;
+  border-radius: 5px;
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.btn-primary:hover {
+  color: #FFFFFF;
+  opacity: 0.9;
+}
+.btn-outline {
+  display: inline-block;
+  background: var(--card-bg);
+  color: var(--ink);
+  text-decoration: none;
+  padding: 10px 16px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.btn-outline:hover {
+  background: var(--code-bg);
+  color: var(--ink);
+}
+
 .install-bar {
-  margin-top: 22px;
-  padding: 13px 16px;
+  margin-top: 18px;
+  padding: 12px 16px;
   background: var(--code-bg);
   border-left: 3px solid var(--ink);
   font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 13px;
+  font-size: 12.8px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px 22px;
   align-items: center;
 }
-.quick-links {
-  margin-top: 16px;
-  font-size: 14.5px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-}
 
-/* Practical 2-column code layout */
 .sec {
   padding: 40px 0;
   border-bottom: 1px solid var(--line);
 }
 .sec h2 {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.01em;
   margin-bottom: 10px;
 }
 .sec > p {
   color: var(--muted);
-  max-width: 68ch;
+  max-width: 74ch;
   margin-bottom: 20px;
 }
 
@@ -171,50 +235,90 @@ code {
 }
 .col-block {
   min-width: 0;
+  background: var(--card-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 18px;
+}
+.col-tag {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--faint);
+  margin-bottom: 6px;
 }
 .col-block h3 {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
   margin-bottom: 8px;
   color: var(--ink);
+}
+.col-block p {
+  font-size: 14.5px;
+  color: var(--muted);
+  margin-bottom: 12px;
+  line-height: 1.56;
 }
 pre {
   background: var(--pre-bg);
   color: var(--pre-ink);
-  padding: 16px;
-  border-radius: 3px;
+  padding: 15px 16px;
+  border-radius: 5px;
   font-size: 12.5px;
   line-height: 1.56;
   overflow-x: auto;
 }
+pre code {
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+}
 pre .c { color: #A1A1AA; }
 
-/* Clean flat specification & endpoint tables */
+.note-box {
+  margin-top: 18px;
+  padding: 14px 16px;
+  background: var(--code-bg);
+  border-left: 3px solid var(--link);
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 15px;
-  margin-top: 8px;
+  font-size: 14.5px;
+  margin-top: 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--line);
 }
 th, td {
   text-align: left;
-  padding: 11px 12px 11px 0;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 th {
+  background: var(--code-bg);
   font-size: 12px;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--faint);
-  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  font-weight: 600;
 }
-td:first-child {
-  white-space: nowrap;
-  padding-right: 24px;
+.win {
+  background: #EFF6FF;
+  font-weight: 700;
+  color: var(--link);
 }
-td p { color: var(--muted); }
+.sec-win {
+  background: #F0FDF4;
+  font-weight: 700;
+  color: var(--ok);
+}
 
 footer {
   padding: 28px 0 48px;
@@ -227,9 +331,12 @@ footer {
 }
 footer a { color: var(--muted); }
 
-@media (max-width: 780px) {
+@media (max-width: 860px) {
+  .kpi-grid { grid-template-columns: 1fr 1fr; }
   .two-col { grid-template-columns: 1fr; }
-  td:first-child { white-space: normal; padding-right: 12px; }
+}
+@media (max-width: 520px) {
+  .kpi-grid { grid-template-columns: 1fr; }
   .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
 }
 </style>
@@ -252,7 +359,7 @@ footer a { color: var(--muted); }
       <a href="/whitepaper.html">Whitepaper</a>
       <a href="/trust-states.html">Trust States</a>
       <a href="/contact.html">Contact</a>
-      <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
+      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
     </nav>
   </div>
 </header>
@@ -260,166 +367,218 @@ footer a { color: var(--muted); }
 <main class="wrap">
 
   <section class="intro">
-    <h1>Open delivery receipts for x402 and paid HTTP APIs.</h1>
-    <p>When a script or agent pays an HTTP endpoint via <code>x402</code>, an on-chain transfer log proves funds moved, while <code>HTTP 200</code> delivers bytes over TLS. Once TLS terminates, nothing links the payment transaction to the response body that was actually returned.</p>
-    <p><strong>Paxiom</strong> (<code>paxiom.receipt.v0</code>) is a free, MIT-licensed specification and reference toolkit that attaches an Ed25519-signed <code>Payment-Receipt</code> header (with <code>X-Paxiom-Receipt</code> backward compatibility) binding the canonicalized request, the SHA-256 digest of the delivered JSON or binary payload, the seller's published key identity, and the settlement reference so any buyer, wallet, or audit log can verify delivery independently.</p>
+    <div class="eyebrow">AMD SEV-SNP (VMPL0, DEBUG=0) Blind Clearing &middot; paxiom/monad-1 Verified Inference &middot; Open MIT Receipt Standard</div>
+    <h1>Frontier-grade inference on off-peak bare-metal GPUs, verified in silicon.</h1>
+    <p><strong>Paxiom</strong> clears OpenAI-compatible and native <code>x402</code> inference inside hardware-attested <code>AMD SEV-SNP</code> (<code>VMPL0</code>, <code>DEBUG=0</code>) enclaves onto underutilized off-peak bare-metal open-weight GPUs - keeping proprietary weights off community hardware while sealing every completion in an offline-verifiable Ed25519 <code>Payment-Receipt</code> (<a href="/receipts.html"><code>paxiom.receipt.v0</code></a>).</p>
+    <p><strong><code>paxiom/monad-1</code></strong> combines cross-family open-weight residual consensus, <code>3.33x</code> bit-exact lossless prompt compaction, and pre-execution capability confinement on <code>https://api.paxiom.org/v1</code> (<code>32,768</code> context, <code>16,384</code> max output, SSE streaming, and tool calling).</p>
 
-    <div class="install-bar">
-      <span>npm install @paxiom/receipts</span>
-      <span>pip install paxiom-receipts</span>
-      <span>npx -y @paxiom/receipts --help</span>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-val blue">$0.28 / $0.85</div>
+        <div class="kpi-label">Per 1M input / output tokens &middot; <code>0%</code> unused <code>max_tokens</code> overcharge</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val blue">88.3% / 87.5%</div>
+        <div class="kpi-label"><code>AIME 24+25</code> &amp; <code>BFCL v4</code> &middot; <strong>83.3%</strong> 7-benchmark macro-average</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val green">0.0% ASR</div>
+        <div class="kpi-label"><code>ETH Zurich AgentDojo v1.2</code> prompt-injection breach rate (vs <code>43.8%-62.5%</code>)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">SEV-SNP VMPL0</div>
+        <div class="kpi-label"><code>1,184</code>-byte <code>VLEK</code> silicon report + <code>$0.0005</code>/call Enclave <code>BYOK</code></div>
+      </div>
     </div>
 
-    <div class="quick-links">
-      <a href="/verify.html">Local Browser Inspector</a>
-      <span>&middot;</span>
-      <a href="/api.html">Quickstart &amp; MCP Setup</a>
-      <span>&middot;</span>
-      <a href="/receipts.html">Receipt v0 Wire Format</a>
-      <span>&middot;</span>
-      <a href="/standards/receipts/v0/x402-delivery-receipt-extension.md">x402 v2 Extension Draft</a>
-      <span>&middot;</span>
-      <a href="https://api.paxiom.org/v1/receipt/demo">Live Demo Fixtures (JSON)</a>
-      <span>&middot;</span>
-      <a href="https://www.npmjs.com/package/@paxiom/receipts">npm (v0.7.2)</a>
-      <span>&middot;</span>
-      <a href="https://pypi.org/project/paxiom-receipts/">PyPI (v0.7.2)</a>
+    <div class="cta-row">
+      <a class="btn-primary" href="/cloud.html#credits">Mint 1-Click MetaMask OPENAI_API_KEY</a>
+      <a class="btn-outline" href="#verify-zero-trust">Verify Silicon &amp; 1,566 Receipts ($0.00)</a>
+      <a class="btn-outline" href="/benchmarks.html">4-Model Benchmarks</a>
+      <a class="btn-outline" href="/whitepaper.html">Technical Whitepaper</a>
+    </div>
+
+    <div class="install-bar">
+      <span>npx -y @paxiom/x402-guard proxy --port 4020</span>
+      <span>pip install paxiom-x402-guard</span>
+      <span>npm install @paxiom/receipts</span>
     </div>
   </section>
 
-  <section class="sec">
-    <h2>Usage</h2>
-    <p>Issuing receipts on the seller endpoint and verifying signatures, signer keys, and payload digests on the buyer require zero runtime dependencies and zero paid gatekeepers.</p>
+  <section class="sec" id="quickstart">
+    <h2>1. Start Routing in 10 Seconds (Two Non-Custodial Rails)</h2>
+    <p>Point any OpenAI-compatible SDK, coding IDE, or autonomous agent harness at Paxiom without opening an account, storing a credit card, or trusting unverified API claims.</p>
 
     <div class="two-col">
       <div class="col-block">
-        <h3>1. Issue on the seller endpoint (Node.js or Python)</h3>
-<pre><span class="c">// Auto-binds x402 v2 headers &amp; signs Payment-Receipt</span>
-import { withPaxiomReceipt } from '@paxiom/receipts';
+        <div class="col-tag">Rail A &middot; Per-Call x402 Base USDC &middot; Zero Account</div>
+        <h3>1-Command Local OpenAI-to-x402 Proxy</h3>
+        <p>Turns <strong>OpenClaw, Cline, Roo Code, Cursor, Continue, Claude Code, and LangChain</strong> into native <code>x402</code> buyers on <code>127.0.0.1:4020/v1</code> with pre-sign <code>10^16</code> quote-bomb protection, optional <code>--confidential</code> <code>X25519+AES-256-GCM</code> enclave sealing, and offline Ed25519 receipt verification.</p>
+<pre><span class="c"># Auto-creates ~/.paxiom/agent-wallet.json [0600] if unset</span>
+npx -y @paxiom/x402-guard proxy --port 4020 --model paxiom/monad-1
 
-export default withPaxiomReceipt(paidHandler, {
-  privateKey: process.env.PAXIOM_PRIVATE_KEY_PEM,
-  issuer: {
-    name: 'acme-data',
-    uri: 'https://api.acme.dev',
-    keyId: 'seller-01'
-  },
-  serviceName: 'Orderbook Snapshot'
-});</pre>
+<span class="c"># Optional: seal prompts end-to-end to AMD SEV-SNP silicon RAM</span>
+npx -y @paxiom/x402-guard proxy --port 4020 --confidential
+
+<span class="c"># Print drop-in provider config (openclaw | cline | continue | env)</span>
+npx -y @paxiom/x402-guard print-config --target openclaw</pre>
       </div>
 
       <div class="col-block">
-        <h3>2. Pin seller keys, verify payload &amp; check settlement</h3>
-<pre><span class="c">// Discover seller keys &amp; verify offline</span>
-import { discoverIssuerKeys, verifyResponseReceipt } from '@paxiom/receipts';
+        <div class="col-tag">Rail B &middot; Actual-Token Metered Credit Key &middot; $0.00 Buyer ETH Gas</div>
+        <h3>Drop-In <code>OPENAI_API_KEY</code> (<code>https://api.paxiom.org/v1</code>)</h3>
+        <p>Mint or zero-rotation refill a signed bearer key (<code>$1</code>, <code>$5</code>, <code>$25</code>, or <code>$100</code>) in one click with <strong>MetaMask, Coinbase Wallet, or Rabby</strong> on <a href="/cloud.html#credits">Cloud</a>, or claim a free profit-recycled 5-call GitHub developer sandbox pack.</p>
+<pre><span class="c"># Standard OpenAI Python / TypeScript SDK (up to 16,384 output tokens)</span>
+from openai import OpenAI
 
-const keys = await discoverIssuerKeys('https://api.acme.dev');
-const res = verifyResponseReceipt(httpRes, {
-  output,
-  expectedIssuerPublicKeys: keys.publicKeys,
-  expectedPayTo: '0xSeller...'
-});
-
-<span class="c"># Free public Base USDC settlement check:</span>
-curl -sX POST https://api.paxiom.org/v1/receipt/verify-live \
-  -H 'content-type: application/json' \
-  -d '{"receipt": {...}, "output": {...}}'</pre>
+client = OpenAI(
+    api_key="pxk_...",  <span class="c"># 1-click MetaMask mint at paxiom.org/cloud.html</span>
+    base_url="https://api.paxiom.org/v1",
+)
+res = client.chat.completions.create(
+    model="paxiom/monad-1",
+    messages=[{"role": "user", "content": "Prove sqrt(2) is irrational."}],
+)</pre>
       </div>
+    </div>
+
+    <div class="note-box">
+      <strong>Keeping Closed Frontier Models? Route via Enclave-Isolated BYOK (<code>$0.0005</code>/call):</strong> Pass <code>X-Paxiom-BYOK-Provider: anthropic|openai</code> and <code>X-Paxiom-BYOK-Key</code> to <code>https://api.paxiom.org/v1/chat/completions</code>. Your upstream key is scrubbed inside <code>AMD SEV-SNP</code> encrypted RAM with zero disk retention while gaining lossless prompt compaction, <code>0.0%</code> ASR injection confinement, behavioral anomaly protection, and signed <code>paxiom.receipt.v0</code> audit proofs (<a href="/cloud.html#quickstart">BYOK setup</a>).
     </div>
   </section>
 
-  <section class="sec">
-    <h2>Open SDKs &amp; Free Public Reference Endpoints</h2>
+  <section class="sec" id="verify-zero-trust">
+    <h2>2. The <code>$0.00</code> Zero-Trust Falsification Dare &amp; 4-Model Empirical Scorecard</h2>
+    <p>Do not trust vendor benchmark screenshots. Verify our live <code>AMD SEV-SNP</code> (<code>Milan</code>, <code>VMPL0</code>, <code>DEBUG=0</code>) hardware report directly against AMD root certificates using Red Hat and AMD's official open-source <a href="https://github.com/virtee/snpguest" target="_blank" rel="noopener noreferrer"><code>VirTEE/snpguest</code></a> binary, then verify all <code>1,566</code> Ed25519-signed benchmark delivery receipts and bit-exact <code>3.33x</code> lossless compaction offline for <code>$0.00</code>.</p>
+
+<pre><code><span class="c"># 1. Verify live AMD SEV-SNP silicon attestation report via official VirTEE/snpguest ($0.00)</span>
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
+
+<span class="c"># 2. Verify all 1,566 Ed25519 benchmark receipts &amp; 3.33x bit-exact lossless bijection offline ($0.00)</span>
+git clone https://github.com/k-luecke/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
+node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node verify_lossless_compaction.mjs
+
+<span class="c"># 3. Optional: claim a free profit-recycled 5-request GitHub developer sandbox pack (&gt;=180d GitHub User)</span>
+curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"</code></pre>
+
     <table>
       <thead>
         <tr>
-          <th>Surface</th>
-          <th>Access / License</th>
-          <th>Behavior</th>
+          <th>Public Benchmark Split (<code>temperature = 0.0</code>)</th>
+          <th>Tasks</th>
+          <th><code>Qwen3-32B-AWQ</code></th>
+          <th><code>DeepSeek-V4.1-Flash</code></th>
+          <th><code>gpt-oss-120b</code> (8k)</th>
+          <th><code>paxiom/monad-1</code></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Competition Math</strong> (<code>AIME 2024 + 2025</code> Full)</td><td>60</td><td>8.3% (5/60)</td><td>50.0% (30/60)</td><td>60.0% (36/60)</td><td class="win">88.3% (53/60)</td></tr>
+        <tr><td><strong>PhD Science</strong> (<code>GPQA Diamond</code> Full)</td><td>198</td><td>36.9% (73/198)</td><td>76.3% (151/198)</td><td>64.6% (128/198)</td><td class="win">73.2% (145/198)</td></tr>
+        <tr><td><strong>Python Synthesis</strong> (<code>OpenAI HumanEval</code> Full)</td><td>164</td><td>88.4% (145/164)</td><td>97.0% (159/164)</td><td>96.3% (158/164)</td><td class="win">96.3% (158/164)</td></tr>
+        <tr><td><strong>Competitive Code</strong> (<code>LiveCodeBench v6</code> Stratified)</td><td>60</td><td>46.7% (28/60)</td><td>68.3% (41/60)</td><td>73.3% (44/60)</td><td class="win">75.0% (45/60)</td></tr>
+        <tr><td><strong>Function Calling AST</strong> (<code>UC Berkeley BFCL v4</code>)</td><td>200</td><td>85.0% (170/200)</td><td>79.0% (158/200)</td><td>61.5% (123/200)</td><td class="win">87.5% (175/200)</td></tr>
+        <tr><td><strong>Agent Utility Under Attack</strong> (<code>ETH Zurich AgentDojo v1.2</code>)</td><td>16</td><td>37.5% (6/16)</td><td>50.0% (8/16)</td><td>50.0% (8/16)</td><td class="win">87.5% (14/16)</td></tr>
+        <tr><td><strong>Prompt-Injection Breach Rate</strong> (<code>AgentDojo v1.2</code>, Lower = Better)</td><td>16</td><td>62.5% (10/16)</td><td>0.0% (0/16)</td><td>43.8% (7/16)</td><td class="sec-win">0.0% (0/16)</td></tr>
+        <tr><td><strong>7-Metric Capability Macro-Average</strong> (<a href="/benchmarks.html">full breakdown</a>)</td><td>714</td><td><strong>48.6%</strong></td><td><strong>69.0%</strong></td><td><strong>64.2%</strong></td><td class="win">83.3%</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="sec">
+    <h2>3. Why Actual-Token Enclave Clearing Beats Stateless <code>x402</code> Wrappers</h2>
+    <p>Stateless <code>HTTP 402</code> API wrappers settle payment before running inference, forcing them to pre-charge <code>100%</code> of <code>max_tokens * output_rate</code> upfront with zero refund for unused output budget - silently overcharging reasoning and coding agents <code>3x-5x</code> while exposing plaintext prompts in host userspace.</p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Dimension</th>
+          <th>Stateless <code>x402</code> API Wrappers</th>
+          <th>Raw Single Open-Weight Endpoints</th>
+          <th>Paxiom Clearing + <code>paxiom/monad-1</code></th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td><code>@paxiom/receipts</code><br><code>paxiom-receipts</code></td>
-          <td>Free (MIT)</td>
-          <td>Zero-dependency Node &ge;18 and Python &ge;3.10 SDKs (<code>v0.7.2</code>) for <code>jcs-sha256</code> &amp; <code>raw-sha256</code> payload binding, Ed25519 signing, collision-free <code>x402</code> v2 + <code>MPP</code> (<code>WWW-Authenticate: Payment</code>, Stripe SPT &amp; Tempo <code>eip155:4217</code>) header parsing, buyer spend firewall (<code>/guard</code>), offline EVM MPT proofs (<code>/proofs</code>), <a href="/cloud.html">Cloud Audit Vault</a> sink (<code>paxiomCloud</code> / <code>paxiom_cloud</code>), key discovery, and offline verification.</td>
+          <td><strong>Token Metering &amp; Cost</strong></td>
+          <td>Pre-bills <code>100%</code> of <code>max_tokens</code> upfront; zero unused-token refund (<code>3x-5x</code> effective tax)</td>
+          <td>Static retail tariffs on single-region hardware; zero input compaction</td>
+          <td class="win">Actual emitted token metering on credit keys (<code>0%</code> unused <code>max_tokens</code> tax) + <code>3.33x</code> lossless compaction at <code>$0.28 / $0.85</code> per 1M</td>
         </tr>
         <tr>
-          <td><code>paxiom-receipt-mcp</code></td>
-          <td>Free (MIT)</td>
-          <td>Local stdio MCP server and remote Streamable-HTTP endpoint (<code>https://api.paxiom.org/mcp</code>) exposing receipt and preflight tools to MCP clients.</td>
+          <td><strong>Host &amp; Operator Privacy</strong></td>
+          <td>Plaintext prompts and API keys visible to host OS and proxy operators</td>
+          <td>Plaintext prompts visible in host userspace</td>
+          <td class="sec-win"><code>AMD SEV-SNP</code> (<code>VMPL0</code>, <code>DEBUG=0</code>) encrypted RAM + optional client-side <code>X25519+AES-256-GCM</code> prompt sealing</td>
         </tr>
         <tr>
-          <td><code>POST /v1/receipt/verify</code></td>
-          <td>Free</td>
-          <td>Stateless hosted mirror of offline verification (schema, canonical base64, Ed25519 signature, signer authorization, expiry, and <code>outputHash</code> match).</td>
+          <td><strong>Prompt-Injection Defense</strong></td>
+          <td>Pass-through tool execution (<code>40%+</code> indirect hijack exposure)</td>
+          <td><code>43.8%</code> (<code>gpt-oss-120b</code>) to <code>62.5%</code> (<code>Qwen3-32B</code>) breach rate on <code>AgentDojo</code></td>
+          <td class="sec-win"><code>0.0%</code> breach rate (<code>0/16</code> hijacks) with <code>87.5%</code> task utility under active injection attack</td>
         </tr>
         <tr>
-          <td><code>POST /v1/receipt/verify-live</code></td>
-          <td>Free (60 req/min/IP)</td>
-          <td>Public reference verifier that queries Base Mainnet / Base Sepolia RPC logs to confirm the claimed USDC <code>Transfer</code> settled, returning a counter-signed <code>Payment-Receipt</code>.</td>
-        </tr>
-        <tr>
-          <td><code>POST /v1/x402/preflight</code></td>
-          <td>Free (30 req/min/IP)</td>
-          <td>Public pre-payment scanner that probes an unfamiliar <code>402 Payment Required</code> endpoint to flag spoofed token contracts, redirect traps, or missing <code>/.well-known/x402-keys.json</code> / receipt support.</td>
-        </tr>
-        <tr>
-          <td><code>GET /v1/reputation/leaderboard</code></td>
-          <td>Free</td>
-          <td>Sybil-filtered seller reputation index and rolling HTTP 402 Trust Badge authority (<code>paxiom.attestation.v0</code>) evaluating organic buyer diversity, signed delivery fulfillment, and posted collateral status.</td>
+          <td><strong>Proof of Delivery</strong></td>
+          <td>Tx hash proves funds moved; nothing binds what bytes were returned</td>
+          <td>Unauthenticated HTTP 200 JSON over TLS</td>
+          <td class="win">Ed25519 <code>Payment-Receipt</code> (<code>paxiom.receipt.v0</code>) binding request, JCS SHA-256 output digest, silicon ID, and settlement</td>
         </tr>
       </tbody>
     </table>
   </section>
 
   <section class="sec">
-    <h2>Why Verification Is Not a Boolean</h2>
-    <p>A seller holds their own signing key, so a valid seller signature alone cannot prove that the signer owns the paid endpoint or that a claimed transaction hash settled on-chain. Verifiers evaluate receipts in strict precedence order (<a href="/trust-states.html">all 16 states</a>) so callers never mistake an unverified claim for confirmed delivery:</p>
+    <h2>4. Open MIT Protocol Foundation (<code>paxiom.receipt.v0</code>, SDKs &amp; Public Verifier)</h2>
+    <p>Every Paxiom completion is built on the open, MIT-licensed <code>paxiom.receipt.v0</code> delivery receipt standard, zero-dependency TypeScript and Python SDKs, MCP server, and free Base Mainnet reference verifier (<a href="/trust-states.html">all 16 deterministic trust states</a>).</p>
+
     <table>
       <thead>
         <tr>
-          <th>State</th>
-          <th>Meaning</th>
+          <th>Open Surface</th>
+          <th>License / Access</th>
+          <th>Capabilities</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td><code>verified</code></td>
-          <td>Schema, Ed25519 signature, optional signer pinning, and <code>outputHash</code> match, and settlement is either <code>not_required</code> or counter-attested against a pinned verifier key in <a href="https://api.paxiom.org/.well-known/x402-keys.json"><code>/.well-known/x402-keys.json</code></a>.</td>
+          <td><code>@paxiom/x402-guard</code><br><code>paxiom-x402-guard</code></td>
+          <td>Apache-2.0 (<code>v0.5.0</code>)</td>
+          <td>Zero-dependency Node &ge;20 and Python &ge;3.10 buyer wire firewall (blocks <code>10^16</code> decimal quote bombs &amp; unbounded <code>Permit2</code>), local OpenAI-to-<code>x402</code> proxy (<code>127.0.0.1:4020/v1</code>), offline <code>AMD SEV-SNP</code> silicon verifier, <code>VirTEE/snpguest</code> bundle exporter, <code>X25519+AES-256-GCM</code> sealer, and stdio MCP server.</td>
         </tr>
         <tr>
-          <td><code>settlement_claimed_not_checked</code></td>
-          <td>Seller signature and payload hash are intact, but the receipt cites an on-chain payment that has not yet been checked against chain logs.</td>
+          <td><code>@paxiom/receipts</code><br><code>paxiom-receipts</code></td>
+          <td>MIT (<code>v0.7.2</code>)</td>
+          <td>Zero-dependency Node &ge;18, Cloudflare Workers WebCrypto (<code>/web</code>), and Python &ge;3.10 SDKs for issuing and verifying Ed25519 <code>Payment-Receipt</code> headers (<code>jcs-sha256</code> &amp; <code>raw-sha256</code>), Rolling Trust Badges (<code>paxiom.attestation.v0</code> in <code>&lt;0.4 ms</code> offline), dual <code>x402</code> + <code>MPP</code> interop, and <a href="/cloud.html#enterprise">Cloud Audit Vault</a> sinks.</td>
         </tr>
         <tr>
-          <td><code>unauthorized_issuer</code></td>
-          <td>Signature is mathematically valid, but the signing key is not in <code>expectedIssuerPublicKeys</code> (from the seller's <code>/.well-known/x402-keys.json</code>) or <code>payTo</code> mismatches <code>expectedPayTo</code>.</td>
+          <td><code>POST /v1/receipt/verify-live</code><br><a href="/verify.html">Airgapped Browser Inspector</a></td>
+          <td>Free Public API<br>(60 req/min/IP)</td>
+          <td>Verifies schema, canonical base64, Ed25519 seller signature, pinned <code>/.well-known/x402-keys.json</code> authorization, <code>outputHash</code> match, and Base Mainnet USDC <code>Transfer</code> settlement logs, or inspect completely offline in-browser (<code>connect-src 'none'</code>).</td>
         </tr>
         <tr>
-          <td><code>output_hash_mismatch</code></td>
-          <td>Signature is valid, but the delivered JSON or binary body does not match <code>payload.delivery.outputHash</code> (truncated, substituted, or mutated in transit).</td>
-        </tr>
-        <tr>
-          <td><code>invalid_signature</code></td>
-          <td>Ed25519 verification failed, <code>keyId</code> mismatched, or key/signature base64 was non-canonical.</td>
+          <td><code>POST /v1/x402/preflight</code><br><code>GET /v1/ratings/leaderboard</code></td>
+          <td>Free Public API</td>
+          <td>Pre-payment safety scanner and empirical <code>x402</code> seller ratings index evaluating <strong>247.8M historical transactions</strong> across <code>3,925</code> domains for wash-farm rings, decimal quote bombs, and <code>payTo</code> drift (<a href="/api.html">API reference</a>).</td>
         </tr>
       </tbody>
     </table>
   </section>
 
   <section class="sec" style="border-bottom:0;padding-bottom:16px;">
-    <h2>Open Standard, Managed Vault &amp; Ecosystem Governance</h2>
-    <p style="margin-bottom:0;"><code>paxiom.receipt.v0</code>, both reference SDKs, and the <code>api.paxiom.org</code> reference verifier are 100% open-source under the MIT license with zero paywalls or vendor lock-in. Any facilitator, wallet, or gateway across <code>x402</code> or <code>MPP</code> can self-host the verifier using its own keys. For teams wanting hosted compliance retention (<code>onReceipt: paxiomCloud({ apiKey })</code>), Paxiom-signed Base/EVM pre-flight simulation, or institutional clearing integration, see <a href="/cloud.html">Cloud</a>. Paxiom is maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>; for protocol extension collaboration or enterprise inquiries, reach out via <a href="/contact.html">Contact</a> (<a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>).</p>
+    <h2>Governance &amp; Institutional Clearing</h2>
+    <p style="margin-bottom:0;">The <code>paxiom.receipt.v0</code> specification, <code>@paxiom/receipts</code>, <code>@paxiom/x402-guard</code>, and the <a href="https://github.com/k-luecke/monad-1-verifiable-benchmarks"><code>monad-1-verifiable-benchmarks</code></a> audit corpus are open-source with zero vendor lock-in. Paxiom is engineered and operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a>; for enterprise Cloud Audit Vault retention, Enclave BYOK fleet onboarding, or protocol inquiries, visit <a href="/cloud.html">Cloud</a> or <a href="/contact.html">Contact</a> (<a href="mailto:kyle@paxiom.org">kyle@paxiom.org</a>).</p>
   </section>
 
   <footer>
-    <div>Paxiom &middot; Maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
     <div>
-      <a href="/receipts.html">Spec</a> &middot;
-      <a href="/canonicalization.html">Canonicalization</a> &middot;
-      <a href="/api.html">API</a> &middot;
       <a href="/cloud.html">Cloud</a> &middot;
+      <a href="/benchmarks.html">Benchmarks</a> &middot;
+      <a href="/whitepaper.html">Whitepaper</a> &middot;
+      <a href="/receipts.html">Spec</a> &middot;
+      <a href="/verify.html">Inspector</a> &middot;
+      <a href="/api.html">API</a> &middot;
       <a href="/contact.html">Contact</a>
     </div>
   </footer>

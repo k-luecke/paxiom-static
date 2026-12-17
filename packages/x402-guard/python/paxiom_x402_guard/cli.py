@@ -23,8 +23,8 @@ def main() -> None:
     p_ver.add_argument("--require-zero-operator", action="store_true")
 
     p_exp = sub.add_parser("export-snpguest-bundle")
-    p_exp.add_argument("out_dir", nargs="?", default="./snp-audit")
-    p_exp.add_argument("api_url", nargs="?", default=DEFAULT_PAXIOM_API_URL)
+    p_exp.add_argument("arg1", nargs="?", default="./snp-bundle")
+    p_exp.add_argument("arg2", nargs="?", default=DEFAULT_PAXIOM_API_URL)
 
     p_pre = sub.add_parser("preflight")
     p_pre.add_argument("url")
@@ -47,7 +47,7 @@ def main() -> None:
                             "baseUrl": base_v1,
                             "apiKey": "x402-local",
                             "api": "openai-completions",
-                            "models": [{"id": args.model, "name": "Paxiom Monad-1 (AMD SEV-SNP Verified)", "reasoning": True, "input": ["text"], "contextWindow": 32768, "maxTokens": 4096}]
+                            "models": [{"id": args.model, "name": "Paxiom Monad-1 (AMD SEV-SNP Verified)", "reasoning": True, "input": ["text"], "contextWindow": 32768, "maxTokens": 16384}]
                         }
                     }
                 }
@@ -70,7 +70,7 @@ def main() -> None:
         sys.exit(0 if out["valid"] else 2)
 
     if args.cmd == "export-snpguest-bundle":
-        out = export_snpguest_bundle(args.out_dir, args.api_url)
+        out = export_snpguest_bundle(args.arg1, args.arg2)
         print(json.dumps(out, indent=2))
         sys.exit(0)
 

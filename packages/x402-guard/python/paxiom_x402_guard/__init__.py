@@ -291,7 +291,11 @@ def fetch_and_verify_enclave_attestation(
     }
 
 
-def export_snpguest_bundle(out_dir: str = "./snp-audit", paxiom_api_url: str = DEFAULT_PAXIOM_API_URL) -> Dict[str, Any]:
+def export_snpguest_bundle(out_dir: str = "./snp-bundle", paxiom_api_url: str = DEFAULT_PAXIOM_API_URL) -> Dict[str, Any]:
+    if re.match(r"^https?://", str(out_dir or ""), re.IGNORECASE) and not re.match(r"^https?://", str(paxiom_api_url or ""), re.IGNORECASE):
+        out_dir, paxiom_api_url = paxiom_api_url, out_dir
+    elif re.match(r"^https?://", str(out_dir or ""), re.IGNORECASE) and paxiom_api_url == DEFAULT_PAXIOM_API_URL:
+        paxiom_api_url, out_dir = out_dir, "./snp-bundle"
     base = paxiom_api_url.rstrip("/")
     req = urllib.request.Request(
         f"{base}/v1/x402/enclave/public-key",
@@ -305,21 +309,34 @@ def export_snpguest_bundle(out_dir: str = "./snp-audit", paxiom_api_url: str = D
     report_path = os.path.join(out_dir, "report.bin")
     with open(report_path, "wb") as f:
         f.write(base64.b64decode(hw["reportBase64"]))
-    with open(os.path.join(certs_dir, "vlek.pem"), "w", encoding="utf-8") as f:
-        f.write(str(hw.get("vlekPem", "")).strip() + "\n")
     blocks = re.findall(r"-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----", str(hw.get("certChainPem", "")))
-    if blocks:
-        with open(os.path.join(certs_dir, "ask.pem"), "w", encoding="utf-8") as f:
-            f.write(blocks[0] + "\n")
-        with open(os.path.join(certs_dir, "ark.pem"), "w", encoding="utf-8") as f:
-            f.write(blocks[-1] + "\n")
+    for target_dir in (out_dir, certs_dir):
+        if hw.get("vlekPem"):
+            with open(os.path.join(target_dir, "vlek.pem"), "w", encoding="utf-8") as f:
+                f.write(str(hw.get("vlekPem", "")).strip() + "\n")
+            if blocks:
+                with open(os.path.join(target_dir, "asvk.pem"), "w", encoding="utf-8") as f:
+                    f.write(blocks[0] + "\n")
+        if hw.get("vcekPem"):
+            with open(os.path.join(target_dir, "vcek.pem"), "w", encoding="utf-8") as f:
+                f.write(str(hw.get("vcekPem", "")).strip() + "\n")
+            if blocks:
+                with open(os.path.join(target_dir, "ask.pem"), "w", encoding="utf-8") as f:
+                    f.write(blocks[0] + "\n")
+        if not hw.get("vlekPem") and not hw.get("vcekPem") and blocks:
+            with open(os.path.join(target_dir, "ask.pem"), "w", encoding="utf-8") as f:
+                f.write(blocks[0] + "\n")
+        if blocks:
+            with open(os.path.join(target_dir, "ark.pem"), "w", encoding="utf-8") as f:
+                f.write(blocks[-1] + "\n")
+    abs_out = os.path.abspath(out_dir)
     return {
         "ok": True,
-        "outDir": os.path.abspath(out_dir),
+        "outDir": abs_out,
         "enclaveKeyId": desc.get("enclaveKeyId"),
         "independentVirTeeCommands": [
-            f"snpguest verify certs {os.path.abspath(certs_dir)}",
-            f"snpguest verify attestation {os.path.abspath(certs_dir)} {os.path.abspath(report_path)}",
+            f"snpguest verify certs {abs_out}",
+            f"snpguest verify attestation {abs_out} {os.path.abspath(report_path)}",
         ],
     }
 

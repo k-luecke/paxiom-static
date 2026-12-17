@@ -162,7 +162,7 @@ export function generateClientConfigSnippet({
                 reasoning: true,
                 input: ['text'],
                 contextWindow: 32768,
-                maxTokens: 4096
+                maxTokens: 16384
               }
             ]
           }

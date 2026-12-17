@@ -13,7 +13,7 @@ Zero-dependency Node.js (`>= 20`) buyer-side pre-sign `x402` wire firewall, offl
    - Verifies the `1,184`-byte `AMD SEV-SNP` hardware `ATTESTATION_REPORT` (`ECDSA-P384-SHA384`) and X.509 certificate chain (`ARK -> ASK -> VLEK/VCEK`) completely offline against pinned official AMD Root Key SHA-256 fingerprints (`Milan` and `Genoa`).
    - Enforces `VMPL0` (`vmpl === 0`), disabled guest debug (`(policy >> 19n) & 1n === 0n`), and cryptographic `REPORT_DATA` binding (`paxiom.sev-snp.v1` and `paxiom.sev-snp.v2` silicon guest-code SHA-256 + `zero-ssh-zero-ssm-imds-v2` zero-operator-access binding) before sealing prompts.
 2. **Zero-Paxiom-Code Third-Party Auditability (`export-snpguest-bundle` + `Sigstore Rekor`):**
-   - Exports the live binary `report.bin` (`1,184` bytes) and `vlek.pem` / `ask.pem` / `ark.pem` chain for independent verification using Red Hat and AMD's official open-source Rust tool [`VirTEE/snpguest`](https://github.com/virtee/snpguest) plus GitHub `SLSA Level 3` / Linux Foundation `Sigstore Rekor` provenance (`gh attestation verify`).
+   - Exports the live binary `report.bin` (`1,184` bytes) and `vlek.pem` / `asvk.pem` / `ark.pem` chain for independent verification using Red Hat and AMD's official open-source Rust tool [`VirTEE/snpguest`](https://github.com/virtee/snpguest) plus GitHub `SLSA Level 3` / Linux Foundation `Sigstore Rekor` provenance (`gh attestation verify`).
 3. **Client-Side Blind Enclave Sealing (`executeConfidentialChatCompletion` / `sealConfidentialPrompt`):**
    - Encrypts inference prompts locally in caller RAM to the silicon-attested `X25519` enclave session key so host operators never observe plaintext prompts or completions. Supports both prepaid `PAXIOM_API_KEY` (`pxm_live_...`) and gasless Base Mainnet USDC `EIP-3009` (`X402_PRIVATE_KEY`).
    - Verifies `encryptedInputSha256`, `encryptedOutputSha256`, and the Ed25519 `paxiom.receipt.v0` signature before unsealing the completion in local RAM.
@@ -93,20 +93,20 @@ console.log(result.completion, result.receiptId);
 
 ## Drop-In OpenAI SDK Compatibility (`https://api.paxiom.org/v1`)
 
-For standard OpenAI / Cursor / LangChain / LiteLLM workloads using a prepaid credit key (`pxm_live_...` from [paxiom.org/cloud.html](https://paxiom.org/cloud.html#mpp)), no custom SDK is required:
+For standard OpenAI / Cursor / LangChain / LiteLLM workloads using a prepaid credit key (`pxk_...` or `pxm_live_...` from [paxiom.org/cloud.html](https://paxiom.org/cloud.html#credits)), no custom SDK is required:
 
 ```ts
 import OpenAI from 'openai';
 
 const client = new OpenAI({
-  apiKey: process.env.PAXIOM_API_KEY, // pxm_live_...
+  apiKey: process.env.PAXIOM_API_KEY, // 1-click MetaMask mint at https://paxiom.org/cloud.html#credits
   baseURL: 'https://api.paxiom.org/v1'
 });
 
 const stream = await client.chat.completions.create({
-  model: 'paxiom-spot-auto',
+  model: 'paxiom/monad-1',
   stream: true,
-  messages: [{ role: 'user', content: 'Hello from verified US KYB open-weight compute.' }]
+  messages: [{ role: 'user', content: 'Hello from AMD SEV-SNP verified open-weight compute.' }]
 });
 ```
 

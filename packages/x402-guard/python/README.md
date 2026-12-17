@@ -10,11 +10,15 @@ pip install paxiom-x402-guard
 # 1. Verify live AMD SEV-SNP silicon attestation report & REPORT_DATA key binding
 paxiom-x402-guard verify-enclave https://api.paxiom.org
 
-# 2. Export raw 1,184-byte report.bin + VLEK/ASK/ARK PEMs for Red Hat/AMD VirTEE snpguest
-paxiom-x402-guard export-snpguest-bundle ./snp-audit https://api.paxiom.org
+# 2. Export raw 1,184-byte report.bin + VLEK/ASVK/ARK PEMs for Red Hat/AMD VirTEE snpguest
+paxiom-x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+snpguest verify certs ./snp-bundle && snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 
 # 3. Audit an x402 endpoint for 10^16 decimal quote bombs & Permit2 hazards
 paxiom-x402-guard preflight https://api.paxiom.org/v1/chat/completions --method POST
+
+# 4. Print ready-to-paste OpenAI-compatible config for OpenClaw, Cline, Continue, or shell env
+paxiom-x402-guard print-config --target openclaw
 ```
 
 ## Drop-In OpenAI Python SDK Usage (`https://api.paxiom.org/v1`)

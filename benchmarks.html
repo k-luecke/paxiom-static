@@ -78,7 +78,7 @@ th { background: var(--code-bg); font-weight: 600; font-size: 12.2px; text-trans
     <div class="cta-row">
       <a class="btn-primary" href="/whitepaper.html">Read Release Technical Whitepaper</a>
       <a class="btn-outline" href="/whitepaper.pdf">Download Whitepaper PDF</a>
-      <a class="btn-outline" href="/cloud.html#mpp">Start via x402 or Prepaid Credits</a>
+      <a class="btn-outline" href="/cloud.html#credits">Start via x402 or Prepaid Credits</a>
     </div>
   </section>
 
@@ -207,7 +207,7 @@ git clone https://github.com/k-luecke/monad-1-verifiable-benchmarks &amp;&amp; c
 node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl
 node verify_lossless_compaction.mjs
 
-# 3. Claim a profit-recycled 5-call GitHub sandbox or mint an instant T+0 $1.00 x402 USDC Bearer Credit Pack (https://paxiom.org/cloud.html#mpp)
+# 3. Claim a profit-recycled 5-call GitHub sandbox or mint an instant T+0 $1.00 x402 USDC Bearer Credit Pack (https://paxiom.org/cloud.html#credits)
 curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"
 npx -y @paxiom/x402-guard preflight https://api.paxiom.org/v1/chat/completions --method POST</code></pre>
   </section>
