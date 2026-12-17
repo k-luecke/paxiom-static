@@ -64,6 +64,7 @@ import { getRatingsSummary, lookupSellerRating, getRatingsLeaderboard } from './
 export const RUNTIME_VERSION = '0.7.2';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 const MAX_CHAT_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB for OpenAI /v1/chat/completions long-context probes
+const MAX_CHAT_RESPONSE_BYTES = 8 * 1024 * 1024; // 8 MiB for 16,384-token completions and SSE streams
 const MAX_DRAIN_AFTER_413 = 64 * 1024; // bounded post-413 drain window before destroying socket
 const MAX_RATE_LIMIT_BUCKETS = 4096;
 const AUTHORITY_PROXY_TIMEOUT_MS = 10_000;
@@ -1570,11 +1571,17 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
   const ctrl = new AbortController();
   const baseProxyTimeoutMs = resolveAuthorityProxyTimeoutMs(env);
   const isSettlementRoute = pathname.startsWith('/v1/x402/') || pathname.startsWith('/v1/infer/') || pathname === '/v1/chat/completions';
-  const defaultSettlementTimeoutMs = isChatProxyPath ? 120_000 : 45_000;
+  const explicitChatTimeoutRaw = Number(env && env.PAXIOM_CHAT_PROXY_TIMEOUT_MS);
+  const defaultSettlementTimeoutMs = isChatProxyPath ? 180_000 : 45_000;
   const proxyTimeoutMs =
-    isSettlementRoute && !(env && env.PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS)
-      ? Math.max(baseProxyTimeoutMs, defaultSettlementTimeoutMs)
-      : baseProxyTimeoutMs;
+    isChatProxyPath && Number.isFinite(explicitChatTimeoutRaw) && explicitChatTimeoutRaw >= 1_000
+      ? Math.min(300_000, Math.trunc(explicitChatTimeoutRaw))
+      : isChatProxyPath && (!(env && env.PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS) || baseProxyTimeoutMs >= 30_000)
+        ? Math.max(baseProxyTimeoutMs, defaultSettlementTimeoutMs)
+        : isSettlementRoute && !(env && env.PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS)
+          ? Math.max(baseProxyTimeoutMs, defaultSettlementTimeoutMs)
+          : baseProxyTimeoutMs;
+  const maxProxyResponseBytes = isChatProxyPath ? MAX_CHAT_RESPONSE_BYTES : MAX_BODY_BYTES;
   const timer = setTimeout(() => ctrl.abort(), proxyTimeoutMs);
   if (timer && typeof timer.unref === 'function') timer.unref();
 
@@ -1594,39 +1601,9 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
       });
     }
 
-    let upBodyBuf = Buffer.alloc(0);
-    if (upRes.body && typeof upRes.body.getReader === 'function') {
-      const reader = upRes.body.getReader();
-      const chunks = [];
-      let total = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const buf = Buffer.from(value);
-        total += buf.length;
-        if (total > MAX_BODY_BYTES) {
-          try { await reader.cancel(); } catch { /* ignore */ }
-          throw new Error('authority_response_too_large');
-        }
-        chunks.push(buf);
-      }
-      upBodyBuf = Buffer.concat(chunks);
-    } else if (typeof upRes.arrayBuffer === 'function') {
-      const ab = await upRes.arrayBuffer();
-      if (ab.byteLength > MAX_BODY_BYTES) {
-        throw new Error('authority_response_too_large');
-      }
-      upBodyBuf = Buffer.from(ab);
-    } else if (typeof upRes.text === 'function') {
-      const txt = await upRes.text();
-      upBodyBuf = Buffer.from(txt, 'utf8');
-      if (upBodyBuf.length > MAX_BODY_BYTES) {
-        throw new Error('authority_response_too_large');
-      }
-    }
-
+    const upstreamContentType = (upRes.headers && upRes.headers.get('content-type')) || 'application/json';
     const outHeaders = {
-      'content-type': (upRes.headers && upRes.headers.get('content-type')) || 'application/json',
+      'content-type': upstreamContentType,
       'x-content-type-options': 'nosniff',
       ...CORS
     };
@@ -1671,9 +1648,68 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
       outHeaders['x-paxiom-credits-debited'] = String(creditsToConsume);
     }
 
+    const isSseStream =
+      method !== 'HEAD' &&
+      String(upstreamContentType).toLowerCase().includes('text/event-stream') &&
+      upRes.body &&
+      typeof upRes.body.getReader === 'function';
+
+    if (isSseStream) {
+      res.writeHead(Number(upRes.status) || 200, outHeaders);
+      const reader = upRes.body.getReader();
+      let streamedTotal = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        streamedTotal += buf.length;
+        if (streamedTotal > maxProxyResponseBytes) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          break;
+        }
+        res.write(buf);
+      }
+      return res.end();
+    }
+
+    let upBodyBuf = Buffer.alloc(0);
+    if (upRes.body && typeof upRes.body.getReader === 'function') {
+      const reader = upRes.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        total += buf.length;
+        if (total > maxProxyResponseBytes) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw new Error('authority_response_too_large');
+        }
+        chunks.push(buf);
+      }
+      upBodyBuf = Buffer.concat(chunks);
+    } else if (typeof upRes.arrayBuffer === 'function') {
+      const ab = await upRes.arrayBuffer();
+      if (ab.byteLength > maxProxyResponseBytes) {
+        throw new Error('authority_response_too_large');
+      }
+      upBodyBuf = Buffer.from(ab);
+    } else if (typeof upRes.text === 'function') {
+      const txt = await upRes.text();
+      upBodyBuf = Buffer.from(txt, 'utf8');
+      if (upBodyBuf.length > maxProxyResponseBytes) {
+        throw new Error('authority_response_too_large');
+      }
+    }
+
     res.writeHead(Number(upRes.status) || 502, outHeaders);
     return res.end(method === 'HEAD' ? undefined : upBodyBuf);
   } catch {
+    if (res.headersSent) {
+      try { res.end(); } catch { /* ignore */ }
+      return;
+    }
     if (ctrl.signal.aborted) {
       // Upstream did not answer within the proxy window (e.g. cold-starting instance): tell clients to retry.
       return send(
