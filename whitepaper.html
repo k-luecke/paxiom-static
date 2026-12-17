@@ -441,7 +441,7 @@ npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bu
 snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 
 # 2. Clone public audit dataset & verify all 1566 Ed25519-signed paxiom.receipt.v0 proofs offline
-git clone https://huggingface.co/datasets/paxiom/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
+git clone https://github.com/k-luecke/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
 node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl
 node verify_lossless_compaction.mjs
 
