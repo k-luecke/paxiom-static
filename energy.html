@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Paxiom Energy Metrics | Why Wh per Verified Solve &amp; Joules per Token Must Replace $/1M Tokens</title>
-<meta name="description" content="Formalizing Joules per Token (J/tok), Watt-Hours per Verified Solve (Wh/Solve), and Grid-Weighted Inference Efficiency across 2,856 live runs and 1,566 Ed25519-signed paxiom.receipt.v0 proofs.">
+<meta name="description" content="Formalizing Joules per Token (J/tok) and Watt-Hours per Verified Solve (Wh/Solve) across 2,856 live runs and 1,566 Ed25519-signed paxiom.receipt.v0 proofs.">
 <meta property="og:title" content="Paxiom Energy Standard | Watt-Hours per Verified Solve (Wh/Solve) vs. $/1M Tokens">
 <meta property="og:description" content="Across 714 public tasks (2,856 live runs), paxiom/monad-1 reduces physical silicon energy per verified solve by 53.5% (2.15x) suite-wide and 69.6% (3.28x) on AIME Olympiad math, including +4.0% AMD SEV-SNP encryption overhead.">
 <meta property="og:url" content="https://paxiom.org/energy.html">
@@ -134,8 +134,8 @@ footer a { color: var(--muted); }
   <section class="intro">
     <div class="eyebrow">Physical Inference Efficiency Standard &middot; 2,856 Live Runs &middot; 1,566 Ed25519 Proofs</div>
     <h1>Why <code>Wh / Verified Solve</code> and <code>Joules / Token</code> Must Replace Flat <code>$/1M Tokens</code>.</h1>
-    <p>Every major AI leaderboard today ranks inference endpoints exclusively on <strong>flat <code>$/1M tokens</code></strong> and <strong><code>tokens/second</code></strong>. Treating tokens as weightless software strings hides three physical laws governing industrial AI compute: (1) idle accelerator base-load power waste, (2) verbose reasoning failure that burns HBM memory-bandwidth energy without solving the task, and (3) orders-of-magnitude regional electricity price dispersion across congested vs. curtailed power grids.</p>
-    <p>Below we formalize a three-tier physical efficiency standard and audit all <strong>2,856 live model evaluations</strong> (<a href="https://github.com/k-luecke/monad-1-verifiable-benchmarks"><code>monad-1-verifiable-benchmarks</code></a>) offline.</p>
+    <p>Every major AI leaderboard today ranks inference endpoints exclusively on <strong>flat <code>$/1M tokens</code></strong> and <strong><code>tokens/second</code></strong>. Treating tokens as weightless software strings hides three physical laws governing industrial AI compute: (1) idle accelerator base-load standby power waste, (2) verbose reasoning failure that burns HBM memory-bandwidth energy without solving the task, and (3) unguarded tool retries and prompt-injection loops that multiply physical accelerator draw for zero valid work.</p>
+    <p>Below we formalize a physical silicon efficiency standard and audit all <strong>2,856 live model evaluations</strong> (<a href="https://github.com/k-luecke/monad-1-verifiable-benchmarks"><code>monad-1-verifiable-benchmarks</code></a>) offline.</p>
 
     <div class="kpi-grid">
       <div class="kpi-card">
@@ -151,8 +151,8 @@ footer a { color: var(--muted); }
         <div class="kpi-label">Olympiad math (<code>AIME 24+25</code>) energy reduction per solve (<code>0.622 Wh</code> vs. <code>2.043 Wh</code>)</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-val">60x - 200x</div>
-        <div class="kpi-label">Observed real-time wholesale electricity spread between surplus wind hubs (<code>&lt;$1/MWh</code>) and congested peaks</div>
+        <div class="kpi-val">3.33x / 2.29x</div>
+        <div class="kpi-label">Bit-exact lossless input compaction &amp; fewer HBM decode tokens per verified solve</div>
       </div>
     </div>
   </section>
@@ -162,22 +162,22 @@ footer a { color: var(--muted); }
     <div class="grid3">
       <div class="card">
         <h3>1. The Idle Silicon Paradox (<code>Watts / (tok/s) = J/tok</code>)</h3>
-        <p>Power is measured in Watts (<code>1 W = 1 J/s</code>). Dividing facility power <code>P(t)</code> by token throughput <code>R(t)</code> cancels time and yields physical energy per token (<code>J/tok</code>). An idle VRAM-loaded 8-GPU node draws <code>700 W - 1,100 W</code> producing <code>0 tok/s</code> (<code>infinity J/tok</code>). Clearing marginal <code>x402</code> demand onto already-spinning underutilized bare-metal GPUs converts wasted standby heat into useful tokens at only the incremental dynamic power delta.</p>
+        <p>Power is measured in Watts (<code>1 W = 1 J/s</code>). Dividing facility power <code>P(t)</code> by token throughput <code>R(t)</code> cancels time and yields physical energy per token (<code>J/tok</code>). An idle VRAM-loaded 8-GPU node draws <code>700 W - 1,100 W</code> producing <code>0 tok/s</code> (<code>infinity J/tok</code>). Clearing marginal <code>x402</code> demand onto already-spinning underutilized allied bare-metal GPUs converts wasted standby heat into useful tokens at only the incremental dynamic power delta.</p>
       </div>
       <div class="card">
         <h3>2. Rambling Failure Inflation (<code>J/tok</code> vs. <code>Wh/Solve</code>)</h3>
         <p>Autoregressive decoding is HBM memory-bandwidth bound, consuming roughly <code>5x</code> more Joules per output token than batch-amortized prompt prefill. A model with cheap <code>J/tok</code> that rambles for <code>3,100</code> decode tokens and outputs an incorrect answer wastes <code>100%</code> of its physical energy. Measuring <strong>Watt-Hours per Verified Solve (<code>Wh/Solve</code>)</strong> penalizes token bloat, hallucination retries, and prompt-injection hijacks simultaneously.</p>
       </div>
       <div class="card">
-        <h3>3. Regional Grid Scarcity Asymmetry (<code>$/MWh</code> Dispersion)</h3>
-        <p>One Watt-hour drawn in a transmission-congested primary cloud corridor during a thermal or winter peak (<code>$55 - $200+/MWh</code>, spiking above <code>$1,000/MWh</code> under scarcity) is physically incomparable to one Watt-hour drawn simultaneously in a wind- or solar-rich zone clearing at <code>&lt;$1/MWh</code> or negative curtailment tariffs. Static <code>$/1M</code> sticker prices hide this dispersion behind a permanent peak-risk markup.</p>
+        <h3>3. Context Re-Prefill &amp; Hijack Retry Waste</h3>
+        <p>Multi-turn agent harnesses repeatedly re-transmit pretty-printed JSON tool schemas and prior ledger frames on every turn while exposing tools to indirect prompt injections (<code>43.8% - 62.5%</code> breach rates on raw open models). Bijective lossless compaction (<code>3.33x</code>) and pre-execution taint confinement (<code>0.0%</code> breach rate) eliminate redundant prefill FLOPs and adversarial retry loops before silicon cycles are wasted.</p>
       </div>
     </div>
   </section>
 
   <section class="sec">
-    <h2>2. The Three-Tier Physical Inference Metric Hierarchy</h2>
-    <p>To evaluate AI inference systems on true physical and economic work delivered rather than raw token volume, benchmarks and procurement desks should report three coupled metrics:</p>
+    <h2>2. The Two-Tier Physical Inference Metric Standard</h2>
+    <p>To evaluate AI inference systems on true physical and cognitive work delivered rather than raw token volume, benchmarks and enterprise procurement desks should report two coupled metrics:</p>
 
     <div class="eq-box">
       <strong>Tier 1 (Hardware Conversion Efficiency):</strong><br>
@@ -187,11 +187,6 @@ footer a { color: var(--muted); }
     <div class="eq-box">
       <strong>Tier 2 (Cognitive Energy Efficiency - Primary Benchmark Figure of Merit):</strong><br>
       Wh_Solve [Watt-hours / Verified Solve] = ( (N_in * E_prefill + N_out * E_decode) * PUE * M_TEE ) / ( 3600 * N_verified_solves )
-    </div>
-
-    <div class="eq-box">
-      <strong>Tier 3 (Grid-Weighted Marginal Clearing Cost per Verified Solve):</strong><br>
-      C_grid_Solve(z, t) [USD / Verified Solve] = ( Wh_Solve / 1,000,000 ) * P_wholesale_MWh(z, t)
     </div>
 
     <p>Notice how <strong>Tier 2 (<code>Wh/Solve</code>)</strong> captures every architectural efficiency gain inside <code>paxiom/monad-1</code>: (a) lossless bijective input compaction (<code>3.33x</code> multi-turn compression; <code>-32.7%</code> billed prefill tokens on <code>BFCL v4</code>), (b) cross-family residual consensus that halts runaway single-model chain-of-thought loops (<code>-63.3%</code> decode tokens on <code>GPQA Diamond</code> and <code>-57.4%</code> total decode tokens on <code>AIME</code> vs. standalone <code>gpt-oss-120b</code>), and (c) pre-execution taint confinement that prevents wasted multi-turn attacker tool loops (<code>0.0%</code> breach rate on <code>AgentDojo</code>).</p>
