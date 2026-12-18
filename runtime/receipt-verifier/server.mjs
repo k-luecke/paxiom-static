@@ -3536,7 +3536,6 @@ export function createHandler({
       path.startsWith('/v1/infer/') ||
       path === '/v1/x402/manifest.json' ||
       path === '/v1/x402/enclave/public-key' ||
-      path === '/v1/x402/inos/mint-grant' ||
       path.startsWith('/v1/x402/sandbox/') ||
       path.startsWith('/v1/x402/auth/2fa/');
     if (isPhase2EmbargoedGatewayPath && !isPublicOpenAtSatisfied(env, req.headers || {})) {

@@ -189,7 +189,7 @@ footer a { color: var(--muted); }
       Wh_Solve [Watt-hours / Verified Solve] = ( (N_in * E_prefill + N_out * E_decode) * PUE * M_TEE ) / ( 3600 * N_verified_solves )
     </div>
 
-    <p>Notice how <strong>Tier 2 (<code>Wh/Solve</code>)</strong> captures every architectural efficiency gain inside <code>paxiom/monad-1</code>: (a) lossless bijective input compaction (<code>3.33x</code> multi-turn compression; <code>-32.7%</code> billed prefill tokens on <code>BFCL v4</code>), (b) cross-family residual consensus that halts runaway single-model chain-of-thought loops (<code>-63.3%</code> decode tokens on <code>GPQA Diamond</code> and <code>-57.4%</code> total decode tokens on <code>AIME</code> vs. standalone <code>gpt-oss-120b</code>), and (c) pre-execution taint confinement that prevents wasted multi-turn attacker tool loops (<code>0.0%</code> breach rate on <code>AgentDojo</code>).</p>
+    <p>Notice how <strong>Tier 2 (<code>Wh/Solve</code>)</strong> captures every architectural efficiency gain inside <code>paxiom/monad-1</code>: (a) lossless bijective input compaction (<code>3.33x</code> multi-turn compression; <code>-32.7%</code> billed prefill tokens on <code>BFCL v4</code>), (b) enclave-verified reasoning termination that halts runaway chain-of-thought decode loops (<code>-63.3%</code> decode tokens on <code>GPQA Diamond</code> and <code>-57.4%</code> total decode tokens on <code>AIME</code> vs. standalone <code>gpt-oss-120b</code>), and (c) pre-execution taint confinement that prevents wasted multi-turn attacker tool loops (<code>0.0%</code> breach rate on <code>AgentDojo</code>).</p>
   </section>
 
   <section class="sec">
