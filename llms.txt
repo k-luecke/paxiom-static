@@ -59,3 +59,4 @@ Paxiom operates two tightly coupled layers maintained by **Driftbound Labs LLC**
 - Live OpenAPI spec & MCP discovery card: https://api.paxiom.org/openapi.json & https://api.paxiom.org/.well-known/mcp.json
 - npm packages: https://www.npmjs.com/package/@paxiom/x402-guard & https://www.npmjs.com/package/@paxiom/receipts
 - PyPI packages: https://pypi.org/project/paxiom-x402-guard/ & https://pypi.org/project/paxiom-receipts/
+- Glama MCP Directory & Inspector: https://glama.ai/mcp/servers/k-luecke/paxiom-static | https://glama.ai/mcp/connectors/io.github.k-luecke/paxiom-receipts | https://glama.ai/mcp/inspector

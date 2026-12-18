@@ -5,6 +5,7 @@
 [![npm @paxiom/receipts](https://img.shields.io/npm/v/@paxiom/receipts?label=%40paxiom%2Freceipts)](https://www.npmjs.com/package/@paxiom/receipts)
 [![PyPI paxiom-receipts](https://img.shields.io/pypi/v/paxiom-receipts?label=paxiom-receipts)](https://pypi.org/project/paxiom-receipts/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![k-luecke/paxiom-static MCP server](https://glama.ai/mcp/servers/k-luecke/paxiom-static/badges/score.svg)](https://glama.ai/mcp/servers/k-luecke/paxiom-static)
 
 > **x402 proves a payment. Paxiom proves what silicon executed and what the payment bought.**
 
@@ -130,3 +131,12 @@ cd packages/x402-guard && npm test
 
 - `standards/receipts/v0/`, `runtime/receipt-verifier/`, and static specifications: **MIT** ([LICENSE](LICENSE)).
 - `packages/x402-guard/` (`@paxiom/x402-guard` & `paxiom-x402-guard`): **Apache-2.0** ([packages/x402-guard/LICENSE](packages/x402-guard/LICENSE)).
+
+## Try Online on Glama MCP Directory & Inspector
+
+[![k-luecke/paxiom-static MCP server](https://glama.ai/mcp/servers/k-luecke/paxiom-static/badges/score.svg)](https://glama.ai/mcp/servers/k-luecke/paxiom-static)
+
+You can inspect the Paxiom MCP server listing on Glama ([k-luecke/paxiom-static on Glama](https://glama.ai/mcp/servers/k-luecke/paxiom-static) and live remote connector [io.github.k-luecke/paxiom-receipts](https://glama.ai/mcp/connectors/io.github.k-luecke/paxiom-receipts)) before installing locally:
+
+- Browse all exposed MCP security, firewall (`inspect_prompt_injection`), `AMD SEV-SNP` silicon attestation, and `Ed25519` receipt tools and check its quality score.
+- Test the live MCP server online using [Glama MCP Inspector](https://glama.ai/mcp/inspector) against `https://api.paxiom.org/mcp` or install locally via `npx -y @paxiom/x402-guard mcp`.
