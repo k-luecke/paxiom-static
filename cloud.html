@@ -531,7 +531,7 @@ footer a { color: var(--muted); }
   </section>
 
   <section class="sec" id="credits">
-    <h2>1. Instant Prepaid <code>OPENAI_API_KEY</code> Credit Packs (Card / Apple Pay or Base USDC)</h2>
+    <h2>1. Verified Compute &amp; Universal Pay-As-You-Go Credit Packs (Card / Apple Pay or Base USDC)</h2>
     <p>Works immediately with the official <strong>OpenAI Python &amp; TypeScript SDKs, Cursor, Claude Code, Cline, OpenClaw, and LiteLLM</strong> against <code>https://api.paxiom.org/v1</code> for both <code>paxiom/monad-1</code> verified reasoning (<code>$0.28 / $0.85</code> per 1M exact tokens) and zero-retention <strong>Enclave BYOK</strong> (<code>$0.0005</code>/call).</p>
 
     <div class="wallet-bar">
@@ -636,7 +636,7 @@ footer a { color: var(--muted); }
   </section>
 
   <section class="sec" id="guard">
-    <h2>2. Standalone Prompt-Injection &amp; Tool-Call Confinement Firewall (<code>0.0%</code> AgentDojo ASR)</h2>
+    <h2>2. Unified Prompt-Injection Firewall + Cloud Audit Vault Subscriptions (<code>0.0%</code> AgentDojo ASR)</h2>
     <p>Keeping direct connections to <strong>Anthropic, OpenAI, Bedrock, or Vertex</strong>? You do not need to switch models or hand over your upstream LLM API keys. Send <code>(trustedIntent, untrustedContext, proposedToolCalls)</code> to <code>POST https://api.paxiom.org/v1/guard/inspect</code> inside <code>AMD SEV-SNP</code> encrypted RAM (<code>&lt;5 ms</code> enclave CPU, zero data retention) before executing privileged <code>MCP</code>, browser, email, shell, SQL, or wallet tool calls. Every scan returns <code>CLEAN | BLOCKED | SANITIZED</code> plus an Ed25519-signed <code>paxiom.receipt.v0</code> pre-execution clearance signature.</p>
 
     <div class="sandbox-box" id="guard-sandbox">
@@ -678,28 +678,40 @@ footer a { color: var(--muted); }
 
     <div class="tier-grid">
       <div class="tier-card popular">
-        <div class="popular-pill">Zero LLM Key Handover &middot; 100,000 Scans / Mo</div>
-        <div class="tier-tag">Standalone Agent Firewall &middot; Starter</div>
-        <div class="tier-title">Prompt-Injection Firewall Starter</div>
+        <div class="popular-pill">Zero LLM Key Handover &middot; 100,000 Events / Mo</div>
+        <div class="tier-tag">Guard + Audit Vault &middot; Starter</div>
+        <div class="tier-title">Guard &amp; Audit Vault Starter</div>
         <div class="tier-price">$29 <span>/ month &middot; Card, Apple Pay, or US Bank</span></div>
         <ul>
-          <li><strong>100,000</strong> <code>AMD SEV-SNP</code> prompt-injection &amp; tool-call taint scans / month</li>
+          <li><strong>100,000</strong> <code>AMD SEV-SNP</code> Firewall scans &amp; Audit Vault receipt ingests / month</li>
           <li>Causal parameter taint tracking, Unicode/bidi stripping &amp; exfil beacon blocking</li>
-          <li>Includes <strong>90-day Cloud Audit Vault</strong> retention for Ed25519 clearance receipts</li>
+          <li><strong>90-day</strong> SHA-256 hash-chained Cloud Audit Vault + CSV &amp; signed JSON export</li>
         </ul>
         <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $29 / month</button></form>
       </div>
 
       <div class="tier-card">
-        <div class="tier-tag">Standalone Agent Firewall &middot; Pro</div>
-        <div class="tier-title">Prompt-Injection Firewall Pro</div>
+        <div class="tier-tag">Guard + Audit Vault &middot; Pro</div>
+        <div class="tier-title">Guard &amp; Audit Vault Pro</div>
         <div class="tier-price">$99 <span>/ month &middot; Card, Apple Pay, or US Bank</span></div>
         <ul>
-          <li><strong>500,000</strong> <code>AMD SEV-SNP</code> prompt-injection &amp; tool-call taint scans / month</li>
-          <li>Blocks hijacked recipients, <code>10^18</code> USDC scale bombs, metadata SSRF &amp; RCE pipes</li>
-          <li>Includes <strong>365-day Cloud Audit Vault</strong> retention + real-time Slack/HTTPS hijack alerts</li>
+          <li><strong>500,000</strong> <code>AMD SEV-SNP</code> Firewall scans &amp; Audit Vault receipt ingests / month</li>
+          <li><strong>365-day</strong> compliance retention + automatic Base Mainnet USDC RPC counter-attestation</li>
+          <li>Real-time Slack/HTTPS prompt-injection hijack, mismatch &amp; VOID alerts</li>
         </ul>
         <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_pro" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $99 / month</button></form>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Guard + Audit Vault &middot; Scale</div>
+        <div class="tier-title">Guard &amp; Audit Vault Scale</div>
+        <div class="tier-price">$199 <span>/ month &middot; Card, Apple Pay, or US Bank</span></div>
+        <ul>
+          <li><strong>2,000,000</strong> <code>AMD SEV-SNP</code> Firewall scans &amp; Audit Vault receipt ingests / month</li>
+          <li><strong>365-day</strong> SOC2/CFO compliance retention + Base Mainnet RPC counter-attestation</li>
+          <li>Multi-project audit export + real-time Slack/HTTPS hijack, mismatch &amp; VOID alerts</li>
+        </ul>
+        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_scale" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $199 / month</button></form>
       </div>
     </div>
 
@@ -787,58 +799,8 @@ curl -sX POST https://api.paxiom.org/v1/chat/completions \
   </section>
 
   <section class="sec" id="enterprise">
-    <h2>4. Hosted Cloud Audit Vault &amp; Signed EVM Pre-Flight Subscriptions</h2>
-    <p>For engineering and compliance teams requiring hosted multi-month SHA-256 hash-chained receipt retention (<code>onReceipt: paxiomCloud</code>), automatic Base Mainnet RPC <code>verified_settled</code> counter-attestation, or high-volume <code>POST /v1/evm/preflight</code> <code>Multicall3</code> simulation quotas, subscribe instantly via Stripe below.</p>
-
-    <div class="tier-grid">
-      <div class="tier-card">
-        <div class="tier-tag">Cloud Audit Vault &middot; Starter</div>
-        <div class="tier-title">Compliance Vault Starter</div>
-        <div class="tier-price">$49 <span>/ month &middot; Card or US Bank (Stripe)</span></div>
-        <ul>
-          <li><strong>25,000</strong> receipts &amp; guard firewall events / month (<code>x402</code> &amp; <code>MPP</code>)</li>
-          <li>Tamper-evident SHA-256 hash-chained compliance vault with <strong>90-day</strong> retention</li>
-          <li>1-click CSV &amp; signed JSON auditor export + tamper webhook alerts</li>
-        </ul>
-        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=vault_starter" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $49 / month</button></form>
-      </div>
-
-      <div class="tier-card">
-        <div class="tier-tag">Cloud Audit Vault &middot; Pro</div>
-        <div class="tier-title">Compliance Vault Pro</div>
-        <div class="tier-price">$199 <span>/ month &middot; Card or US Bank (Stripe)</span></div>
-        <ul>
-          <li><strong>250,000</strong> receipts &amp; guard firewall events / month (<code>x402</code> &amp; <code>MPP</code>)</li>
-          <li>Automatic Base Mainnet USDC <code>verified_settled</code> RPC counter-attestation</li>
-          <li><strong>365-day</strong> searchable retention + real-time Slack/HTTPS mismatch alerts</li>
-        </ul>
-        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=vault_pro" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $199 / month</button></form>
-      </div>
-
-      <div class="tier-card">
-        <div class="tier-tag">Signed EVM Pre-Flight &middot; Builder</div>
-        <div class="tier-title">EVM Simulation Builder</div>
-        <div class="tier-price">$29 <span>/ month &middot; Card or US Bank (Stripe)</span></div>
-        <ul>
-          <li><strong>30,000</strong> Paxiom-signed EVM pre-flight &amp; reference calls / month</li>
-          <li>Base Mainnet <code>Multicall3</code> swap &amp; calldata revert simulation</li>
-          <li>Every HTTP 200 response Ed25519-signed with <code>Payment-Receipt</code></li>
-        </ul>
-        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=quant_starter" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $29 / month</button></form>
-      </div>
-
-      <div class="tier-card">
-        <div class="tier-tag">Signed EVM Pre-Flight &middot; Pro</div>
-        <div class="tier-title">EVM Multi-Venue Pro</div>
-        <div class="tier-price">$79 <span>/ month &middot; Card or US Bank (Stripe)</span></div>
-        <ul>
-          <li><strong>150,000</strong> Paxiom-signed EVM pre-flight &amp; reference calls / month</li>
-          <li>Multi-venue Base routing simulation &amp; slippage guard verification</li>
-          <li>Every HTTP 200 response Ed25519-signed with <code>Payment-Receipt</code></li>
-        </ul>
-        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=quant_pro" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $79 / month</button></form>
-      </div>
-    </div>
+    <h2>4. Cloud Audit Vault Compliance Sinks (<code>@paxiom/receipts</code>) &amp; Enterprise SLAs</h2>
+    <p>Every <strong>Guard &amp; Audit Vault</strong> subscription (<code>$29</code> / <code>$99</code> / <code>$199</code> above) and every <strong>Universal Credit Pack</strong> key works directly as <code>PAXIOM_VAULT_KEY</code> for streaming tamper-evident SHA-256 hash-chained delivery and clearance receipts into the hosted Cloud Audit Vault (<code>POST /v1/vault/ingest</code>, <code>GET /v1/vault/entries</code>, and 1-click signed CFO/SOC2 auditor exports via <code>GET /v1/vault/export</code>).</p>
 
     <div class="two-col" style="margin-bottom:20px;">
       <div class="col-block">

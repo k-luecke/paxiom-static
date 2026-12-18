@@ -1520,8 +1520,11 @@ test('Dual Card/Apple Pay + Base USDC checkout parity: 1:1 margin-safe packs, Mo
   const { readFileSync } = await import('node:fs');
   const cloudHtml = readFileSync(new URL('../../../cloud.html', import.meta.url), 'utf8');
   const indexHtml = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
-  for (const planId of ['credits_5', 'credits_25', 'credits_100', 'vault_starter', 'vault_pro', 'quant_starter', 'quant_pro']) {
-    assert.ok(cloudHtml.includes(`checkout-redirect?plan=${planId}`), `Missing ${planId} checkout link in cloud.html`);
+  for (const planId of ['credits_5', 'credits_25', 'credits_100', 'guard_starter', 'guard_pro', 'guard_scale']) {
+    assert.ok(cloudHtml.includes(`checkout-redirect?plan=${planId}`), `Missing ${planId} checkout form in cloud.html`);
+  }
+  for (const retiredCardPlan of ['vault_starter', 'vault_pro', 'quant_starter', 'quant_pro']) {
+    assert.ok(!cloudHtml.includes(`checkout-redirect?plan=${retiredCardPlan}`), `Retired ${retiredCardPlan} card should not clutter cloud.html`);
   }
   for (const usd of ['1', '5', '25', '100']) {
     assert.ok(cloudHtml.includes(`data-buy-pack-usd="${usd}"`), `Missing $${usd} MetaMask button in cloud.html`);
@@ -1670,6 +1673,10 @@ test('Googlebot/2.1 and Sec-Purpose prefetch never mint Stripe sessions, and clo
   assert.equal(
     resolvePlanFromSubscriptionObject({ items: { data: [{ price: { lookup_key: 'paxiom_guard_pro_monthly' } }] } }),
     'guard_pro'
+  );
+  assert.equal(
+    resolvePlanFromSubscriptionObject({ items: { data: [{ price: { lookup_key: 'paxiom_guard_scale_monthly' } }] } }),
+    'guard_scale'
   );
 
   let stripeSessionCalls = 0;
