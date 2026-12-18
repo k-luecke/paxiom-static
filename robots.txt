@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://paxiom.org/sitemap.xml
+Disallow: /v1/billing/

@@ -1658,3 +1658,65 @@ test('Standalone Prompt-Injection Firewall (/v1/guard/inspect & MCP inspect_prom
     await close();
   }
 });
+
+test('Googlebot/2.1 and Sec-Purpose prefetch never mint Stripe sessions, and cloud.html uses POST forms', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { resolvePlanFromSubscriptionObject } = await import('../stripe-billing.mjs');
+
+  assert.equal(
+    resolvePlanFromSubscriptionObject({ items: { data: [{ price: { lookup_key: 'paxiom_guard_starter_monthly' } }] } }),
+    'guard_starter'
+  );
+  assert.equal(
+    resolvePlanFromSubscriptionObject({ items: { data: [{ price: { lookup_key: 'paxiom_guard_pro_monthly' } }] } }),
+    'guard_pro'
+  );
+
+  let stripeSessionCalls = 0;
+  const mockFetch = async (url) => {
+    if (String(url).includes('/v1/checkout/sessions')) {
+      stripeSessionCalls += 1;
+      return new Response(JSON.stringify({ id: 'cs_test_123', url: 'https://checkout.stripe.com/c/pay/cs_test_123' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+    throw new Error('Unexpected fetch ' + url);
+  };
+
+  const srv = createServer({
+    env: { STRIPE_SECRET_KEY: 'sk_test_mock', PAXIOM_PUBLIC_OPEN_AT: '2020-01-01T00:00:00Z' },
+    fetchImpl: mockFetch
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const addr = srv.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    for (const headers of [
+      { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' },
+      { 'user-agent': 'Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)' },
+      { 'user-agent': 'python-httpx/0.28.1' },
+      { 'user-agent': 'Mozilla/5.0 Chrome/131.0', 'sec-purpose': 'prefetch' }
+    ]) {
+      const r = await fetch(`${baseUrl}/v1/billing/checkout-redirect?plan=credits_5`, { headers, redirect: 'manual' });
+      assert.equal(r.status, 303);
+      assert.equal(r.headers.get('location'), 'https://paxiom.org/cloud.html');
+    }
+    assert.equal(stripeSessionCalls, 0);
+
+    const humanPost = await fetch(`${baseUrl}/v1/billing/checkout-redirect?plan=credits_5`, {
+      method: 'POST',
+      headers: { 'user-agent': 'Mozilla/5.0 Chrome/131.0' },
+      redirect: 'manual'
+    });
+    assert.equal(humanPost.status, 303);
+    assert.equal(humanPost.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_test_123');
+    assert.equal(stripeSessionCalls, 1);
+
+    const cloudHtml = readFileSync(new URL('../../../cloud.html', import.meta.url), 'utf8');
+    assert.ok(!/<a\b[^>]*checkout-redirect/i.test(cloudHtml), 'No <a> GET anchors to checkout-redirect allowed in cloud.html');
+    assert.ok(cloudHtml.includes('<form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5"'));
+  } finally {
+    await new Promise((r) => srv.close(r));
+  }
+});

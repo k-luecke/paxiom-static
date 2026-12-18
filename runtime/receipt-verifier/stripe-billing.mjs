@@ -168,6 +168,8 @@ function boundedMapSet(mapObj, key, val, max = MAX_TRACKED_LEDGER_IDS) {
 }
 
 export const STRIPE_LOOKUP_KEY_TO_PLAN = Object.freeze({
+  paxiom_guard_starter_monthly: 'guard_starter',
+  paxiom_guard_pro_monthly: 'guard_pro',
   paxiom_vault_starter_monthly: 'vault_starter',
   paxiom_vault_pro_monthly: 'vault_pro',
   paxiom_quant_starter_monthly: 'quant_starter',

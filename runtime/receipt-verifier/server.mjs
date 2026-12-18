@@ -446,7 +446,8 @@ function createFunnelStats() {
         check_seller_reputation: 0,
         submit_fraud_proof: 0,
         list_verified_compute_models: 0,
-        execute_verified_chat_completion: 0
+        execute_verified_chat_completion: 0,
+        inspect_prompt_injection: 0
       }
     },
     offlineVerify: {
@@ -492,7 +493,9 @@ function createFunnelStats() {
       vaultQueries: 0,
       vaultExports: 0,
       evmDemoReads: 0,
-      evmPreflightCalls: 0
+      evmPreflightCalls: 0,
+      guardDemoPreviewCalls: 0,
+      guardDemoRateLimited: 0
     }
   };
 }
@@ -2584,14 +2587,20 @@ export function createHandler({
         }, { 'cache-control': 'no-store' });
       }
       const ua = String((req.headers && req.headers['user-agent']) || '');
-      if (
-        method === 'GET' &&
-        /\b(?:bot|crawl|spider|slurp|gptbot|oai-searchbot|chatgpt-user|claudebot|anthropic-ai|perplexitybot|bytespider|ccbot|googleother|bingpreview|facebookexternalhit|twitterbot|linkedinbot|discordbot|slackbot)\b/i.test(ua)
-      ) {
+      const purposeHdr = String(
+        (req.headers && (req.headers['sec-purpose'] || req.headers['purpose'] || req.headers['x-moz'] || req.headers['x-purpose'])) || ''
+      );
+      const isPrefetch = /(?:prefetch|preview|prerender)/i.test(purposeHdr);
+      const isAutomatedUa =
+        /(?:bot|crawl|spider|slurp|archiver|scanner|checker|monitor|probe|preview|prefetch|prerender|headless|lighthouse|whatsapp|telegram|facebookexternalhit|bingpreview|googleother|chatgpt-user|anthropic-ai|curl\/|wget\/|python-requests|python-httpx|aiohttp|go-http-client|okhttp|axios\/|java\/)/i.test(
+          ua
+        );
+      if (method === 'GET' && (isPrefetch || isAutomatedUa)) {
         stats.commercial.crawlerCheckoutRedirectsSkipped += 1;
         res.writeHead(303, {
           location: 'https://paxiom.org/cloud.html',
           'cache-control': 'no-store',
+          'x-robots-tag': 'noindex, nofollow',
           'x-content-type-options': 'nosniff'
         });
         return res.end();
@@ -2636,6 +2645,7 @@ export function createHandler({
       res.writeHead(303, {
         location: sessionRes.body.checkoutUrl,
         'cache-control': 'no-store',
+        'x-robots-tag': 'noindex, nofollow',
         'x-content-type-options': 'nosniff'
       });
       return res.end();
@@ -3534,6 +3544,7 @@ export function createHandler({
       const demoLimit = Number(env.RATE_LIMIT_GUARD_DEMO_PER_MIN) || 6;
       const rl = checkRateLimit(`guard_demo:${ip}`, demoLimit);
       if (!rl.allowed) {
+        stats.commercial.guardDemoRateLimited += 1;
         return send(
           res,
           429,
@@ -3549,6 +3560,7 @@ export function createHandler({
           { 'Retry-After': String(rl.retryAfterSeconds) }
         );
       }
+      stats.commercial.guardDemoPreviewCalls += 1;
     }
     if (authorityUpstreamBase && isAuthorityProxyRoute(method, path)) {
       const rawUrl = req.url || path;
