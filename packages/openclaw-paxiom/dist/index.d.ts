@@ -1,5 +1,5 @@
 export declare const PAXIOM_PLUGIN_ID = "paxiom";
-export declare const PAXIOM_PLUGIN_VERSION = "0.5.0";
+export declare const PAXIOM_PLUGIN_VERSION = "0.6.0";
 export declare const DEFAULT_PROXY_PORT = 4020;
 
 export type PaxiomModelDefinition = {
@@ -36,3 +36,5 @@ export declare const plugin: {
   register: (api: Record<string, unknown>) => void;
 };
 export default plugin;
+
+export declare function inspectOpenClawToolCall(options?: Record<string, unknown>): Promise<Record<string, unknown>>;

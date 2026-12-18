@@ -101,7 +101,8 @@ const AUTHORITY_PROXY_POST_PATHS = new Set([
   '/v1/facilitator/preflight',
   '/v1/clearing/execute-dvp',
   '/v1/chat/completions',
-  '/v1/guard/inspect'
+  '/v1/guard/inspect',
+  '/v1/guard/demo-preview'
 ]);
 
 const AUTHORITY_PROXY_GET_PATHS = new Set([
@@ -3528,6 +3529,27 @@ export function createHandler({
       return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
     }
     const authorityUpstreamBase = resolveSafeAuthorityUpstreamBase(env.PAXIOM_AUTHORITY_UPSTREAM_URL);
+    if (method === 'POST' && path === '/v1/guard/demo-preview') {
+      const ip = resolveClientIp(req, env);
+      const demoLimit = Number(env.RATE_LIMIT_GUARD_DEMO_PER_MIN) || 6;
+      const rl = checkRateLimit(`guard_demo:${ip}`, demoLimit);
+      if (!rl.allowed) {
+        return send(
+          res,
+          429,
+          {
+            ok: false,
+            error: {
+              code: 'demo_rate_limit_exceeded',
+              message: `Interactive demo preview is capped at ${demoLimit} scans/min per IP. Subscribe ($29/mo for 100,000 scans) or buy a $5 credit pack for production throughput.`,
+              subscribeUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter',
+              creditPackUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5'
+            }
+          },
+          { 'Retry-After': String(rl.retryAfterSeconds) }
+        );
+      }
+    }
     if (authorityUpstreamBase && isAuthorityProxyRoute(method, path)) {
       const rawUrl = req.url || path;
       const qIdx = rawUrl.indexOf('?');

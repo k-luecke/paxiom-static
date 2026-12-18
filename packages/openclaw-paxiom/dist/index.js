@@ -6,7 +6,7 @@ import {
 } from '@paxiom/x402-guard';
 
 export const PAXIOM_PLUGIN_ID = 'paxiom';
-export const PAXIOM_PLUGIN_VERSION = '0.5.0';
+export const PAXIOM_PLUGIN_VERSION = '0.6.0';
 export const DEFAULT_PROXY_PORT = 4020;
 
 export const PAXIOM_OPENCLAW_MODELS = Object.freeze([
@@ -199,6 +199,40 @@ export function buildPaxiomProviderPlugin(pluginConfig = {}) {
   };
 }
 
+
+export async function inspectOpenClawToolCall({
+  trustedIntent = '',
+  untrustedContext = '',
+  proposedToolCalls = [],
+  policy = undefined,
+  apiKey = '',
+  paxiomApiUrl = DEFAULT_PAXIOM_API_URL,
+  fetchImpl = globalThis.fetch
+} = {}) {
+  const cleanKey = String(apiKey || process.env.PAXIOM_API_KEY || '').trim();
+  const base = String(paxiomApiUrl || DEFAULT_PAXIOM_API_URL).replace(/\/+$/, '');
+  const endpoint = `${base}${cleanKey ? '/v1/guard/inspect' : '/v1/guard/demo-preview'}`;
+  const res = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      ...(cleanKey ? { authorization: `Bearer ${cleanKey}` } : {})
+    },
+    body: JSON.stringify({
+      trustedIntent,
+      untrustedContext,
+      proposedToolCalls,
+      ...(policy ? { policy } : {})
+    })
+  });
+  const text = await res.text();
+  if (res.status !== 200) {
+    throw new Error(`Paxiom firewall returned HTTP ${res.status}: ${text.slice(0, 240)}`);
+  }
+  return JSON.parse(text);
+}
+
 export const plugin = {
   id: PAXIOM_PLUGIN_ID,
   name: 'Paxiom Clearing (Monad-1 & AMD SEV-SNP)',
@@ -234,6 +268,44 @@ export const plugin = {
         return await fetchAndVerifyEnclaveAttestation({ paxiomApiUrl });
       }
     });
+
+    api.registerTool({
+      name: 'paxiom_inspect_prompt_injection',
+      description:
+        'Scan untrusted web pages, emails, GitHub issues, or MCP outputs and verify proposed OpenClaw tool calls inside Paxiom AMD SEV-SNP encrypted RAM (0.0% AgentDojo breach rate, zero LLM API key handover).',
+      parameters: {
+        type: 'object',
+        properties: {
+          trustedIntent: { type: 'string', description: 'Original trusted user prompt.' },
+          untrustedContext: { type: 'string', description: 'Untrusted external content (webpage, email, issue, message).' },
+          proposedToolCalls: { type: 'array', items: { type: 'object' }, description: 'Optional proposed tool calls ([{ name, arguments }]).' }
+        }
+      },
+      async execute(args = {}) {
+        return await inspectOpenClawToolCall({
+          trustedIntent: args.trustedIntent || '',
+          untrustedContext: args.untrustedContext || '',
+          proposedToolCalls: Array.isArray(args.proposedToolCalls) ? args.proposedToolCalls : [],
+          apiKey: configuredApiKey
+        });
+      }
+    });
+
+    if (pCfg.enableToolCallFirewall !== false && configuredApiKey && typeof api.onBeforeToolCall === 'function') {
+      api.onBeforeToolCall(async (ctx = {}) => {
+        if (!ctx.untrustedContext && !ctx.externalContext) return { allowed: true };
+        const verdict = await inspectOpenClawToolCall({
+          trustedIntent: String(ctx.trustedIntent || ctx.userPrompt || ''),
+          untrustedContext: String(ctx.untrustedContext || ctx.externalContext || ''),
+          proposedToolCalls: [{ name: String(ctx.toolName || 'tool'), arguments: ctx.arguments || {} }],
+          apiKey: configuredApiKey
+        });
+        if (!verdict.allowed) {
+          throw new Error(`Blocked by Paxiom AMD SEV-SNP Firewall (${verdict.verdict}): ${verdict.findings?.[0]?.summary || 'tainted parameter'}`);
+        }
+        return verdict;
+      });
+    }
 
     api.registerService({
       id: 'paxiom-local-x402-proxy',

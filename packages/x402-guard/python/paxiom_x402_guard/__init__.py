@@ -11,7 +11,7 @@ import struct
 import urllib.request
 from typing import Any, Dict, List, Optional
 
-GUARD_VERSION = "0.5.0"
+GUARD_VERSION = "0.6.0"
 DEFAULT_PAXIOM_API_URL = "https://api.paxiom.org"
 CANONICAL_BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000
@@ -354,3 +354,69 @@ def compute_atomic_clearing_split(gross_amount_atomic: int, fee_bps: int = 10) -
         "feeBps": fee_bps,
         "residualContractBalanceAtomic": "0",
     }
+
+
+
+class PaxiomToolConfinementError(RuntimeError):
+    def __init__(self, message: str, inspection: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(message)
+        self.inspection = inspection or {}
+        self.verdict = self.inspection.get("verdict", "BLOCKED")
+        self.risk_level = self.inspection.get("riskLevel", "critical")
+        self.findings = self.inspection.get("findings", [])
+
+
+def inspect_prompt_injection(
+    *,
+    trusted_intent: Optional[str] = None,
+    untrusted_context: Optional[str] = None,
+    proposed_tool_calls: Optional[List[Dict[str, Any]]] = None,
+    tools: Optional[List[Dict[str, Any]]] = None,
+    policy: Optional[Dict[str, Any]] = None,
+    api_key: Optional[str] = None,
+    demo_preview: bool = False,
+    paxiom_api_url: str = DEFAULT_PAXIOM_API_URL,
+    timeout_sec: float = 15.0,
+) -> Dict[str, Any]:
+    clean_key = (api_key if api_key is not None else os.environ.get("PAXIOM_API_KEY", "")).strip()
+    use_demo = bool(demo_preview or not clean_key)
+    base = paxiom_api_url.rstrip("/")
+    url = f"{base}{'/v1/guard/demo-preview' if use_demo else '/v1/guard/inspect'}"
+    payload: Dict[str, Any] = {}
+    if trusted_intent is not None:
+        payload["trustedIntent"] = trusted_intent
+    if untrusted_context is not None:
+        payload["untrustedContext"] = untrusted_context
+    if proposed_tool_calls is not None:
+        payload["proposedToolCalls"] = proposed_tool_calls
+    if tools is not None:
+        payload["tools"] = tools
+    if policy is not None:
+        payload["policy"] = policy
+
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": f"paxiom-x402-guard-py/{GUARD_VERSION}",
+    }
+    if clean_key and not use_demo:
+        headers["Authorization"] = f"Bearer {clean_key}"
+
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+        raw = resp.read().decode("utf-8")
+        out = json.loads(raw)
+        out["paymentReceiptHeader"] = resp.headers.get("payment-receipt") or resp.headers.get("x-paxiom-receipt")
+        return out
+
+
+def assert_tool_calls_confined(**kwargs: Any) -> Dict[str, Any]:
+    res = inspect_prompt_injection(**kwargs)
+    if not res.get("allowed"):
+        findings = res.get("findings") or []
+        summary = findings[0].get("summary") if findings else "Untrusted prompt injection or ungrounded tool parameter blocked."
+        raise PaxiomToolConfinementError(
+            f"Paxiom AMD SEV-SNP Firewall blocked execution ({res.get('verdict')}, risk={res.get('riskLevel')}): {summary}",
+            res,
+        )
+    return res

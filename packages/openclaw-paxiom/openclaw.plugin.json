@@ -1,7 +1,7 @@
 {
   "id": "paxiom",
   "name": "Paxiom Clearing (Monad-1 & AMD SEV-SNP)",
-  "description": "Hardware-attested AMD SEV-SNP inference for OpenClaw. Run paxiom/monad-1 ($0.28/$0.85 per 1M tokens, 16k output, 0.0% AgentDojo prompt-injection breach rate) via Base USDC x402 (port 4020, zero port 8402 collision) or Paxiom API key.",
+  "description": "AMD SEV-SNP prompt-injection & tool-call confinement firewall + Monad-1 verified inference ($0.28/$0.85 per 1M exact tokens, 0.0% AgentDojo breach rate) for OpenClaw.",
   "skills": [
     "./skills"
   ],
@@ -14,7 +14,8 @@
   ],
   "contracts": {
     "tools": [
-      "paxiom_verify_enclave"
+      "paxiom_verify_enclave",
+      "paxiom_inspect_prompt_injection"
     ]
   },
   "configSchema": {
@@ -51,6 +52,11 @@
         "default": 50000,
         "minimum": 100,
         "description": "Maximum per-call Base USDC spend cap in atomic units (50000 = $0.05) enforced by the local x402 quote firewall."
+      },
+      "enableToolCallFirewall": {
+        "type": "boolean",
+        "default": true,
+        "description": "Automatically inspect consequential OpenClaw tool calls against Paxiom AMD SEV-SNP causal taint confinement when apiKey is configured."
       }
     }
   },

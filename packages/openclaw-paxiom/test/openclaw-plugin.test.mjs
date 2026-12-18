@@ -31,7 +31,8 @@ test('OpenClaw plugin registers paxiom provider on port 4020 (no 8402 collision)
   assert.equal(registeredProviders[0].id, 'paxiom');
   assert.equal(registeredProviders[0].models.headers['x-paxiom-geo-policy'], 'us-only');
   assert.equal(registeredProviders[0].auth.length, 3);
-  assert.equal(registeredTools.length, 1);
+  assert.equal(registeredTools.length, 2);
+  assert.equal(registeredTools[1].name, 'paxiom_inspect_prompt_injection');
   assert.equal(registeredTools[0].name, 'paxiom_verify_enclave');
   assert.equal(registeredServices.length, 1);
   assert.equal(registeredServices[0].id, 'paxiom-local-x402-proxy');

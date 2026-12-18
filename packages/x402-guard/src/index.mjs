@@ -1,5 +1,5 @@
 // Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
-// @paxiom/x402-guard v0.5.0: Buyer-Side Pre-Sign Wire Firewall, Offline AMD SEV-SNP Silicon Verifier,
+// @paxiom/x402-guard v0.6.0: Buyer-Side Pre-Sign Wire Firewall, Offline AMD SEV-SNP Silicon Verifier,
 // X25519+AES-256-GCM Blind Enclave Sealer & Offline Ed25519 paxiom.receipt.v0 Verifier.
 
 import crypto from 'node:crypto';
@@ -17,7 +17,7 @@ export {
   signX402Eip3009PaymentHeader
 };
 
-export const GUARD_VERSION = '0.5.0';
+export const GUARD_VERSION = '0.6.0';
 export const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 export const BASE_USDC_CHECKSUM = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000n;
@@ -1029,6 +1029,140 @@ export async function buyPaxiomCreditPack({
     openaiBaseUrl: `${base}/v1`,
     settlementTxHash: body.settlementTxHash || null
   };
+}
+
+
+export class PaxiomToolConfinementError extends Error {
+  constructor(message, inspection) {
+    super(message);
+    this.name = 'PaxiomToolConfinementError';
+    this.code = 'PAXIOM_TOOL_CONFINEMENT_BLOCKED';
+    this.verdict = inspection?.verdict || 'BLOCKED';
+    this.riskLevel = inspection?.riskLevel || 'critical';
+    this.findings = inspection?.findings || [];
+    this.toolCallVerdicts = inspection?.toolCallVerdicts || [];
+    this.inspection = inspection || null;
+  }
+}
+
+export async function inspectPromptInjection({
+  trustedIntent,
+  untrustedContext,
+  messages,
+  proposedToolCalls,
+  tools,
+  policy,
+  apiKey = '',
+  privateKeyHex = '',
+  demoPreview = false,
+  maxSpendAtomic = 2000n,
+  paxiomApiUrl = DEFAULT_PAXIOM_API_URL,
+  verifyReceipt = true,
+  fetchImpl = globalThis.fetch
+} = {}) {
+  const base = String(paxiomApiUrl || DEFAULT_PAXIOM_API_URL).replace(/\/+$/, '');
+  const cleanApiKey = String(apiKey || process.env.PAXIOM_API_KEY || '').trim();
+  const cleanPk = String(privateKeyHex || process.env.X402_PRIVATE_KEY || '').trim();
+  const useDemo = Boolean(demoPreview || (!cleanApiKey && !cleanPk));
+  const endpoint = `${base}${useDemo ? '/v1/guard/demo-preview' : '/v1/guard/inspect'}`;
+
+  const payloadObj = {
+    ...(trustedIntent !== undefined ? { trustedIntent } : {}),
+    ...(untrustedContext !== undefined ? { untrustedContext } : {}),
+    ...(Array.isArray(messages) ? { messages } : {}),
+    ...(Array.isArray(proposedToolCalls) ? { proposedToolCalls } : {}),
+    ...(Array.isArray(tools) ? { tools } : {}),
+    ...(policy && typeof policy === 'object' ? { policy } : {})
+  };
+  const reqBody = JSON.stringify(payloadObj);
+
+  if (useDemo || cleanApiKey) {
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'user-agent': `paxiom-x402-guard/${GUARD_VERSION}`,
+        ...(cleanApiKey && !useDemo ? { authorization: `Bearer ${cleanApiKey}` } : {})
+      },
+      body: reqBody
+    });
+    const rawText = await res.text();
+    if (res.status !== 200) {
+      throw new Error(`Paxiom guard inspection returned HTTP ${res.status}: ${rawText.slice(0, 300)}`);
+    }
+    const body = JSON.parse(rawText);
+    const receiptHdr = res.headers.get('payment-receipt') || res.headers.get('x-paxiom-receipt') || null;
+    let receiptVerification = null;
+    if (!useDemo && verifyReceipt && receiptHdr) {
+      receiptVerification = verifyPaxiomReceiptOffline(receiptHdr, rawText);
+    }
+    return {
+      ...body,
+      paymentReceiptHeader: receiptHdr,
+      receiptVerification
+    };
+  }
+
+  // Headless x402 Base Mainnet USDC ($0.001 = 1000 atomic) flow with pre-sign wire firewall
+  const knock = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'user-agent': `paxiom-x402-guard/${GUARD_VERSION}` },
+    body: reqBody
+  });
+  const knockText = await knock.text();
+  if (knock.status !== 402) {
+    throw new Error(`Expected 402 challenge from ${endpoint}, got ${knock.status}: ${knockText.slice(0, 240)}`);
+  }
+  const challenge = decodeBase64FlexibleJson(knock.headers.get('payment-required') || '') || JSON.parse(knockText);
+  const check = evaluatePreSignChallenge(challenge, { maxSpendAtomic: BigInt(maxSpendAtomic) });
+  if (!check.wireChecksPassed) {
+    throw new Error(`Pre-sign wire guard blocked /v1/guard/inspect payment: ${check.hazards.join(', ')}`);
+  }
+  const signed = signX402Eip3009PaymentHeader({
+    privateKeyHex: cleanPk,
+    acceptSpec: {
+      ...check.selectedAccept,
+      resource: challenge.resource || endpoint
+    },
+    x402Version: check.x402Version || 2
+  });
+  const paidRes = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'user-agent': `paxiom-x402-guard/${GUARD_VERSION}`,
+      [signed.headerName]: signed.headerValue,
+      ...(signed.headerName === 'PAYMENT-SIGNATURE' ? { 'X-PAYMENT': signed.headerValue } : {})
+    },
+    body: reqBody
+  });
+  const paidText = await paidRes.text();
+  if (paidRes.status !== 200) {
+    throw new Error(`Guard x402 settlement failed (${paidRes.status}): ${paidText.slice(0, 300)}`);
+  }
+  const body = JSON.parse(paidText);
+  const receiptHdr = paidRes.headers.get('payment-receipt') || paidRes.headers.get('x-paxiom-receipt') || null;
+  const receiptVerification = verifyReceipt && receiptHdr
+    ? verifyPaxiomReceiptOffline(receiptHdr, paidText)
+    : null;
+  return {
+    ...body,
+    paymentReceiptHeader: receiptHdr,
+    receiptVerification
+  };
+}
+
+export async function assertToolCallsConfined(options = {}) {
+  const result = await inspectPromptInjection(options);
+  if (!result.allowed) {
+    const firstReason = result.findings?.[0]?.summary || 'Untrusted prompt-injection or ungrounded tool parameter blocked.';
+    throw new PaxiomToolConfinementError(
+      `Paxiom AMD SEV-SNP Firewall blocked execution (${result.verdict}, risk=${result.riskLevel}): ${firstReason}`,
+      result
+    );
+  }
+  return result;
 }
 
 export {

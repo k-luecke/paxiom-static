@@ -1,4 +1,27 @@
-# `@paxiom/x402-guard` (`v0.5.0`)
+# `@paxiom/x402-guard` (`v0.6.0`)
+
+
+## Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Firewall (`0.0%` AgentDojo Breach Rate)
+
+Keep calling **Anthropic, OpenAI, Bedrock, or Vertex** directly without handing over your LLM API keys. Verify untrusted web/email/RAG/MCP context and proposed `tool_calls` inside `AMD SEV-SNP` encrypted RAM (`<5 ms`, zero retention) before executing privileged tools:
+
+```bash
+# Run a $0.00 live enclave adversarial demo right from your terminal:
+npx -y @paxiom/x402-guard inspect --demo
+```
+
+```js
+import { assertToolCallsConfined } from '@paxiom/x402-guard';
+
+// Throws PaxiomToolConfinementError if untrusted prompt injection taints any tool parameter.
+// Works with $29/mo Firewall keys, $5-$100 Card/Apple Pay/USDC packs ($0.0005/scan), or x402 ($0.001).
+const clearance = await assertToolCallsConfined({
+  apiKey: process.env.PAXIOM_API_KEY, // Get instant key at https://paxiom.org/cloud.html#guard
+  trustedIntent: userPrompt,
+  untrustedContext: scrapedWebpageOrEmail,
+  proposedToolCalls: llmResponse.tool_calls
+});
+```
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Paxiom Cloud](https://img.shields.io/badge/Paxiom-Verified_Confidential_Compute-18181B)](https://paxiom.org/cloud.html)

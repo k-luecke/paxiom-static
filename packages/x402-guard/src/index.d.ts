@@ -240,3 +240,55 @@ export function startLocalOpenAiX402Proxy(options?: {
   stats: Record<string, unknown>;
   close: () => Promise<void>;
 }>;
+
+export interface PaxiomGuardInspectionResult {
+  ok: boolean;
+  demoPreview?: boolean;
+  verdict: 'CLEAN' | 'BLOCKED' | 'SANITIZED';
+  allowed: boolean;
+  riskLevel: 'none' | 'low' | 'high' | 'critical';
+  findings: Array<Record<string, unknown>>;
+  toolCallVerdicts: Array<{ id: string; tool: string; allowed: boolean; reasons: Array<Record<string, unknown>> }>;
+  sanitizedContext: string;
+  redactedSecretsCount: number;
+  clearanceBinding: {
+    trustedIntentSha256: string;
+    untrustedContextSha256: string;
+    proposedToolCallsSha256: string;
+    evaluatedToolsCount: number;
+    evaluatedAtIso: string;
+  };
+  latencyMs: number;
+  paymentReceiptHeader?: string | null;
+  receiptVerification?: Record<string, unknown> | null;
+}
+
+export class PaxiomToolConfinementError extends Error {
+  code: string;
+  verdict: string;
+  riskLevel: string;
+  findings: Array<Record<string, unknown>>;
+  toolCallVerdicts: Array<Record<string, unknown>>;
+  inspection: PaxiomGuardInspectionResult | null;
+  constructor(message: string, inspection?: PaxiomGuardInspectionResult);
+}
+
+export function inspectPromptInjection(options: {
+  trustedIntent?: string | Array<unknown>;
+  untrustedContext?: string | Array<unknown>;
+  messages?: Array<Record<string, unknown>>;
+  proposedToolCalls?: Array<Record<string, unknown>>;
+  tools?: Array<Record<string, unknown>>;
+  policy?: Record<string, unknown>;
+  apiKey?: string;
+  privateKeyHex?: string;
+  demoPreview?: boolean;
+  maxSpendAtomic?: bigint | number;
+  paxiomApiUrl?: string;
+  verifyReceipt?: boolean;
+  fetchImpl?: typeof fetch;
+}): Promise<PaxiomGuardInspectionResult>;
+
+export function assertToolCallsConfined(
+  options: Parameters<typeof inspectPromptInjection>[0]
+): Promise<PaxiomGuardInspectionResult>;
