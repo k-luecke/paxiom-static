@@ -1,24 +1,49 @@
 [![k-luecke/paxiom-static MCP server](https://glama.ai/mcp/servers/k-luecke/paxiom-static/badges/score.svg)](https://glama.ai/mcp/servers/k-luecke/paxiom-static)
 
-# `@paxiom/x402-guard` (`v0.6.0`)
-
+# `@paxiom/x402-guard` (`v0.7.0`)
 
 ## Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Firewall (`0.0%` AgentDojo Breach Rate)
 
-Keep calling **Anthropic, OpenAI, Bedrock, or Vertex** directly without handing over your LLM API keys. Verify untrusted web/email/RAG/MCP context and proposed `tool_calls` inside `AMD SEV-SNP` encrypted RAM (`<5 ms`, zero retention) before executing privileged tools:
+Keep calling **Anthropic, OpenAI, Bedrock, or Vertex** directly without handing over your LLM API keys. Verify untrusted web/email/RAG/MCP context and proposed `tool_calls` inside `AMD SEV-SNP` encrypted RAM (`<5 ms`, zero retention) before executing privileged tools.
+
+### 1. 1-Command Security Hooks for `Claude Code` & `Cursor`
+
+Protect every `Bash`, `Write`, `Edit`, `WebFetch`, and `MCP` tool execution against indirect prompt injection, hijacked arguments, metadata SSRF, and exfiltration beacons (local read-only file navigation like `Read`/`Grep`/`Glob` fast-allows in `0 ms`):
 
 ```bash
+# Optional: set your $29/mo Firewall key or $5-$100 Credit Pack key (https://paxiom.org/cloud.html#guard)
+export PAXIOM_API_KEY="pxm_live_..."
+
+# Install pre-execution security hook in Claude Code (~/.claude/settings.json, or add --project)
+npx -y @paxiom/x402-guard install-claude-hook
+
+# Install fail-closed shell & MCP security hooks in Cursor (~/.cursor/hooks.json, or add --project)
+npx -y @paxiom/x402-guard install-cursor-hook
+
 # Run a $0.00 live enclave adversarial demo right from your terminal:
 npx -y @paxiom/x402-guard inspect --demo
 ```
 
-```js
-import { assertToolCallsConfined } from '@paxiom/x402-guard';
+### 2. 1-Line Middleware for Vercel AI SDK (`generateText` / `streamText`) & Node.js
 
-// Throws PaxiomToolConfinementError if untrusted prompt injection taints any tool parameter.
-// Works with $29/mo Firewall keys, $5-$100 Card/Apple Pay/USDC packs ($0.0005/scan), or x402 ($0.001).
+```js
+import { generateText } from 'ai';
+import { guardVercelTools, assertToolCallsConfined } from '@paxiom/x402-guard';
+
+// Option A: Wrap an entire Vercel AI SDK tools map in 1 line.
+// Automatically separates user intent from untrusted tool/MCP results in toolCallOptions.messages!
+const result = await generateText({
+  model: yourAnthropicOrOpenAiModel,
+  messages,
+  tools: guardVercelTools(
+    { transferUsdc, sendEmail, runSql },
+    { apiKey: process.env.PAXIOM_API_KEY }
+  )
+});
+
+// Option B: Explicit pre-execution assertion in any custom agent loop
 const clearance = await assertToolCallsConfined({
-  apiKey: process.env.PAXIOM_API_KEY, // Get instant key at https://paxiom.org/cloud.html#guard
+  apiKey: process.env.PAXIOM_API_KEY, // Instant key at https://paxiom.org/cloud.html#guard
   trustedIntent: userPrompt,
   untrustedContext: scrapedWebpageOrEmail,
   proposedToolCalls: llmResponse.tool_calls
@@ -28,23 +53,25 @@ const clearance = await assertToolCallsConfined({
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Paxiom Cloud](https://img.shields.io/badge/Paxiom-Verified_Confidential_Compute-18181B)](https://paxiom.org/cloud.html)
 
-Zero-dependency Node.js (`>= 20`) buyer-side pre-sign `x402` wire firewall, offline `AMD SEV-SNP` silicon enclave attestation verifier, client-side `X25519 + HKDF-SHA256 + AES-256-GCM` confidential prompt sealer, offline Ed25519 `paxiom.receipt.v0` verifier, and stdio MCP server.
+Zero-dependency Node.js (`>= 20`) `AMD SEV-SNP` prompt-injection firewall, `Claude Code` & `Cursor` pre-execution security hooks, Vercel AI SDK tool middleware, pre-sign `x402` wire firewall, offline silicon enclave attestation verifier, client-side `X25519 + HKDF-SHA256 + AES-256-GCM` confidential prompt sealer, offline Ed25519 `paxiom.receipt.v0` verifier, and stdio MCP server.
 
-> **Python SDK Available:** `pip install paxiom-x402-guard` provides 1:1 `AMD SEV-SNP` silicon verification, `x402` wire preflight, and blind `X25519 + AES-256-GCM` confidential prompt sealing for Python (`>= 3.10`).
+> **Python SDK Available (`v0.7.0`):** `pip install paxiom-x402-guard` provides `@paxiom_guard_tool` (sync + async for OpenAI Agents SDK, FastAPI, PydanticAI), `guard_langchain_tools` (LangChain / LangGraph), `Claude Code` & `Cursor` hook installers, `AMD SEV-SNP` offline silicon verification, and `x402` wire preflight for Python (`>= 3.10`) with zero required dependencies.
 
 ## Core Capabilities
 
-1. **Offline `AMD SEV-SNP` Silicon Enclave Verification (`verifyAmdSevSnpAttestationOffline` / `verify-enclave`):**
+1. **Causal Parameter-Taint Firewall & Agent Hooks (`inspectPromptInjection`, `guardVercelTools`, `install-claude-hook`, `install-cursor-hook`):**
+   - Evaluates `(trustedIntent, untrustedContext, proposedToolCalls)` inside `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`) encrypted RAM (`<5 ms`, zero retention) and returns an Ed25519-signed `paxiom.receipt.v0` pre-execution clearance receipt.
+   - Separates Anthropic `tool_result` blocks inside `role: "user"` JSONL transcripts from human user prompts so untrusted MCP/file/web tool outputs can never impersonate user intent.
+2. **Offline `AMD SEV-SNP` Silicon Enclave Verification (`verifyAmdSevSnpAttestationOffline` / `verify-enclave`):**
    - Verifies the `1,184`-byte `AMD SEV-SNP` hardware `ATTESTATION_REPORT` (`ECDSA-P384-SHA384`) and X.509 certificate chain (`ARK -> ASK -> VLEK/VCEK`) completely offline against pinned official AMD Root Key SHA-256 fingerprints (`Milan` and `Genoa`).
    - Enforces `VMPL0` (`vmpl === 0`), disabled guest debug (`(policy >> 19n) & 1n === 0n`), and cryptographic `REPORT_DATA` binding (`paxiom.sev-snp.v1` and `paxiom.sev-snp.v2` silicon guest-code SHA-256 + `zero-ssh-zero-ssm-imds-v2` zero-operator-access binding) before sealing prompts.
-2. **Zero-Paxiom-Code Third-Party Auditability (`export-snpguest-bundle` + `Sigstore Rekor`):**
+3. **Zero-Paxiom-Code Third-Party Auditability (`export-snpguest-bundle` + `Sigstore Rekor`):**
    - Exports the live binary `report.bin` (`1,184` bytes) and `vlek.pem` / `asvk.pem` / `ark.pem` chain for independent verification using Red Hat and AMD's official open-source Rust tool [`VirTEE/snpguest`](https://github.com/virtee/snpguest) plus GitHub `SLSA Level 3` / Linux Foundation `Sigstore Rekor` provenance (`gh attestation verify`).
-3. **Client-Side Blind Enclave Sealing (`executeConfidentialChatCompletion` / `sealConfidentialPrompt`):**
+4. **Client-Side Blind Enclave Sealing (`executeConfidentialChatCompletion` / `sealConfidentialPrompt`):**
    - Encrypts inference prompts locally in caller RAM to the silicon-attested `X25519` enclave session key so host operators never observe plaintext prompts or completions. Supports both prepaid `PAXIOM_API_KEY` (`pxm_live_...`) and gasless Base Mainnet USDC `EIP-3009` (`X402_PRIVATE_KEY`).
    - Verifies `encryptedInputSha256`, `encryptedOutputSha256`, and the Ed25519 `paxiom.receipt.v0` signature before unsealing the completion in local RAM.
-4. **Pre-Sign `x402` Wire Firewall (`evaluatePreSignChallenge` / `preflight`):**
+5. **Pre-Sign `x402` Wire Firewall (`evaluatePreSignChallenge` / `preflight`) & Claim Boundary (`PAXIOM_CLAIM_BOUNDARY`):**
    - Blocks `18`-decimal (`10^16`) Base USDC quote-scale bombs, unbounded `Permit2` allowances, spoofed token contracts, and catalog-vs-wire `payTo` or price drift prior to signing irreversible `EIP-3009` authorizations.
-5. **Explicit Claim & Liability Boundary (`PAXIOM_CLAIM_BOUNDARY`):**
    - All preflight checks, silicon verifications, and `paxiom.receipt.v0` receipts attest strictly to cryptographic wire parameters, payload integrity digests, and historical telemetry observations (`merchantOrSolvencyWarranty: false`, `paxiomBalanceSheetLiabilityUsd: 0`; financial recourse is strictly bounded to seller-staked collateral in posted on-chain seller collateral vaults).
 
 ## 1-Command Local OpenAI-to-`x402` Proxy (`OpenClaw`, `Cline`, `Roo Code`, `Cursor`, `Continue`, `ElizaOS`)
@@ -146,4 +173,4 @@ Apache-2.0. Operated and maintained by [Driftbound Labs LLC](https://driftboundl
 You can inspect the Paxiom MCP server listing on Glama ([k-luecke/paxiom-static on Glama](https://glama.ai/mcp/servers/k-luecke/paxiom-static) and live remote connector [io.github.k-luecke/paxiom-receipts](https://glama.ai/mcp/connectors/io.github.k-luecke/paxiom-receipts)) before installing locally:
 
 - Browse all exposed MCP security, firewall (`inspect_prompt_injection`), `AMD SEV-SNP` silicon attestation, and `Ed25519` receipt tools and check its quality score.
-- Test the live MCP server online using [Glama MCP Inspector](https://glama.ai/mcp/inspector) against `https://api.paxiom.org/mcp` or install locally via `npx -y @paxiom/x402-guard mcp`.
+- Test the live MCP server online using [Glama MCP Inspector](https://glama.ai/mcp/inspector) against `https://api.paxiom.org/mcp` or install locally via `npx -y @paxiom/x402-guard --mcp`.

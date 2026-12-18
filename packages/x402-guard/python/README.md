@@ -1,34 +1,52 @@
-# `paxiom-x402-guard` (`0.6.0`)
-
+# `paxiom-x402-guard` (`0.7.0`)
 
 ## Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Firewall (`0.0%` AgentDojo ASR)
 
-Protect **Anthropic, OpenAI, LangChain, and FastAPI** agents from indirect prompt injection and hijacked tool calls inside `AMD SEV-SNP` encrypted RAM (`<5 ms`, zero LLM key handover):
+Protect **Anthropic, OpenAI Agents SDK, LangChain / LangGraph, PydanticAI, FastAPI, Claude Code, and Cursor** agents from indirect prompt injection and hijacked tool calls inside `AMD SEV-SNP` encrypted RAM (`<5 ms`, zero LLM key handover, zero required PyPI dependencies):
 
-```bash
-paxiom-x402-guard inspect --demo
-```
-
-```python
-import os
-from paxiom_x402_guard import assert_tool_calls_confined
-
-# Raises PaxiomToolConfinementError if untrusted external data taints any tool argument.
-clearance = assert_tool_calls_confined(
-    api_key=os.environ["PAXIOM_API_KEY"],  # https://paxiom.org/cloud.html#guard ($29/mo or $5 pack)
-    trusted_intent=user_prompt,
-    untrusted_context=scraped_email_or_rag_chunk,
-    proposed_tool_calls=proposed_calls,
-)
-```
-
-Zero-dependency Python (`>= 3.10`) pre-sign `x402` wire firewall, offline `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v2`) silicon attestation verifier, `VirTEE/snpguest` raw report bundle exporter, and OpenAI SDK verified-compute helper.
-
-## Install & CLI Quick Start
+### 1. 1-Command `Claude Code` & `Cursor` Pre-Execution Hooks
 
 ```bash
 pip install paxiom-x402-guard
+export PAXIOM_API_KEY="pxm_live_..."  # Instant key at https://paxiom.org/cloud.html#guard
 
+# Install pre-execution security hooks globally (or pass --project)
+paxiom-x402-guard install-claude-hook
+paxiom-x402-guard install-cursor-hook
+
+# Run a $0.00 live enclave adversarial demo
+paxiom-x402-guard inspect --demo
+```
+
+### 2. `@paxiom_guard_tool` Decorator (Sync & Async) + `guard_langchain_tools`
+
+```python
+import os
+from paxiom_x402_guard import (
+    guard_langchain_tools,
+    paxiom_guard_context,
+    paxiom_guard_tool,
+)
+
+# Preserves exact function signature, type annotations, and docstring for OpenAI Agents SDK / FastAPI / PydanticAI
+@paxiom_guard_tool
+def transfer_usdc(to: str, amount_usd: int) -> str:
+    """Send Base USDC to a vendor address."""
+    return f"sent {amount_usd} USDC to {to}"
+
+# Automatically splits user messages (trustedIntent) from tool/RAG outputs (untrustedContext)
+with paxiom_guard_context(messages=conversation_messages, api_key=os.environ["PAXIOM_API_KEY"]):
+    transfer_usdc(to="0x1111111111111111111111111111111111111111", amount_usd=25)
+
+# Or wrap an entire LangChain / LangGraph tool list in 1 line (zero langchain-core dependency):
+# tool_node = ToolNode(guard_langchain_tools([transfer_tool, sql_tool, bash_tool]))
+```
+
+Zero-dependency Python (`>= 3.10`) `AMD SEV-SNP` prompt-injection firewall, `Claude Code` & `Cursor` hook installer, `@paxiom_guard_tool` / `guard_langchain_tools` middleware, pre-sign `x402` wire firewall, offline `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v2`) silicon attestation verifier, and `VirTEE/snpguest` raw report bundle exporter.
+
+## CLI Quick Start
+
+```bash
 # 1. Verify live AMD SEV-SNP silicon attestation report & REPORT_DATA key binding
 paxiom-x402-guard verify-enclave https://api.paxiom.org
 
@@ -49,7 +67,7 @@ paxiom-x402-guard print-config --target openclaw
 from openai import OpenAI
 
 client = OpenAI(
-    api_key="<OPENAI_API_KEY>",  # Mint in 1 click with MetaMask at https://paxiom.org/cloud.html#credits
+    api_key="<OPENAI_API_KEY>",  # Mint with Card, Apple Pay, or MetaMask at https://paxiom.org/cloud.html#credits
     base_url="https://api.paxiom.org/v1",
 )
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src https://api.paxiom.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src https://api.paxiom.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action https://api.paxiom.org https://checkout.stripe.com https://paxiom.org">
 <title>Paxiom Cloud | Instant OpenAI API Keys (Card, Apple Pay &amp; Base USDC), Enclave BYOK &amp; Compliance Vaults</title>
 <meta name="description" content="Get an instant drop-in OPENAI_API_KEY with Card, Apple Pay, or gasless Base Mainnet USDC (MetaMask EIP-3009), execute paxiom/monad-1 and Enclave BYOK inside AMD SEV-SNP silicon, and retain hash-chained paxiom.receipt.v0 compliance proofs.">
 <meta property="og:title" content="Paxiom Cloud | Instant OpenAI API Keys (Card, Apple Pay &amp; Base USDC) &amp; Verified Compute">
@@ -746,6 +746,28 @@ curl -sX POST https://api.paxiom.org/v1/guard/inspect \
     "apiKey": "pxm_live_..."
   }
 }</pre>
+        <p style="font-size:13px;color:var(--muted);margin-top:8px;margin-bottom:0;">Verified remote MCP listing: <a href="https://glama.ai/mcp/connectors/io.github.k-luecke/paxiom-receipts" target="_blank" rel="noopener noreferrer">Glama Remote Connector (<code>paxiom-receipts</code>)</a> &middot; <a href="https://glama.ai/mcp/servers/k-luecke/paxiom-static" target="_blank" rel="noopener noreferrer">Glama Local Guard Score</a></p>
+      </div>
+    </div>
+
+    <div class="two-col" style="margin-top:18px;">
+      <div class="col-block">
+        <h3>1-Command <code>Claude Code</code> &amp; <code>Cursor</code> Security Hooks (<code>v0.7.0</code>)</h3>
+<pre><span class="c"># Fail-closed PreToolUse / beforeShellExecution / beforeMCPExecution hooks</span>
+<span class="c"># (0 ms fast-path on Read/Grep/Glob; blocks tainted Bash, Write &amp; MCP calls)</span>
+export PAXIOM_API_KEY="pxm_live_..."
+npx -y @paxiom/x402-guard install-claude-hook
+npx -y @paxiom/x402-guard install-cursor-hook</pre>
+      </div>
+
+      <div class="col-block">
+        <h3>1-Line Vercel AI SDK, OpenAI Agents &amp; LangGraph Middleware</h3>
+<pre><span class="c">// Vercel AI SDK (Node / TS - zero external dependencies)</span>
+import { guardVercelTools } from '@paxiom/x402-guard';
+const tools = guardVercelTools({ transferUsdc, sendEmail });
+
+<span class="c"># Python (OpenAI Agents SDK, FastAPI, PydanticAI &amp; LangGraph)</span>
+from paxiom_x402_guard import paxiom_guard_tool, guard_langchain_tools</pre>
       </div>
     </div>
   </section>

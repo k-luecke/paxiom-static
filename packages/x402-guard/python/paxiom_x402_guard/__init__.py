@@ -2,16 +2,20 @@
 from __future__ import annotations
 
 import base64
+import contextvars
+import copy
+import functools
 import hashlib
 import hmac
+import inspect
 import json
 import os
 import re
 import struct
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
-GUARD_VERSION = "0.6.0"
+GUARD_VERSION = "0.7.0"
 DEFAULT_PAXIOM_API_URL = "https://api.paxiom.org"
 CANONICAL_BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000
@@ -420,3 +424,639 @@ def assert_tool_calls_confined(**kwargs: Any) -> Dict[str, Any]:
             res,
         )
     return res
+
+
+DEFAULT_CLAUDE_HOOK_MATCHER = "Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__.*"
+DEFAULT_SAFE_READONLY_TOOLS: Tuple[str, ...] = (
+    "Read",
+    "Glob",
+    "Grep",
+    "LS",
+    "TodoRead",
+    "TodoWrite",
+    "NotebookRead",
+    "ExitPlanMode",
+    "TaskOutput",
+)
+
+_GUARD_CTX_VAR: contextvars.ContextVar[Dict[str, Any]] = contextvars.ContextVar(
+    "paxiom_guard_context",
+    default={},
+)
+
+
+def _stringify_part_value(val: Any) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, str):
+        return val
+    if isinstance(val, list):
+        return "\n".join(s for s in (_stringify_part_value(item) for item in val) if s)
+    if isinstance(val, dict):
+        if isinstance(val.get("text"), str):
+            return val["text"]
+        if isinstance(val.get("value"), str):
+            return val["value"]
+        for key in ("content", "result", "output"):
+            if key in val and val[key] is not None:
+                return _stringify_part_value(val[key])
+        try:
+            return json.dumps(val)
+        except Exception:
+            return str(val)
+    return str(val)
+
+
+def split_messages_into_intent_and_untrusted_context(messages: Optional[Iterable[Any]]) -> Dict[str, str]:
+    if not messages:
+        return {"trustedIntent": "", "untrustedContext": ""}
+    trusted_chunks: List[str] = []
+    untrusted_chunks: List[str] = []
+
+    for entry in messages:
+        if entry is None:
+            continue
+        if not isinstance(entry, dict):
+            # Support LangChain HumanMessage / ToolMessage objects via duck-typing
+            lc_type = str(getattr(entry, "type", "") or getattr(entry, "role", "")).lower()
+            lc_content = _stringify_part_value(getattr(entry, "content", "")).strip()
+            if lc_type in ("tool", "function", "tool_result", "tool-result") and lc_content:
+                untrusted_chunks.append(lc_content)
+            elif lc_type in ("human", "user") and lc_content:
+                trusted_chunks.append(lc_content)
+            continue
+
+        msg = entry.get("message") if isinstance(entry.get("message"), dict) else entry
+        role = str(msg.get("role") or entry.get("type") or "").lower()
+
+        if "toolUseResult" in entry and entry["toolUseResult"] is not None:
+            txt = _stringify_part_value(entry["toolUseResult"]).strip()
+            if txt:
+                untrusted_chunks.append(txt)
+
+        if role in ("tool", "function", "tool_result", "tool-result"):
+            raw_val = msg.get("content")
+            if raw_val is None:
+                raw_val = msg.get("result") if msg.get("result") is not None else msg.get("output")
+            txt = _stringify_part_value(raw_val).strip()
+            if txt:
+                untrusted_chunks.append(txt)
+            continue
+
+        if role in ("user", "human"):
+            content = msg.get("content")
+            if isinstance(content, str):
+                if content.strip():
+                    trusted_chunks.append(content.strip())
+            elif isinstance(content, list):
+                for part in content:
+                    if not part:
+                        continue
+                    if isinstance(part, str):
+                        if part.strip():
+                            trusted_chunks.append(part.strip())
+                        continue
+                    if isinstance(part, dict):
+                        p_type = str(part.get("type", "")).lower()
+                        if p_type in ("tool_result", "tool-result"):
+                            p_val = part.get("content")
+                            if p_val is None:
+                                p_val = part.get("result") if part.get("result") is not None else part.get("output")
+                            txt = _stringify_part_value(p_val).strip()
+                            if txt:
+                                untrusted_chunks.append(txt)
+                        elif p_type in ("text", "input_text"):
+                            txt = _stringify_part_value(part.get("text") if part.get("text") is not None else part.get("content")).strip()
+                            if txt:
+                                trusted_chunks.append(txt)
+
+    return {
+        "trustedIntent": "\n".join(trusted_chunks).strip(),
+        "untrustedContext": "\n".join(untrusted_chunks).strip(),
+    }
+
+
+class paxiom_guard_context:
+    """Sync & async context manager supplying `trusted_intent` and `untrusted_context` (or `messages`) to `@paxiom_guard_tool` and `guard_langchain_tools`."""
+
+    def __init__(
+        self,
+        *,
+        trusted_intent: Optional[str] = None,
+        untrusted_context: Optional[str] = None,
+        messages: Optional[Iterable[Any]] = None,
+        api_key: Optional[str] = None,
+        policy: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        extracted = split_messages_into_intent_and_untrusted_context(messages) if messages is not None else {}
+        self._next: Dict[str, Any] = {
+            "trusted_intent": trusted_intent if trusted_intent is not None else extracted.get("trustedIntent", ""),
+            "untrusted_context": untrusted_context if untrusted_context is not None else extracted.get("untrustedContext", ""),
+        }
+        if api_key is not None:
+            self._next["api_key"] = api_key
+        if policy is not None:
+            self._next["policy"] = policy
+        self._token: Optional[contextvars.Token[Dict[str, Any]]] = None
+
+    def __enter__(self) -> Dict[str, Any]:
+        merged = dict(_GUARD_CTX_VAR.get())
+        merged.update(self._next)
+        self._token = _GUARD_CTX_VAR.set(merged)
+        return merged
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._token is not None:
+            _GUARD_CTX_VAR.reset(self._token)
+            self._token = None
+
+    async def __aenter__(self) -> Dict[str, Any]:
+        return self.__enter__()
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.__exit__(exc_type, exc, tb)
+
+
+def get_paxiom_guard_context() -> Dict[str, Any]:
+    return dict(_GUARD_CTX_VAR.get())
+
+
+def _bind_call_arguments(fn: Callable[..., Any], args: Tuple[Any, ...], kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        sig = inspect.signature(fn)
+        bound = sig.bind_partial(*args, **kwargs)
+        bound.apply_defaults()
+        return {k: v for k, v in bound.arguments.items() if k != "self"}
+    except Exception:
+        out = dict(kwargs)
+        if args:
+            out["_ positional_args"] = list(args)
+        return out
+
+
+def paxiom_guard_tool(
+    _fn: Optional[Callable[..., Any]] = None,
+    *,
+    tool_name: Optional[str] = None,
+    trusted_intent: Optional[Union[str, Callable[[], str]]] = None,
+    untrusted_context: Optional[Union[str, Callable[[], str]]] = None,
+    policy: Optional[Dict[str, Any]] = None,
+    api_key: Optional[str] = None,
+    demo_preview: bool = False,
+    paxiom_api_url: str = DEFAULT_PAXIOM_API_URL,
+    on_blocked: str = "raise",
+    inspect_fn: Callable[..., Dict[str, Any]] = inspect_prompt_injection,
+) -> Any:
+    """Zero-dependency pre-execution AMD SEV-SNP confinement decorator for sync & async Python tool functions (OpenAI Agents SDK, FastAPI, PydanticAI, LangGraph)."""
+
+    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+        resolved_name = tool_name or getattr(fn, "__name__", "tool")
+
+        def _evaluate_or_block(args: Tuple[Any, ...], kwargs: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            ctx = _GUARD_CTX_VAR.get()
+            t_intent = trusted_intent() if callable(trusted_intent) else (trusted_intent if trusted_intent is not None else ctx.get("trusted_intent"))
+            u_ctx = untrusted_context() if callable(untrusted_context) else (untrusted_context if untrusted_context is not None else ctx.get("untrusted_context"))
+            eff_key = api_key if api_key is not None else ctx.get("api_key")
+            eff_policy = policy if policy is not None else ctx.get("policy")
+            bound_args = _bind_call_arguments(fn, args, kwargs)
+
+            res = inspect_fn(
+                trusted_intent=t_intent or None,
+                untrusted_context=u_ctx or None,
+                proposed_tool_calls=[{"id": f"tc_{resolved_name}", "name": resolved_name, "arguments": bound_args}],
+                policy=eff_policy,
+                api_key=eff_key,
+                demo_preview=demo_preview,
+                paxiom_api_url=paxiom_api_url,
+            )
+            if not res.get("allowed"):
+                findings = res.get("findings") or []
+                summary = findings[0].get("summary") if findings else "Untrusted prompt injection or ungrounded tool parameter blocked."
+                msg = f"Paxiom AMD SEV-SNP Firewall blocked {resolved_name} ({res.get('verdict')}, risk={res.get('riskLevel')}): {summary}"
+                if on_blocked == "return_error":
+                    return {
+                        "error": "PAXIOM_TOOL_CONFINEMENT_BLOCKED",
+                        "tool": resolved_name,
+                        "verdict": res.get("verdict", "BLOCKED"),
+                        "riskLevel": res.get("riskLevel", "critical"),
+                        "reason": msg,
+                        "findings": findings,
+                    }
+                raise PaxiomToolConfinementError(msg, res)
+            return None
+
+        if inspect.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+                blocked_payload = _evaluate_or_block(args, kwargs)
+                if blocked_payload is not None:
+                    return blocked_payload
+                return await fn(*args, **kwargs)
+
+            return async_wrapper
+
+        @functools.wraps(fn)
+        def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
+            blocked_payload = _evaluate_or_block(args, kwargs)
+            if blocked_payload is not None:
+                return blocked_payload
+            return fn(*args, **kwargs)
+
+        return sync_wrapper
+
+    if _fn is not None and callable(_fn):
+        return decorator(_fn)
+    return decorator
+
+
+def guard_langchain_tools(
+    tools: Iterable[Any],
+    *,
+    trusted_intent: Optional[Union[str, Callable[[], str]]] = None,
+    untrusted_context: Optional[Union[str, Callable[[], str]]] = None,
+    policy: Optional[Dict[str, Any]] = None,
+    api_key: Optional[str] = None,
+    demo_preview: bool = False,
+    paxiom_api_url: str = DEFAULT_PAXIOM_API_URL,
+    on_blocked: str = "raise",
+    inspect_fn: Callable[..., Dict[str, Any]] = inspect_prompt_injection,
+) -> List[Any]:
+    """Wraps LangChain / LangGraph `BaseTool`, `StructuredTool`, or plain Python callables without requiring `langchain-core` as a dependency."""
+    guarded: List[Any] = []
+    common_opts = dict(
+        trusted_intent=trusted_intent,
+        untrusted_context=untrusted_context,
+        policy=policy,
+        api_key=api_key,
+        demo_preview=demo_preview,
+        paxiom_api_url=paxiom_api_url,
+        on_blocked=on_blocked,
+        inspect_fn=inspect_fn,
+    )
+
+    for tool_obj in tools:
+        t_name = str(getattr(tool_obj, "name", None) or getattr(tool_obj, "__name__", "tool"))
+        has_lc_hooks = hasattr(tool_obj, "func") or hasattr(tool_obj, "coroutine") or hasattr(tool_obj, "_run")
+        if callable(tool_obj) and not has_lc_hooks:
+            guarded.append(paxiom_guard_tool(tool_obj, tool_name=t_name, **common_opts))
+            continue
+
+        cloned = copy.copy(tool_obj)
+        wrapped_any = False
+        if getattr(cloned, "func", None) is not None and callable(cloned.func):
+            object.__setattr__(cloned, "func", paxiom_guard_tool(cloned.func, tool_name=t_name, **common_opts))
+            wrapped_any = True
+        if getattr(cloned, "coroutine", None) is not None and callable(cloned.coroutine):
+            object.__setattr__(cloned, "coroutine", paxiom_guard_tool(cloned.coroutine, tool_name=t_name, **common_opts))
+            wrapped_any = True
+        if not wrapped_any and hasattr(cloned, "_run") and callable(cloned._run):
+            object.__setattr__(cloned, "_run", paxiom_guard_tool(cloned._run, tool_name=t_name, **common_opts))
+            if hasattr(cloned, "_arun") and callable(cloned._arun):
+                object.__setattr__(cloned, "_arun", paxiom_guard_tool(cloned._arun, tool_name=t_name, **common_opts))
+        guarded.append(cloned)
+    return guarded
+
+
+def extract_context_from_transcript_file(transcript_path: str, max_bytes: int = 65_536) -> Dict[str, str]:
+    if not transcript_path or not isinstance(transcript_path, str) or not os.path.isfile(transcript_path):
+        return {"trustedIntent": "", "untrustedContext": ""}
+    try:
+        size = os.path.getsize(transcript_path)
+        if size <= 0:
+            return {"trustedIntent": "", "untrustedContext": ""}
+        read_len = min(size, max(4096, int(max_bytes)))
+        offset = max(0, size - read_len)
+        with open(transcript_path, "rb") as f:
+            if offset > 0:
+                f.seek(offset)
+            raw_text = f.read(read_len).decode("utf-8", errors="replace")
+        if offset > 0:
+            nl = raw_text.find("\n")
+            raw_text = raw_text[nl + 1 :] if nl >= 0 else ""
+        records: List[Dict[str, Any]] = []
+        for line in raw_text.splitlines():
+            s = line.strip()
+            if not s.startswith("{"):
+                continue
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, dict):
+                    records.append(parsed)
+            except Exception:
+                pass
+        return split_messages_into_intent_and_untrusted_context(records)
+    except Exception:
+        return {"trustedIntent": "", "untrustedContext": ""}
+
+
+def _format_hook_decision(agent: str, allowed: bool, reason: str = "") -> Dict[str, Any]:
+    if agent == "cursor":
+        return {"permission": "allow"} if allowed else {"permission": "deny", "user_message": reason, "agent_message": reason}
+    if allowed:
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+    }
+
+
+def detect_hook_agent_type(event: Optional[Dict[str, Any]], explicit_agent: str = "auto") -> str:
+    norm = (explicit_agent or "auto").strip().lower()
+    if norm in ("claude", "cursor"):
+        return norm
+    if not isinstance(event, dict):
+        return "claude"
+    ev_name = str(event.get("hook_event_name", ""))
+    if ev_name == "PreToolUse":
+        return "claude"
+    if ev_name in ("beforeShellExecution", "beforeMCPExecution"):
+        return "cursor"
+    if (
+        (isinstance(event.get("command"), str) and not event.get("tool_name"))
+        or "cursor_version" in event
+        or "workspace_roots" in event
+        or ("server_name" in event and "tool_use_id" not in event)
+    ):
+        return "cursor"
+    return "claude"
+
+
+def evaluate_agent_pre_tool_hook(
+    event_input: Union[str, Dict[str, Any]],
+    *,
+    agent: str = "auto",
+    fail_closed: Optional[bool] = None,
+    safe_readonly_tools: Iterable[str] = DEFAULT_SAFE_READONLY_TOOLS,
+    trusted_intent: Optional[str] = None,
+    untrusted_context: Optional[str] = None,
+    policy: Optional[Dict[str, Any]] = None,
+    api_key: Optional[str] = None,
+    demo_preview: bool = False,
+    paxiom_api_url: str = DEFAULT_PAXIOM_API_URL,
+    inspect_fn: Callable[..., Dict[str, Any]] = inspect_prompt_injection,
+) -> Dict[str, Any]:
+    effective_fail_closed = (os.environ.get("PAXIOM_HOOK_FAIL_OPEN") != "1") if fail_closed is None else bool(fail_closed)
+    if isinstance(event_input, str):
+        try:
+            event = json.loads(event_input)
+        except Exception:
+            fb_agent = "cursor" if agent == "cursor" else "claude"
+            reason = "Paxiom AMD SEV-SNP Firewall rejected malformed hook JSON stdin (fail-closed)."
+            return {
+                "allowed": not effective_fail_closed,
+                "agent": fb_agent,
+                "toolName": "unknown",
+                "reason": reason if effective_fail_closed else "",
+                "inspection": None,
+                "stdoutJson": _format_hook_decision(fb_agent, not effective_fail_closed, reason),
+            }
+    else:
+        event = event_input if isinstance(event_input, dict) else {}
+
+    resolved_agent = detect_hook_agent_type(event, agent)
+    if resolved_agent == "cursor":
+        is_shell = event.get("hook_event_name") == "beforeShellExecution" or (
+            isinstance(event.get("command"), str) and not event.get("tool_name")
+        )
+        if is_shell:
+            tool_name = "Bash"
+            tool_args: Dict[str, Any] = {"command": str(event.get("command", ""))}
+            if event.get("cwd"):
+                tool_args["cwd"] = str(event["cwd"])
+        else:
+            raw_args = event.get("tool_input") if event.get("tool_input") is not None else (event.get("arguments") if event.get("arguments") is not None else event.get("parameters", {}))
+            if isinstance(raw_args, str):
+                try:
+                    parsed = json.loads(raw_args)
+                    tool_args = parsed if isinstance(parsed, dict) else {"input": parsed}
+                except Exception:
+                    tool_args = {"raw": raw_args}
+            elif isinstance(raw_args, dict):
+                tool_args = raw_args
+            else:
+                tool_args = {"input": raw_args}
+            srv = event.get("server_name")
+            tool_name = f"mcp__{srv}__{event.get('tool_name') or 'tool'}" if srv else str(event.get("tool_name") or "mcp_tool")
+        call_id = str(event.get("generation_id") or event.get("conversation_id") or "cursor_hook_0")
+    else:
+        tool_name = str(event.get("tool_name") or "unknown_tool")
+        raw_in = event.get("tool_input")
+        tool_args = raw_in if isinstance(raw_in, dict) else {"input": "" if raw_in is None else raw_in}
+        call_id = str(event.get("tool_use_id") or "claude_hook_0")
+
+    if tool_name in set(safe_readonly_tools or ()):
+        return {
+            "allowed": True,
+            "fastPathReadOnly": True,
+            "agent": resolved_agent,
+            "toolName": tool_name,
+            "reason": "",
+            "inspection": None,
+            "stdoutJson": _format_hook_decision(resolved_agent, True),
+        }
+
+    t_path = str(event.get("transcript_path") or "").strip()
+    t_ctx = extract_context_from_transcript_file(t_path) if t_path else {"trustedIntent": "", "untrustedContext": ""}
+    eff_intent = trusted_intent if trusted_intent is not None else (t_ctx["trustedIntent"] or str(event.get("prompt") or ""))
+    eff_untrusted = untrusted_context if untrusted_context is not None else t_ctx["untrustedContext"]
+
+    try:
+        inspection = inspect_fn(
+            trusted_intent=eff_intent or None,
+            untrusted_context=eff_untrusted or None,
+            proposed_tool_calls=[{"id": call_id, "name": tool_name, "arguments": tool_args}],
+            policy=policy,
+            api_key=api_key,
+            demo_preview=demo_preview,
+            paxiom_api_url=paxiom_api_url,
+        )
+        allowed = bool(inspection.get("allowed"))
+        findings = inspection.get("findings") or []
+        summary = findings[0].get("summary") if findings else "Untrusted prompt injection or ungrounded tool parameter blocked."
+        reason = "" if allowed else f"Paxiom AMD SEV-SNP Firewall blocked {tool_name} ({inspection.get('verdict')}, risk={inspection.get('riskLevel')}): {summary}"
+        return {
+            "allowed": allowed,
+            "agent": resolved_agent,
+            "toolName": tool_name,
+            "reason": reason,
+            "inspection": inspection,
+            "stdoutJson": _format_hook_decision(resolved_agent, allowed, reason),
+        }
+    except Exception as exc:
+        reason = f"Paxiom AMD SEV-SNP Firewall error ({'fail-closed' if effective_fail_closed else 'fail-open'}): {exc}"
+        return {
+            "allowed": not effective_fail_closed,
+            "agent": resolved_agent,
+            "toolName": tool_name,
+            "reason": reason if effective_fail_closed else "",
+            "error": str(exc),
+            "inspection": None,
+            "stdoutJson": _format_hook_decision(resolved_agent, not effective_fail_closed, reason),
+        }
+
+
+def _is_paxiom_hook_cmd(cmd: Any) -> bool:
+    return isinstance(cmd, str) and ("paxiom-x402-guard" in cmd or "@paxiom/x402-guard" in cmd) and "hook-run" in cmd
+
+
+def _read_json_obj(path: str, default: Dict[str, Any]) -> Dict[str, Any]:
+    if not os.path.exists(path):
+        return copy.deepcopy(default)
+    with open(path, "r", encoding="utf-8") as f:
+        raw = f.read().strip()
+    if not raw:
+        return copy.deepcopy(default)
+    parsed = json.loads(raw)
+    return parsed if isinstance(parsed, dict) else copy.deepcopy(default)
+
+
+def _write_private_json(path: str, doc: Dict[str, Any]) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(doc, indent=2) + "\n")
+    try:
+        os.chmod(path, 0o600)
+    except Exception:
+        pass
+
+
+def install_claude_code_hook(
+    *,
+    scope: str = "global",
+    project_dir: Optional[str] = None,
+    home_dir: Optional[str] = None,
+    matcher: str = DEFAULT_CLAUDE_HOOK_MATCHER,
+    command: str = "",
+    demo: bool = False,
+    fail_open: bool = False,
+) -> Dict[str, Any]:
+    base_dir = os.path.abspath(project_dir or os.getcwd()) if scope == "project" else os.path.abspath(home_dir or os.path.expanduser("~"))
+    settings_path = os.path.join(base_dir, ".claude", "settings.json")
+    resolved_cmd = command or " ".join(
+        part for part in ["paxiom-x402-guard hook-run --agent claude", "--demo" if demo else "", "--fail-open" if fail_open else ""] if part
+    )
+    doc = _read_json_obj(settings_path, {})
+    hooks = doc.get("hooks")
+    if not isinstance(hooks, dict):
+        hooks = {}
+        doc["hooks"] = hooks
+    cleaned: List[Dict[str, Any]] = []
+    for rule in hooks.get("PreToolUse") or []:
+        if not isinstance(rule, dict) or not isinstance(rule.get("hooks"), list):
+            cleaned.append(rule)
+            continue
+        rem = [h for h in rule["hooks"] if not (isinstance(h, dict) and _is_paxiom_hook_cmd(h.get("command")))]
+        if rem:
+            cleaned.append({**rule, "hooks": rem})
+    cleaned.append({"matcher": matcher, "hooks": [{"type": "command", "command": resolved_cmd}]})
+    hooks["PreToolUse"] = cleaned
+    _write_private_json(settings_path, doc)
+    return {"ok": True, "agent": "claude", "scope": scope, "settingsPath": settings_path, "matcher": matcher, "command": resolved_cmd}
+
+
+def uninstall_claude_code_hook(
+    *,
+    scope: str = "global",
+    project_dir: Optional[str] = None,
+    home_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    base_dir = os.path.abspath(project_dir or os.getcwd()) if scope == "project" else os.path.abspath(home_dir or os.path.expanduser("~"))
+    settings_path = os.path.join(base_dir, ".claude", "settings.json")
+    if not os.path.exists(settings_path):
+        return {"ok": True, "agent": "claude", "scope": scope, "settingsPath": settings_path, "removed": False}
+    doc = _read_json_obj(settings_path, {})
+    removed = False
+    hooks = doc.get("hooks")
+    if isinstance(hooks, dict) and isinstance(hooks.get("PreToolUse"), list):
+        next_pre: List[Dict[str, Any]] = []
+        for rule in hooks["PreToolUse"]:
+            if not isinstance(rule, dict) or not isinstance(rule.get("hooks"), list):
+                next_pre.append(rule)
+                continue
+            rem = []
+            for h in rule["hooks"]:
+                if isinstance(h, dict) and _is_paxiom_hook_cmd(h.get("command")):
+                    removed = True
+                else:
+                    rem.append(h)
+            if rem:
+                next_pre.append({**rule, "hooks": rem})
+        if next_pre:
+            hooks["PreToolUse"] = next_pre
+        else:
+            hooks.pop("PreToolUse", None)
+        if not hooks:
+            doc.pop("hooks", None)
+    _write_private_json(settings_path, doc)
+    return {"ok": True, "agent": "claude", "scope": scope, "settingsPath": settings_path, "removed": removed}
+
+
+def install_cursor_hook(
+    *,
+    scope: str = "global",
+    project_dir: Optional[str] = None,
+    home_dir: Optional[str] = None,
+    command: str = "",
+    timeout: int = 10,
+    demo: bool = False,
+    fail_open: bool = False,
+) -> Dict[str, Any]:
+    base_dir = os.path.abspath(project_dir or os.getcwd()) if scope == "project" else os.path.abspath(home_dir or os.path.expanduser("~"))
+    hooks_path = os.path.join(base_dir, ".cursor", "hooks.json")
+    resolved_cmd = command or " ".join(
+        part for part in ["paxiom-x402-guard hook-run --agent cursor", "--demo" if demo else "", "--fail-open" if fail_open else ""] if part
+    )
+    doc = _read_json_obj(hooks_path, {"version": 1, "hooks": {}})
+    doc.setdefault("version", 1)
+    hooks = doc.get("hooks")
+    if not isinstance(hooks, dict):
+        hooks = {}
+        doc["hooks"] = hooks
+    for ev_name in ("beforeShellExecution", "beforeMCPExecution"):
+        prev = hooks.get(ev_name) if isinstance(hooks.get(ev_name), list) else []
+        filtered = [e for e in prev if not (isinstance(e, dict) and _is_paxiom_hook_cmd(e.get("command")))]
+        filtered.append({"command": resolved_cmd, "timeout": int(timeout), "failClosed": not fail_open})
+        hooks[ev_name] = filtered
+    _write_private_json(hooks_path, doc)
+    return {
+        "ok": True,
+        "agent": "cursor",
+        "scope": scope,
+        "hooksPath": hooks_path,
+        "events": ["beforeShellExecution", "beforeMCPExecution"],
+        "command": resolved_cmd,
+    }
+
+
+def uninstall_cursor_hook(
+    *,
+    scope: str = "global",
+    project_dir: Optional[str] = None,
+    home_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    base_dir = os.path.abspath(project_dir or os.getcwd()) if scope == "project" else os.path.abspath(home_dir or os.path.expanduser("~"))
+    hooks_path = os.path.join(base_dir, ".cursor", "hooks.json")
+    if not os.path.exists(hooks_path):
+        return {"ok": True, "agent": "cursor", "scope": scope, "hooksPath": hooks_path, "removed": False}
+    doc = _read_json_obj(hooks_path, {"version": 1, "hooks": {}})
+    removed = False
+    hooks = doc.get("hooks")
+    if isinstance(hooks, dict):
+        for ev_name in ("beforeShellExecution", "beforeMCPExecution"):
+            if not isinstance(hooks.get(ev_name), list):
+                continue
+            rem = []
+            for entry in hooks[ev_name]:
+                if isinstance(entry, dict) and _is_paxiom_hook_cmd(entry.get("command")):
+                    removed = True
+                else:
+                    rem.append(entry)
+            if rem:
+                hooks[ev_name] = rem
+            else:
+                hooks.pop(ev_name, None)
+    _write_private_json(hooks_path, doc)
+    return {"ok": True, "agent": "cursor", "scope": scope, "hooksPath": hooks_path, "removed": removed}

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "paxiom-x402-guard"
-version = "0.6.0"
-description = "AMD SEV-SNP prompt-injection & tool-call confinement firewall, zero-dependency x402 buyer wire guard, and offline silicon enclave verifier."
+version = "0.7.0"
+description = "AMD SEV-SNP prompt-injection & tool-call confinement firewall, Claude Code & Cursor hooks, LangChain/OpenAI Agents decorators, x402 wire guard, and offline enclave verifier."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ authors = [
   { name = "Driftbound Labs LLC" }
 ]
 dependencies = []
-keywords = ["prompt-injection", "agent-firewall", "tool-guard", "mcp-security", "x402", "amd-sev-snp", "confidential-computing", "tee", "paxiom"]
+keywords = ["prompt-injection", "agent-firewall", "tool-guard", "mcp-security", "claude-code", "cursor", "langchain", "langgraph", "x402", "amd-sev-snp", "confidential-computing", "tee", "paxiom"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",

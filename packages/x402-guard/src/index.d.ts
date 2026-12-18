@@ -292,3 +292,137 @@ export function inspectPromptInjection(options: {
 export function assertToolCallsConfined(
   options: Parameters<typeof inspectPromptInjection>[0]
 ): Promise<PaxiomGuardInspectionResult>;
+
+export const DEFAULT_CLAUDE_HOOK_MATCHER: string;
+export const DEFAULT_SAFE_READONLY_TOOLS: readonly string[];
+
+export function splitMessagesIntoIntentAndUntrustedContext(
+  messages: Array<Record<string, unknown>>
+): {
+  trustedIntent: string;
+  untrustedContext: string;
+};
+
+export function extractContextFromTranscriptFile(
+  transcriptPath: string,
+  options?: { maxBytes?: number }
+): {
+  trustedIntent: string;
+  untrustedContext: string;
+};
+
+export function detectHookAgentType(
+  event: Record<string, unknown> | null | undefined,
+  explicitAgent?: 'auto' | 'claude' | 'cursor'
+): 'claude' | 'cursor';
+
+export function evaluateAgentPreToolHook(
+  eventInput: string | Record<string, unknown>,
+  options?: {
+    agent?: 'auto' | 'claude' | 'cursor';
+    failClosed?: boolean;
+    safeReadOnlyTools?: readonly string[];
+    trustedIntent?: string;
+    untrustedContext?: string;
+    maxTranscriptBytes?: number;
+    policy?: Record<string, unknown>;
+    apiKey?: string;
+    privateKeyHex?: string;
+    demoPreview?: boolean;
+    paxiomApiUrl?: string;
+    verifyReceipt?: boolean;
+    fetchImpl?: typeof fetch;
+  }
+): Promise<{
+  allowed: boolean;
+  fastPathReadOnly?: boolean;
+  agent: 'claude' | 'cursor';
+  toolName: string;
+  reason: string;
+  error?: string;
+  inspection: PaxiomGuardInspectionResult | null;
+  stdoutJson: Record<string, unknown>;
+}>;
+
+export function installClaudeCodeHook(options?: {
+  scope?: 'global' | 'project';
+  projectDir?: string;
+  homeDir?: string;
+  matcher?: string;
+  command?: string;
+  demo?: boolean;
+  failOpen?: boolean;
+}): {
+  ok: true;
+  agent: 'claude';
+  scope: string;
+  settingsPath: string;
+  matcher: string;
+  command: string;
+};
+
+export function uninstallClaudeCodeHook(options?: {
+  scope?: 'global' | 'project';
+  projectDir?: string;
+  homeDir?: string;
+}): {
+  ok: true;
+  agent: 'claude';
+  scope: string;
+  settingsPath: string;
+  removed: boolean;
+};
+
+export function installCursorHook(options?: {
+  scope?: 'global' | 'project';
+  projectDir?: string;
+  homeDir?: string;
+  command?: string;
+  timeout?: number;
+  demo?: boolean;
+  failOpen?: boolean;
+}): {
+  ok: true;
+  agent: 'cursor';
+  scope: string;
+  hooksPath: string;
+  events: string[];
+  command: string;
+};
+
+export function uninstallCursorHook(options?: {
+  scope?: 'global' | 'project';
+  projectDir?: string;
+  homeDir?: string;
+}): {
+  ok: true;
+  agent: 'cursor';
+  scope: string;
+  hooksPath: string;
+  removed: boolean;
+};
+
+export type PaxiomToolGuardMiddlewareOptions = Omit<
+  Parameters<typeof inspectPromptInjection>[0],
+  'trustedIntent' | 'untrustedContext' | 'proposedToolCalls'
+> & {
+  trustedIntent?: string | ((args: unknown, toolCallOptions?: Record<string, unknown>) => string | Promise<string>);
+  untrustedContext?: string | ((args: unknown, toolCallOptions?: Record<string, unknown>) => string | Promise<string>);
+  onBlocked?: 'throw' | 'return_error';
+  onViolation?: (
+    inspection: PaxiomGuardInspectionResult,
+    context: { toolName: string; args: unknown; toolCallOptions?: Record<string, unknown> }
+  ) => void | Promise<void>;
+  safeReadOnlyTools?: readonly string[];
+};
+
+export function wrapToolWithPaxiomGuard<TExecute extends (...args: any[]) => any>(
+  toolName: string,
+  executeFn: TExecute,
+  options?: PaxiomToolGuardMiddlewareOptions
+): (...args: Parameters<TExecute>) => Promise<Awaited<ReturnType<TExecute>>>;
+
+export function guardVercelTools<TTools extends Record<string, any>>(
+  toolsMap: TTools,
+  options?: PaxiomToolGuardMiddlewareOptions
+): TTools;

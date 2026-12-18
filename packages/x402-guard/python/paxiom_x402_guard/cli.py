@@ -7,16 +7,38 @@ import urllib.request
 
 from . import (
     DEFAULT_PAXIOM_API_URL,
+    GUARD_VERSION,
+    evaluate_agent_pre_tool_hook,
     evaluate_pre_sign_challenge,
     export_snpguest_bundle,
     fetch_and_verify_enclave_attestation,
     inspect_prompt_injection,
+    install_claude_code_hook,
+    install_cursor_hook,
+    uninstall_claude_code_hook,
+    uninstall_cursor_hook,
 )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="paxiom-x402-guard")
     sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_hr = sub.add_parser("hook-run")
+    p_hr.add_argument("--agent", default="auto", choices=["auto", "claude", "cursor"])
+    p_hr.add_argument("--demo", action="store_true")
+    p_hr.add_argument("--fail-open", action="store_true")
+
+    for name in ("install-claude-hook", "uninstall-claude-hook", "install-cursor-hook", "uninstall-cursor-hook"):
+        p_hk = sub.add_parser(name)
+        p_hk.add_argument("--project", action="store_true")
+        p_hk.add_argument("--project-dir", default=None)
+        if name.startswith("install-"):
+            p_hk.add_argument("--command", default="")
+            p_hk.add_argument("--demo", action="store_true")
+            p_hk.add_argument("--fail-open", action="store_true")
+        if name == "install-claude-hook":
+            p_hk.add_argument("--matcher", default=None)
 
     p_ver = sub.add_parser("verify-enclave")
     p_ver.add_argument("api_url", nargs="?", default=DEFAULT_PAXIOM_API_URL)
@@ -44,6 +66,31 @@ def main() -> None:
     p_cfg.add_argument("--model", default="paxiom/monad-1")
 
     args = parser.parse_args()
+    if args.cmd == "hook-run":
+        raw_in = sys.stdin.read()
+        verdict = evaluate_agent_pre_tool_hook(
+            raw_in,
+            agent=args.agent,
+            fail_closed=not args.fail_open,
+            demo_preview=args.demo,
+        )
+        sys.stdout.write(json.dumps(verdict["stdoutJson"]) + "\n")
+        sys.exit(0)
+    if args.cmd == "install-claude-hook":
+        kw = {"scope": "project" if args.project else "global", "project_dir": args.project_dir, "command": args.command, "demo": args.demo, "fail_open": args.fail_open}
+        if args.matcher:
+            kw["matcher"] = args.matcher
+        print(json.dumps(install_claude_code_hook(**kw), indent=2))
+        sys.exit(0)
+    if args.cmd == "uninstall-claude-hook":
+        print(json.dumps(uninstall_claude_code_hook(scope="project" if args.project else "global", project_dir=args.project_dir), indent=2))
+        sys.exit(0)
+    if args.cmd == "install-cursor-hook":
+        print(json.dumps(install_cursor_hook(scope="project" if args.project else "global", project_dir=args.project_dir, command=args.command, demo=args.demo, fail_open=args.fail_open), indent=2))
+        sys.exit(0)
+    if args.cmd == "uninstall-cursor-hook":
+        print(json.dumps(uninstall_cursor_hook(scope="project" if args.project else "global", project_dir=args.project_dir), indent=2))
+        sys.exit(0)
     if args.cmd == "print-config":
         base_v1 = f"http://127.0.0.1:{args.port}/v1"
         if args.target == "openclaw":
@@ -96,7 +143,7 @@ def main() -> None:
         sys.exit(0 if out.get("allowed") else 2)
 
     if args.cmd == "preflight":
-        req = urllib.request.Request(args.url, method=args.method.upper(), headers={"User-Agent": "paxiom-x402-guard-py/0.6.0"})
+        req = urllib.request.Request(args.url, method=args.method.upper(), headers={"User-Agent": f"paxiom-x402-guard-py/{GUARD_VERSION}"})
         try:
             with urllib.request.urlopen(req, timeout=12) as resp:
                 print(json.dumps({"status": resp.status, "note": "Endpoint did not return HTTP 402"}, indent=2))

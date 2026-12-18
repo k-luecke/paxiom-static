@@ -8,14 +8,19 @@ import {
   DEFAULT_PAXIOM_API_URL,
   GUARD_VERSION,
   buyPaxiomCreditPack,
+  evaluateAgentPreToolHook,
   executeConfidentialChatCompletion,
   executePaxiomAgentHandshake,
   ensureOrLoadLocalAgentWallet,
   fetchAndVerifyEnclaveAttestation,
   inspectPromptInjection,
+  installClaudeCodeHook,
+  installCursorHook,
   generateClientConfigSnippet,
   preflightX402Endpoint,
   startLocalOpenAiX402Proxy,
+  uninstallClaudeCodeHook,
+  uninstallCursorHook,
   verifyAmdSevSnpAttestationOffline,
   verifyPaxiomReceiptOffline
 } from '../src/index.mjs';
@@ -177,8 +182,14 @@ async function main() {
   }
   const cmd = args[0];
   if (!cmd || cmd === '--help' || cmd === '-h') {
-    console.log(`@paxiom/x402-guard v${GUARD_VERSION} - Local OpenAI-to-x402 proxy, pre-sign wire firewall, AMD SEV-SNP verifier & paxiom.receipt.v0 verifier
+    console.log(`@paxiom/x402-guard v${GUARD_VERSION} - AMD SEV-SNP prompt-injection firewall, Claude Code & Cursor hooks, local x402 proxy & silicon verifier
 Usage:
+  npx @paxiom/x402-guard install-claude-hook [--project] [--demo] [--fail-open]
+  npx @paxiom/x402-guard uninstall-claude-hook [--project]
+  npx @paxiom/x402-guard install-cursor-hook [--project] [--demo] [--fail-open]
+  npx @paxiom/x402-guard uninstall-cursor-hook [--project]
+  npx @paxiom/x402-guard hook-run [--agent auto|claude|cursor] [--demo] [--fail-open]
+  npx @paxiom/x402-guard inspect [--demo] [--intent "..."] [--untrusted "..."] [--tool-calls '[...]']
   npx @paxiom/x402-guard proxy [--port 4020] [--model paxiom/monad-1] [--max-usd 0.05] [--confidential]
   npx @paxiom/x402-guard print-config [--target openclaw|cline|continue|env] [--port 4020]
   npx @paxiom/x402-guard init-wallet [--wallet ~/.paxiom/agent-wallet.json]
@@ -189,6 +200,66 @@ Usage:
   npx @paxiom/x402-guard confidential-chat "<prompt>"  (reads PAXIOM_API_KEY or X402_PRIVATE_KEY from env)
   npx @paxiom/x402-guard attest [--agent-id my-agent] [--origin https://my-api.com --pay-to 0x...]
   npx @paxiom/x402-guard --mcp`);
+    return;
+  }
+
+  if (cmd === 'hook-run') {
+    const aIdx = args.indexOf('--agent');
+    const agent = aIdx >= 0 && args[aIdx + 1] ? args[aIdx + 1] : 'auto';
+    const failOpen = args.includes('--fail-open') || process.env.PAXIOM_HOOK_FAIL_OPEN === '1';
+    const demoPreview = args.includes('--demo');
+    const chunks = [];
+    for await (const chunk of process.stdin) {
+      chunks.push(Buffer.from(chunk));
+    }
+    const stdinText = Buffer.concat(chunks).toString('utf8');
+    const verdict = await evaluateAgentPreToolHook(stdinText, {
+      agent,
+      failClosed: !failOpen,
+      demoPreview,
+      apiKey: process.env.PAXIOM_API_KEY || '',
+      privateKeyHex: process.env.X402_PRIVATE_KEY || '',
+      paxiomApiUrl: process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL
+    });
+    process.stdout.write(JSON.stringify(verdict.stdoutJson) + '\n');
+    return;
+  }
+
+  if (cmd === 'install-claude-hook' || cmd === 'uninstall-claude-hook') {
+    const scope = args.includes('--project') ? 'project' : 'global';
+    const pIdx = args.indexOf('--project-dir');
+    const mIdx = args.indexOf('--matcher');
+    const cIdx = args.indexOf('--command');
+    const projectDir = pIdx >= 0 && args[pIdx + 1] ? args[pIdx + 1] : process.cwd();
+    const out = cmd === 'install-claude-hook'
+      ? installClaudeCodeHook({
+          scope,
+          projectDir,
+          ...(mIdx >= 0 && args[mIdx + 1] ? { matcher: args[mIdx + 1] } : {}),
+          ...(cIdx >= 0 && args[cIdx + 1] ? { command: args[cIdx + 1] } : {}),
+          demo: args.includes('--demo'),
+          failOpen: args.includes('--fail-open')
+        })
+      : uninstallClaudeCodeHook({ scope, projectDir });
+    console.log(JSON.stringify(out, null, 2));
+    return;
+  }
+
+  if (cmd === 'install-cursor-hook' || cmd === 'uninstall-cursor-hook') {
+    const scope = args.includes('--project') ? 'project' : 'global';
+    const pIdx = args.indexOf('--project-dir');
+    const cIdx = args.indexOf('--command');
+    const projectDir = pIdx >= 0 && args[pIdx + 1] ? args[pIdx + 1] : process.cwd();
+    const out = cmd === 'install-cursor-hook'
+      ? installCursorHook({
+          scope,
+          projectDir,
+          ...(cIdx >= 0 && args[cIdx + 1] ? { command: args[cIdx + 1] } : {}),
+          demo: args.includes('--demo'),
+          failOpen: args.includes('--fail-open')
+        })
+      : uninstallCursorHook({ scope, projectDir });
+    console.log(JSON.stringify(out, null, 2));
     return;
   }
 

@@ -1,8 +1,8 @@
 {
   "name": "@paxiom/x402-guard",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "mcpName": "io.github.k-luecke/paxiom-x402-guard",
-  "description": "AMD SEV-SNP prompt-injection & tool-call confinement firewall, zero-dependency x402 buyer wire guard, offline silicon enclave verifier, and Ed25519 receipt verifier.",
+  "description": "AMD SEV-SNP prompt-injection & tool-call confinement firewall, Claude Code & Cursor security hooks, Vercel AI SDK middleware, x402 wire guard, and offline enclave verifier.",
   "type": "module",
   "license": "Apache-2.0",
   "homepage": "https://paxiom.org/cloud.html",
@@ -57,6 +57,9 @@
     "prompt-injection",
     "agent-firewall",
     "tool-guard",
-    "mcp-security"
+    "mcp-security",
+    "claude-code",
+    "cursor",
+    "vercel-ai-sdk"
   ]
 }
