@@ -495,7 +495,8 @@ function createFunnelStats() {
       evmDemoReads: 0,
       evmPreflightCalls: 0,
       guardDemoPreviewCalls: 0,
-      guardDemoRateLimited: 0
+      guardDemoRateLimited: 0,
+      guardDemoDailyCapReached: 0
     }
   };
 }
@@ -2329,6 +2330,9 @@ export function createHandler({
   const checkRateLimit = createBoundedRateLimiter({
     windowMs: Math.max(1000, Number(env.RATE_LIMIT_WINDOW_MS) || 60_000)
   });
+  const checkDailyRateLimit = createBoundedRateLimiter({
+    windowMs: Math.max(1000, Number(env.RATE_LIMIT_DAILY_WINDOW_MS) || 86_400_000)
+  });
   const replicaHub = createVaultReplicaHub({ env });
   let lastVaultJournalSeq = 0;
   let activeRegisteredSevVpcOrigin = '';
@@ -3542,6 +3546,7 @@ export function createHandler({
     if (method === 'POST' && path === '/v1/guard/demo-preview') {
       const ip = resolveClientIp(req, env);
       const demoLimit = Number(env.RATE_LIMIT_GUARD_DEMO_PER_MIN) || 6;
+      const demoDailyLimit = Number(env.RATE_LIMIT_GUARD_DEMO_PER_DAY) || 25;
       const rl = checkRateLimit(`guard_demo:${ip}`, demoLimit);
       if (!rl.allowed) {
         stats.commercial.guardDemoRateLimited += 1;
@@ -3552,12 +3557,41 @@ export function createHandler({
             ok: false,
             error: {
               code: 'demo_rate_limit_exceeded',
-              message: `Interactive demo preview is capped at ${demoLimit} scans/min per IP. Subscribe ($29/mo for 100,000 scans) or buy a $5 credit pack for production throughput.`,
+              message: `Interactive demo preview is capped at ${demoLimit} scans/min (${demoDailyLimit}/day) per IP. Export PAXIOM_API_KEY from https://paxiom.org/cloud.html#guard ($5 credit pack for 10,000 scans or $29/mo Starter for 100,000 scans + Audit Vault).`,
+              upgradeUrl: 'https://paxiom.org/cloud.html#guard',
               subscribeUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter',
               creditPackUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5'
             }
           },
-          { 'Retry-After': String(rl.retryAfterSeconds) }
+          {
+            'Retry-After': String(rl.retryAfterSeconds),
+            'X-RateLimit-Limit': String(demoLimit),
+            'X-RateLimit-Remaining': '0'
+          }
+        );
+      }
+      const rlDay = checkDailyRateLimit(`guard_demo_day:${ip}`, demoDailyLimit);
+      if (!rlDay.allowed) {
+        stats.commercial.guardDemoRateLimited += 1;
+        stats.commercial.guardDemoDailyCapReached += 1;
+        return send(
+          res,
+          429,
+          {
+            ok: false,
+            error: {
+              code: 'demo_daily_quota_exceeded',
+              message: `Free daily trial (${demoDailyLimit} scans/day per IP) reached. Export PAXIOM_API_KEY from https://paxiom.org/cloud.html#guard ($5 credit pack for 10,000 scans or $29/mo Starter for 100,000 scans + Audit Vault).`,
+              upgradeUrl: 'https://paxiom.org/cloud.html#guard',
+              subscribeUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter',
+              creditPackUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5'
+            }
+          },
+          {
+            'Retry-After': String(rlDay.retryAfterSeconds),
+            'X-RateLimit-Daily-Limit': String(demoDailyLimit),
+            'X-RateLimit-Daily-Remaining': '0'
+          }
         );
       }
       stats.commercial.guardDemoPreviewCalls += 1;

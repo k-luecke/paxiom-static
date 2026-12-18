@@ -584,3 +584,55 @@ test('authenticated private-VPC SEV-SNP enclave relay rejects unconfigured, non-
     }
   );
 });
+
+test('/v1/guard/demo-preview enforces rolling daily trial cap (default 25/day) alongside per-minute burst limit and tracks guardDemoDailyCapReached', async () => {
+  await withHttpServer(
+    (req, res) => {
+      if (req.method === 'POST' && req.url === '/v1/guard/demo-preview') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: true, demoPreview: true, verdict: 'CLEAN', allowed: true }));
+      }
+      res.writeHead(404);
+      res.end();
+    },
+    async (mockAuthority) => {
+      await withGatewayServer(
+        {
+          env: {
+            PAXIOM_AUTHORITY_UPSTREAM_URL: mockAuthority,
+            RATE_LIMIT_GUARD_DEMO_PER_MIN: '10',
+            RATE_LIMIT_GUARD_DEMO_PER_DAY: '3'
+          }
+        },
+        async (gwBase) => {
+          for (let i = 0; i < 3; i += 1) {
+            const okRes = await fetch(`${gwBase}/v1/guard/demo-preview`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ trustedIntent: 'test', untrustedContext: 'clean' })
+            });
+            assert.equal(okRes.status, 200);
+          }
+
+          const cappedRes = await fetch(`${gwBase}/v1/guard/demo-preview`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ trustedIntent: 'test', untrustedContext: 'clean' })
+          });
+          assert.equal(cappedRes.status, 429);
+          assert.equal(cappedRes.headers.get('x-ratelimit-daily-limit'), '3');
+          assert.equal(cappedRes.headers.get('x-ratelimit-daily-remaining'), '0');
+          const cappedBody = await cappedRes.json();
+          assert.equal(cappedBody.error.code, 'demo_daily_quota_exceeded');
+          assert.equal(cappedBody.error.upgradeUrl, 'https://paxiom.org/cloud.html#guard');
+
+          const statsRes = await fetch(`${gwBase}/stats`);
+          const statsBody = await statsRes.json();
+          assert.equal(statsBody.commercial.guardDemoPreviewCalls, 3);
+          assert.equal(statsBody.commercial.guardDemoRateLimited, 1);
+          assert.equal(statsBody.commercial.guardDemoDailyCapReached, 1);
+        }
+      );
+    }
+  );
+});
