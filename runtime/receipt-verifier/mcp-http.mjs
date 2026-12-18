@@ -733,6 +733,50 @@ export const PUBLIC_INFERENCE_MCP_TOOLS = Object.freeze([
         }
       }
     }
+  },
+  {
+    name: 'inspect_prompt_injection',
+    title: 'Inspect Prompt Injection & Tool-Call Confinement (AMD SEV-SNP)',
+    description:
+      'Scan untrusted external content (webpages, emails, RAG documents, MCP outputs) and proposed tool_calls inside Paxiom AMD SEV-SNP encrypted RAM without handing over upstream Anthropic/OpenAI keys. Detects embedded instruction overrides, Unicode Tag/bidi smuggling, markdown exfiltration beacons, causal parameter tainting, SSRF, and 10^18 decimal scale bombs, returning CLEAN/BLOCKED/SANITIZED + sanitizedContext + an Ed25519 paxiom.receipt.v0 clearance signature ($0.0005/scan via apiKey or $0.001 via x402 Base USDC).',
+    annotations: {
+      title: 'Inspect Prompt Injection & Tool-Call Confinement',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        trustedIntent: {
+          type: 'string',
+          description: 'Original trusted user or system instruction establishing authorized intent, recipients, and domains.'
+        },
+        untrustedContext: {
+          type: 'string',
+          description: 'Untrusted external data (scraped webpage, incoming email, PDF, GitHub issue, RAG chunk, or tool output) to scan and sanitize.'
+        },
+        proposedToolCalls: {
+          type: 'array',
+          description: 'Optional proposed tool calls ([{ name: "transfer_usdc", arguments: { ... } }]) to verify for causal taint confinement before execution.',
+          items: { type: 'object' }
+        },
+        policy: {
+          type: 'object',
+          description: 'Optional confinement policy ({ mode: "EXECUTE" | "READ_ONLY", allowedRecipients: [...], allowedDomains: [...], sanitizeOnly: false }).'
+        },
+        apiKey: {
+          type: 'string',
+          description: 'Optional Paxiom API key (pxm_live_... from Card/Apple Pay or Guard subscription, or Base USDC credit token from https://paxiom.org/cloud.html).'
+        },
+        paymentSignature: {
+          type: 'string',
+          description: 'Optional base64-encoded x402 v2 EIP-3009 Base Mainnet USDC PAYMENT-SIGNATURE header ($0.001).'
+        }
+      }
+    }
   }
 ]);
 
@@ -1271,6 +1315,131 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
           );
       }
 
+      if (inferLiveNow && toolName === 'inspect_prompt_injection') {
+        const hasPayload =
+          Boolean(String(args.trustedIntent || '').trim()) ||
+          Boolean(String(args.untrustedContext || '').trim()) ||
+          (Array.isArray(args.proposedToolCalls) && args.proposedToolCalls.length > 0);
+        if (!hasPayload) {
+          return jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: 'Supply at least one of trustedIntent, untrustedContext, or proposedToolCalls.' }]
+          });
+        }
+        const upstreamBase = resolveRemoteAuthorityApiOrigin(env);
+        const fImpl = runtimeOpts.fetchImpl || globalThis.fetch;
+        if (typeof fImpl !== 'function') {
+          return jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: 'HTTP fetch unavailable in this runtime.' }]
+          });
+        }
+        const opTok = String(
+          (runtimeOpts.reqHeaders &&
+            (runtimeOpts.reqHeaders['x-paxiom-operator-token'] || runtimeOpts.reqHeaders['X-Paxiom-Operator-Token'])) ||
+            ''
+        ).trim();
+        const reqHeadersOut = {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          ...(opTok ? { 'x-paxiom-operator-token': opTok } : {})
+        };
+        const rawApiKey = typeof args.apiKey === 'string' ? args.apiKey.trim() : '';
+        let stripeGuardAuth = null;
+
+        return (async () => {
+          if (rawApiKey && rawApiKey.startsWith('pxm_live_') && runtimeOpts.keyStore) {
+            stripeGuardAuth = await runtimeOpts.keyStore.authorizeProductRequestAsync(
+              { headers: { authorization: `Bearer ${rawApiKey}` } },
+              'guard_firewall',
+              { consume: 0, requireAvailable: 0.5, fetchImpl: fImpl }
+            );
+            if (!stripeGuardAuth.authorized) {
+              return jsonRpcResult(id, {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify({ ok: false, status: stripeGuardAuth.status, error: stripeGuardAuth.error }, null, 2) }],
+                structuredContent: { ok: false, status: stripeGuardAuth.status, error: stripeGuardAuth.error }
+              });
+            }
+            const meterSecret = String((env && (env.PAXIOM_ENCLAVE_RPC_TOKEN || env.PAXIOM_INGEST_HMAC_SECRET)) || '').trim();
+            if (meterSecret.length >= 16) {
+              const availableAtomic = Math.max(0, Math.floor(Number(stripeGuardAuth.remainingQuota || 0) * 1000));
+              const claimsB64 = Buffer.from(
+                JSON.stringify({
+                  tenantId: stripeGuardAuth.keyRecord.tenantId,
+                  keyPrefix: stripeGuardAuth.keyRecord.keyPrefix,
+                  plan: stripeGuardAuth.keyRecord.plan,
+                  availableAtomic,
+                  tsMs: Date.now()
+                }),
+                'utf8'
+              ).toString('base64url');
+              const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
+              reqHeadersOut['x-paxiom-gateway-meter'] = `${claimsB64}.${macB64}`;
+            } else {
+              reqHeadersOut.authorization = `Bearer ${rawApiKey}`;
+            }
+          } else if (rawApiKey) {
+            reqHeadersOut.authorization = `Bearer ${rawApiKey}`;
+          }
+          if (typeof args.paymentSignature === 'string' && args.paymentSignature.trim()) {
+            reqHeadersOut['payment-signature'] = args.paymentSignature.trim();
+          }
+
+          const bodyPayload = JSON.stringify({
+            ...(typeof args.trustedIntent === 'string' ? { trustedIntent: args.trustedIntent } : {}),
+            ...(typeof args.untrustedContext === 'string' ? { untrustedContext: args.untrustedContext } : {}),
+            ...(Array.isArray(args.proposedToolCalls) ? { proposedToolCalls: args.proposedToolCalls } : {}),
+            ...(args.policy && typeof args.policy === 'object' ? { policy: args.policy } : {})
+          });
+
+          const r = await fImpl(`${upstreamBase}/v1/guard/inspect`, {
+            method: 'POST',
+            headers: reqHeadersOut,
+            body: bodyPayload
+          });
+          const text = await r.text();
+          let parsedBody = null;
+          try { parsedBody = JSON.parse(text); } catch { parsedBody = { raw: text }; }
+          if (r.status === 402) {
+            const out402 = {
+              ok: false,
+              paymentRequired: true,
+              status: 402,
+              endpoint: 'https://api.paxiom.org/v1/guard/inspect',
+              cardAndWalletCheckoutUrl: 'https://paxiom.org/cloud.html#guard',
+              guardSubscriptionCheckoutUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter',
+              challenge: parsedBody
+            };
+            return jsonRpcResult(id, {
+              isError: false,
+              content: [{ type: 'text', text: JSON.stringify(out402, null, 2) }],
+              structuredContent: out402
+            });
+          }
+          if (stripeGuardAuth && r.status === 200 && runtimeOpts.keyStore) {
+            const unitsToConsume = stripeGuardAuth.keyRecord.isPrepaid ? 0.5 : 1;
+            runtimeOpts.keyStore.consumeKeyQuota(stripeGuardAuth.keyRecord.keyDigest, unitsToConsume);
+          }
+          const out = {
+            ok: r.status === 200,
+            status: r.status,
+            paymentReceipt: r.headers.get('payment-receipt') || r.headers.get('x-paxiom-receipt') || null,
+            inspection: parsedBody
+          };
+          return jsonRpcResult(id, {
+            isError: r.status >= 400,
+            content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+            structuredContent: out
+          });
+        })().catch((err) =>
+          jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: `Upstream guard inspection failed: ${(err && err.message) || err}` }]
+          })
+        );
+      }
+
       if (toolName === 'issue_receipt') {
         return jsonRpcResult(id, {
           isError: true,
@@ -1296,7 +1465,7 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
 export async function handleMcpHttpRequest(
   req,
   res,
-  { env = {}, fetchImpl = globalThis.fetch, readBody, corsHeaders = {}, onMcpEvent = null }
+  { env = {}, fetchImpl = globalThis.fetch, readBody, corsHeaders = {}, onMcpEvent = null, keyStore = null }
 ) {
   const sendJson = (status, payload, extraHeaders = {}) => {
     res.writeHead(status, {
@@ -1378,7 +1547,8 @@ export async function handleMcpHttpRequest(
     for (const item of parsed) {
       const out = await handleRemoteMcpMessage(item, env, onMcpEvent, {
         fetchImpl,
-        reqHeaders: (req && req.headers) || {}
+        reqHeaders: (req && req.headers) || {},
+        keyStore
       });
       if (out !== null) responses.push(out);
     }
@@ -1391,7 +1561,8 @@ export async function handleMcpHttpRequest(
 
   const singleResponse = await handleRemoteMcpMessage(parsed, env, onMcpEvent, {
     fetchImpl,
-    reqHeaders: (req && req.headers) || {}
+    reqHeaders: (req && req.headers) || {},
+    keyStore
   });
   if (singleResponse === null) {
     res.writeHead(202, { 'x-content-type-options': 'nosniff', ...corsHeaders });

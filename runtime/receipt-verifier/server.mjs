@@ -100,7 +100,8 @@ const AUTHORITY_PROXY_POST_PATHS = new Set([
   '/v1/bonds/sync',
   '/v1/facilitator/preflight',
   '/v1/clearing/execute-dvp',
-  '/v1/chat/completions'
+  '/v1/chat/completions',
+  '/v1/guard/inspect'
 ]);
 
 const AUTHORITY_PROXY_GET_PATHS = new Set([
@@ -167,6 +168,15 @@ const PUBLIC_INFERENCE_OPENAPI_PATHS = Object.freeze({
     get: {
       summary: 'List verified open-weight models available on the OpenAI-compatible Paxiom compute endpoint',
       responses: { '200': { description: 'OpenAI-compatible model catalog with provenance and TEE metadata' } }
+    }
+  },
+  '/v1/guard/inspect': {
+    post: {
+      summary: 'AMD SEV-SNP Prompt-Injection & Tool-Call Confinement Firewall (0.0% AgentDojo ASR, zero LLM API key handover)',
+      responses: {
+        '200': { description: 'CLEAN / BLOCKED / SANITIZED verdict, causal taint findings, sanitizedContext, and Ed25519 paxiom.receipt.v0 clearance signature' },
+        '402': { description: 'x402 v2 PAYMENT-REQUIRED challenge (1000 atomic = $0.001 Base Mainnet USDC)' }
+      }
     }
   },
   '/v1/chat/completions': {
@@ -1514,12 +1524,16 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     }
   }
 
-  const isInferenceMeterRoute =
+  const isGuardInspectRoute =
     method === 'POST' &&
-    (pathname === '/v1/chat/completions' ||
-      pathname === '/v1/x402/chat/completions' ||
-      pathname === '/v1/infer/fast' ||
-      pathname === '/v1/infer/chat');
+    (pathname === '/v1/guard/inspect' || pathname === '/v1/x402/guard/inspect');
+  const isInferenceMeterRoute =
+    isGuardInspectRoute ||
+    (method === 'POST' &&
+      (pathname === '/v1/chat/completions' ||
+        pathname === '/v1/x402/chat/completions' ||
+        pathname === '/v1/infer/fast' ||
+        pathname === '/v1/infer/chat'));
   const hasX402PayHeader = Boolean(
     req.headers && (req.headers['payment-signature'] || req.headers['x-payment'])
   );
@@ -1528,17 +1542,22 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
   let minCreditsRequired = 0.35;
 
   if (apiKeyCandidate && apiKeyCandidate.startsWith('pxm_live_') && keyStore) {
-    minCreditsRequired =
-      pathname === '/v1/chat/completions' || pathname === '/v1/x402/chat/completions'
+    minCreditsRequired = isGuardInspectRoute
+      ? 0.5
+      : (pathname === '/v1/chat/completions' || pathname === '/v1/x402/chat/completions')
         ? 0.35
         : pathname === '/v1/infer/fast'
           ? 12.5
           : 35;
-    stripeInferenceAuth = await keyStore.authorizeProductRequestAsync(req, 'inference', {
-      consume: 0,
-      requireAvailable: minCreditsRequired,
-      fetchImpl
-    });
+    stripeInferenceAuth = await keyStore.authorizeProductRequestAsync(
+      req,
+      isGuardInspectRoute ? 'guard_firewall' : 'inference',
+      {
+        consume: 0,
+        requireAvailable: minCreditsRequired,
+        fetchImpl
+      }
+    );
     if (!stripeInferenceAuth.authorized) {
       return send(res, stripeInferenceAuth.status, { ok: false, error: stripeInferenceAuth.error });
     }
@@ -1639,7 +1658,10 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
         Number.isFinite(meteredAtomicRaw) && meteredAtomicRaw > 0
           ? meteredAtomicRaw
           : minCreditsRequired * 1000;
-      const creditsToConsume = Math.round(meteredAtomic) / 1000;
+      const creditsToConsume =
+        isGuardInspectRoute && !stripeInferenceAuth.keyRecord.isPrepaid
+          ? 1
+          : Math.round(meteredAtomic) / 1000;
       const newRemaining = keyStore.consumeKeyQuota(
         stripeInferenceAuth.keyRecord.keyDigest,
         creditsToConsume
@@ -2536,7 +2558,8 @@ export function createHandler({
         fetchImpl,
         readBody,
         corsHeaders: CORS,
-        onMcpEvent
+        onMcpEvent,
+        keyStore
       });
     }
 
@@ -3494,6 +3517,7 @@ export function createHandler({
     const isPhase2EmbargoedGatewayPath =
       path === '/v1/models' ||
       path === '/v1/chat/completions' ||
+      path === '/v1/guard/inspect' ||
       path.startsWith('/v1/infer/') ||
       path === '/v1/x402/manifest.json' ||
       path === '/v1/x402/enclave/public-key' ||

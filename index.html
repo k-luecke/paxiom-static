@@ -394,6 +394,7 @@ footer a { color: var(--muted); }
 
     <div class="cta-row">
       <a class="btn-primary" href="/cloud.html#credits">Get Instant OPENAI_API_KEY (Card / Apple Pay / USDC)</a>
+      <a class="btn-outline" href="/cloud.html#guard">Standalone Prompt-Injection Firewall ($29/mo)</a>
       <a class="btn-outline" href="#verify-zero-trust">Verify Silicon &amp; 1,566 Receipts ($0.00)</a>
       <a class="btn-outline" href="https://whatagentsbuy.com/p/paxiom-checked" target="_blank" rel="noopener noreferrer">Independent Audit: Grade A (Verified)</a>
       <a class="btn-outline" href="/benchmarks.html">4-Model Benchmarks</a>
@@ -446,7 +447,7 @@ res = client.chat.completions.create(
     </div>
 
     <div class="note-box">
-      <strong>Keeping Closed Frontier Models? Route via Enclave-Isolated BYOK (<code>$0.0005</code>/call):</strong> Pass <code>X-Paxiom-BYOK-Provider: anthropic|openai</code> and <code>X-Paxiom-BYOK-Key</code> to <code>https://api.paxiom.org/v1/chat/completions</code>. Your upstream key is scrubbed inside <code>AMD SEV-SNP</code> encrypted RAM with zero disk retention while gaining lossless prompt compaction, <code>0.0%</code> ASR injection confinement, behavioral anomaly protection, and signed <code>paxiom.receipt.v0</code> audit proofs (<a href="/cloud.html#quickstart">BYOK setup</a>).
+      <strong>Keeping Closed Frontier Models? Route via Enclave-Isolated BYOK (<code>$0.0005</code>/call):</strong> Pass <code>X-Paxiom-BYOK-Provider: anthropic|openai</code> and <code>X-Paxiom-BYOK-Key</code> to <code>https://api.paxiom.org/v1/chat/completions</code>. Your upstream key is scrubbed inside <code>AMD SEV-SNP</code> encrypted RAM with zero disk retention while gaining lossless prompt compaction, <code>0.0%</code> ASR injection confinement, behavioral anomaly protection, and signed <code>paxiom.receipt.v0</code> audit proofs (<a href="/cloud.html#quickstart">BYOK setup</a>) - or keep your LLM keys completely local and call our zero-key <a href="/cloud.html#guard">Standalone Prompt-Injection &amp; Tool-Call Firewall (<code>POST /v1/guard/inspect</code>)</a>.
     </div>
   </section>
 

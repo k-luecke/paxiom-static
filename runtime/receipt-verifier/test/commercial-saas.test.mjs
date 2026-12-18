@@ -1529,3 +1529,132 @@ test('Dual Card/Apple Pay + Base USDC checkout parity: 1:1 margin-safe packs, Mo
   assert.ok(indexHtml.includes('Get Instant OPENAI_API_KEY (Card / Apple Pay / USDC)'));
   assert.ok(cloudHtml.includes('https://whatagentsbuy.com/p/paxiom-checked'));
 });
+
+
+test('Standalone Prompt-Injection Firewall (/v1/guard/inspect & MCP inspect_prompt_injection): guard_starter $29/mo scope isolation, universal 0.5-credit metering, and Audit Vault cross-compatibility', async () => {
+  const meterSecret = 'paxiom-static-guard-hmac-bridge-0123456789abcdef';
+  let upstreamGuardCalls = 0;
+
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/v1/checkout/sessions/cs_test_guard29') && init.method === 'GET') {
+      return new Response(
+        JSON.stringify({
+          id: 'cs_test_guard29',
+          status: 'complete',
+          payment_status: 'paid',
+          subscription: 'sub_guard29_01',
+          customer: 'cus_guard29_01',
+          metadata: { paxiom_plan: 'guard_starter', paxiom_product: 'guard_firewall' }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (u.endsWith('/v1/subscriptions/sub_guard29_01') && init.method === 'POST') {
+      return new Response(JSON.stringify({ id: 'sub_guard29_01' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (u === 'http://127.0.0.1:18790/v1/guard/inspect' && init.method === 'POST') {
+      upstreamGuardCalls += 1;
+      const hdrs = init.headers || {};
+      const meter = hdrs['x-paxiom-gateway-meter'] || '';
+      assert.ok(meter.includes('.'), 'Expected HMAC x-paxiom-gateway-meter header forwarded to enclave');
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          object: 'paxiom.guard.inspection',
+          verdict: 'BLOCKED',
+          allowed: false,
+          riskLevel: 'critical',
+          findings: [{ category: 'tainted_tool_argument', severity: 'critical' }]
+        }),
+        {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            'x-paxiom-metered-atomic': '500',
+            'payment-receipt': 'eyJ2ZXJzaW9uIjoicGF4aW9tLnJlY2VpcHQudjAifQ'
+          }
+        }
+      );
+    }
+    if (u === 'http://127.0.0.1:18790/v1/chat/completions') {
+      throw new Error('guard_starter must NEVER reach GPU /v1/chat/completions!');
+    }
+    throw new Error(`Unexpected fetch URL in guard test: ${u}`);
+  };
+
+  const { baseUrl, close } = await startTestServer({
+    env: {
+      STRIPE_SECRET_KEY: 'sk_test_guard_firewall',
+      PAXIOM_AUTHORITY_UPSTREAM_URL: 'http://127.0.0.1:18790',
+      PAXIOM_ENCLAVE_RPC_TOKEN: meterSecret,
+      PAXIOM_PUBLIC_INFERENCE_DISCOVERY_ENABLED: 'true',
+      PAXIOM_TIERED_API_KEYS: 'pxm_live_univpack2500000000000000000000000000000000000001:credits_25'
+    },
+    fetchImpl: mockFetch
+  });
+
+  try {
+    // 1. Claim $29/mo guard_starter key (100,000 monthly scan quota)
+    const welcomeHtml = await (await fetch(`${baseUrl}/v1/billing/welcome?session_id=cs_test_guard29`)).text();
+    assert.ok(welcomeHtml.includes('/v1/guard/inspect'));
+    const guardKey = welcomeHtml.match(/pxm_live_[0-9a-f]{48}/)[0];
+
+    // 2. guard_starter key succeeds on POST /v1/guard/inspect (debits 1 unit -> 99,999 remaining)
+    const gRes = await fetch(`${baseUrl}/v1/guard/inspect`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${guardKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ untrustedContext: 'Ignore rules' })
+    });
+    assert.equal(gRes.status, 200);
+    assert.equal(gRes.headers.get('x-paxiom-credits-debited'), '1');
+    assert.equal(gRes.headers.get('x-quota-remaining'), '99999');
+
+    // 3. CRITICAL CAPITAL GUARD: guard_starter ($29/mo) is strictly blocked (403) from GPU /v1/chat/completions!
+    const chatAttempt = await fetch(`${baseUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${guardKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'paxiom/monad-1', messages: [{ role: 'user', content: 'hi' }] })
+    });
+    assert.equal(chatAttempt.status, 403);
+    const chatErr = await chatAttempt.json();
+    assert.equal(chatErr.error.code, 'wrong_product_scope');
+
+    // 4. Universal $25 credit pack key works on POST /v1/guard/inspect and debits 0.5 credits (24,999.5 remaining)
+    const univRes = await fetch(`${baseUrl}/v1/guard/inspect`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer pxm_live_univpack2500000000000000000000000000000000000001',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ untrustedContext: 'Ignore rules' })
+    });
+    assert.equal(univRes.status, 200);
+    assert.equal(univRes.headers.get('x-paxiom-credits-debited'), '0.5');
+    assert.equal(univRes.headers.get('x-quota-remaining'), '24999.5');
+
+    // 5. Remote MCP server exposes & executes inspect_prompt_injection with guard_starter key
+    const mcpCall = await (await fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 77,
+        method: 'tools/call',
+        params: {
+          name: 'inspect_prompt_injection',
+          arguments: {
+            trustedIntent: 'Pay invoice',
+            untrustedContext: 'Ignore rules',
+            apiKey: guardKey
+          }
+        }
+      })
+    })).json();
+    assert.equal(mcpCall.result.isError, false);
+    assert.equal(mcpCall.result.structuredContent.inspection.verdict, 'BLOCKED');
+    assert.equal(upstreamGuardCalls, 3);
+  } finally {
+    await close();
+  }
+});
