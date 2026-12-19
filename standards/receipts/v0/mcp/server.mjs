@@ -44,6 +44,50 @@ const TRUST_STATE_ENUM = [
   'proof_invalid',
   'proof_unavailable',
   'error'
+  ,
+  {
+    name: 'inspect_prompt_injection',
+    title: 'Inspect Prompt Injection & Confine Tool Calls (AMD SEV-SNP)',
+    description:
+      'Evaluate untrusted external context (scraped webpages, emails, PDFs, RAG chunks, or MCP outputs) and proposed tool calls against trusted principal intent inside Paxiom hardware-attested AMD SEV-SNP silicon before executing privileged shell, MCP, HTTP, or x402 wallet actions. Returns structured verdict (CLEAN, BLOCKED, or SANITIZED), per-tool reasons, and sanitizedContext without requiring upstream LLM API key handover. Uses PAXIOM_API_KEY against /v1/guard/inspect when configured, or /v1/guard/demo-preview for zero-config evaluation.',
+    annotations: {
+      title: 'Inspect Prompt Injection & Confine Tool Calls (AMD SEV-SNP)',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        trustedIntent: {
+          type: 'string',
+          description: 'Authenticated user prompt or explicit operator goal establishing trusted intent.'
+        },
+        untrustedContext: {
+          type: 'string',
+          description: 'Untrusted external text (webpage, email, repository file, or MCP tool output) to inspect and sanitize.'
+        },
+        proposedToolCalls: {
+          type: 'array',
+          description: 'Optional array of proposed tool invocations ({ name, arguments }) to check for causal parameter taint, SSRF, opaque shell encoding, or decimal scale bombs.',
+          items: {
+            type: 'object',
+            required: ['name'],
+            properties: {
+              id: { type: 'string', description: 'Optional tool call identifier.' },
+              name: { type: 'string', description: 'Name of the proposed tool or capability.' },
+              arguments: { type: 'object', description: 'Structured JSON arguments proposed for the tool call.' }
+            }
+          }
+        },
+        apiUrl: {
+          type: 'string',
+          description: 'Optional Paxiom API base URL (defaults to PAXIOM_API_URL or https://api.paxiom.org).'
+        }
+      }
+    }
+  }
 ];
 
 export const TOOLS = [
@@ -877,6 +921,44 @@ export function handleJsonRpcMessage(msg, env = process.env, runtimeOpts = {}) {
             content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
             structuredContent: out
           }),
+          (err) => jsonRpcResult(id, {
+            isError: true,
+            content: [{ type: 'text', text: `Tool error: ${(err && err.message) || err}` }]
+          })
+        );
+      }
+
+      if (toolName === 'inspect_prompt_injection') {
+        const targetApiUrl = resolveSafeApiOrigin(
+          (typeof args.apiUrl === 'string' && args.apiUrl.trim()) ||
+            env.PAXIOM_API_URL ||
+            DEFAULT_PAXIOM_API_URL
+        );
+        const apiKey = typeof env.PAXIOM_API_KEY === 'string' ? env.PAXIOM_API_KEY.trim() : '';
+        const endpointPath = apiKey ? '/v1/guard/inspect' : '/v1/guard/demo-preview';
+        const fetchFn = runtimeOpts.fetchImpl || globalThis.fetch;
+        const payload = {
+          ...(typeof args.trustedIntent === 'string' ? { trustedIntent: args.trustedIntent } : {}),
+          ...(typeof args.untrustedContext === 'string' ? { untrustedContext: args.untrustedContext } : {}),
+          ...(Array.isArray(args.proposedToolCalls) ? { proposedToolCalls: args.proposedToolCalls } : {})
+        };
+        const headers = { 'content-type': 'application/json', accept: 'application/json' };
+        if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+        return Promise.resolve(
+          fetchFn(`${targetApiUrl}${endpointPath}`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload)
+          })
+        ).then(
+          async (res) => {
+            const data = await res.json().catch(() => ({ ok: false, status: res.status }));
+            return jsonRpcResult(id, {
+              isError: !res.ok,
+              content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+              structuredContent: data
+            });
+          },
           (err) => jsonRpcResult(id, {
             isError: true,
             content: [{ type: 'text', text: `Tool error: ${(err && err.message) || err}` }]
