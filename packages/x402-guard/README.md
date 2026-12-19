@@ -2,6 +2,8 @@
 
 # `@paxiom/x402-guard` (`v0.7.0`)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-k-luecke-paxiom-static-ebdc81cf/badge.svg)](https://www.tensorblock.co/mcp/servers/github-k-luecke-paxiom-static-ebdc81cf)
+
 ## Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Firewall (`0.0%` AgentDojo Breach Rate)
 
 Keep calling **Anthropic, OpenAI, Bedrock, or Vertex** directly without handing over your LLM API keys. Verify untrusted web/email/RAG/MCP context and proposed `tool_calls` inside `AMD SEV-SNP` encrypted RAM (`<5 ms`, zero retention) before executing privileged tools.
