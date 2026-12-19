@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Underwriting Neocloud GPU Debt: Hardware-Attested Delivery Receipts, Blind Clearing &amp; Wash-Volume Filtering | Paxiom Research</title>
+<meta name="description" content="Systems and credit underwriting research note by Kyle W. Luecke on why $100B+ in neocloud GPU debt cannot be underwritten from self-reported utilization or raw payment totals, backed by a 247.8M-transaction empirical audit, AMD SEV-SNP blind clearing, and Wh/Verified-Solve yield metrics.">
+<meta property="og:title" content="Underwriting Neocloud GPU Debt: Why $100B+ in Compute Credit Requires Hardware-Attested Delivery Receipts">
+<meta property="og:description" content="Across 247.8M machine-settled transactions and 3,925 domains, 99.97% emit zero cryptographic proof of delivery. How AMD SEV-SNP blind clearing, pre-execution confinement, and Ed25519 receipt epochs turn bare-metal GPU clusters into auditable credit collateral.">
+<meta property="og:url" content="https://paxiom.org/underwriting.html">
+<meta property="og:type" content="article">
+<meta name="twitter:card" content="summary">
+<link rel="canonical" href="https://paxiom.org/underwriting.html">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #FAFAF8; --paper: #FFFFFF; --ink: #18181B; --muted: #3F3F46; --faint: #71717A;
+  --line: #D4D4D8; --code-bg: #F4F4F1; --pre-bg: #18181B; --pre-ink: #E4E4E7;
+  --accent: #1E3A8A; --ok: #166534; --warn: #991B1B;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--ink); font-family: 'Newsreader', Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 1.64; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+a:hover { color: var(--ink); }
+code, pre { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code { font-size: 0.84em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; color: var(--ink); }
+pre { background: var(--pre-bg); color: var(--pre-ink); padding: 14px 16px; border-radius: 6px; overflow-x: auto; font-size: 12.8px; line-height: 1.5; margin: 12px 0; break-inside: avoid; }
+pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
+.topbar { border-bottom: 1px solid var(--line); background: var(--bg); font-family: 'DM Sans', sans-serif; }
+.topbar-inner { max-width: 980px; margin: 0 auto; padding: 18px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 22px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 17px; }
+.brand svg { width: 22px; height: 22px; display: block; }
+.topnav { display: flex; flex-wrap: wrap; gap: 14px 20px; font-size: 14.5px; }
+.topnav a { color: var(--muted); text-decoration: none; }
+.topnav a.active { color: var(--ink); font-weight: 600; text-decoration: underline; }
+.paper-shell { max-width: 900px; margin: 28px auto 56px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 48px 54px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+.wp-header { text-align: center; border-bottom: 2px solid var(--ink); padding-bottom: 24px; margin-bottom: 26px; }
+.wp-meta { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin-bottom: 10px; }
+.wp-header h1 { font-size: clamp(23px, 3vw, 30px); line-height: 1.24; font-weight: 700; margin-bottom: 14px; color: var(--ink); }
+.wp-author { font-family: 'DM Sans', sans-serif; font-size: 15px; color: var(--muted); }
+.wp-actions { margin-top: 16px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; font-family: 'DM Sans', sans-serif; font-size: 13.5px; }
+.btn-pdf { display: inline-block; background: var(--accent); color: #FFFFFF; text-decoration: none; padding: 7px 15px; border-radius: 5px; font-weight: 600; }
+.btn-pdf:hover { color: #FFFFFF; opacity: 0.92; }
+.btn-sec { display: inline-block; background: var(--code-bg); color: var(--ink); text-decoration: none; padding: 7px 15px; border-radius: 5px; border: 1px solid var(--line); font-weight: 500; }
+.abstract-box { background: #F8FAFC; border: 1px solid #CBD5E1; border-left: 4px solid var(--accent); border-radius: 5px; padding: 18px 22px; margin-bottom: 26px; font-size: 15.6px; line-height: 1.58; break-inside: avoid; }
+.abstract-title { font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--accent); margin-bottom: 6px; }
+h2 { font-family: 'DM Sans', sans-serif; font-size: 19.5px; font-weight: 700; margin: 28px 0 10px; padding-top: 10px; border-top: 1px solid #E4E4E7; color: var(--ink); break-after: avoid; }
+h3 { font-family: 'DM Sans', sans-serif; font-size: 15.8px; font-weight: 700; margin: 18px 0 7px; color: var(--ink); break-after: avoid; }
+p { margin-bottom: 12px; color: var(--ink); text-align: justify; hyphens: auto; }
+ul, ol { margin: 8px 0 14px 22px; }
+li { margin-bottom: 7px; }
+.eq-box { background: var(--code-bg); border: 1px solid var(--line); border-radius: 5px; padding: 11px 16px; margin: 12px 0; font-family: 'JetBrains Mono', monospace; font-size: 12.6px; text-align: center; overflow-x: auto; break-inside: avoid; }
+figure { margin: 18px 0; break-inside: avoid; background: #FAFAF8; border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
+figcaption { font-family: 'DM Sans', sans-serif; font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center; }
+table { width: 100%; border-collapse: collapse; font-family: 'DM Sans', sans-serif; font-size: 13.2px; margin: 14px 0 18px; break-inside: avoid; border: 1px solid var(--line); }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-transform: uppercase; letter-spacing: 0.03em; }
+.num { text-align: center; white-space: nowrap; }
+.win { background: #EFF6FF; font-weight: 700; color: var(--accent); }
+.sec-win { background: #F0FDF4; font-weight: 700; color: var(--ok); }
+.bad { background: #FEF2F2; font-weight: 700; color: var(--warn); }
+.foot { max-width: 900px; margin: 0 auto 48px; padding: 0 24px; font-family: 'DM Sans', sans-serif; font-size: 13.5px; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 680px) {
+  .paper-shell { padding: 26px 20px; margin: 14px 12px 40px; }
+  p { text-align: left; }
+}
+@page { size: letter; margin: 0.52in 0.58in; }
+@media print {
+  body { background: #FFFFFF; font-size: 10.2pt; line-height: 1.44; }
+  .topbar, .wp-actions, .foot { display: none !important; }
+  .paper-shell { max-width: 100%; margin: 0; padding: 0; border: none; box-shadow: none; }
+  .wp-header { padding-bottom: 12px; margin-bottom: 14px; }
+  .wp-header h1 { font-size: 17pt; }
+  .abstract-box { font-size: 9.5pt; padding: 11px 14px; margin-bottom: 14px; }
+  h2 { font-size: 12.2pt; margin: 13px 0 5px; }
+  h3 { font-size: 10.4pt; margin: 9px 0 4px; }
+  p { margin-bottom: 8px; }
+  table { font-size: 8.3pt; margin: 10px 0 12px; }
+  th, td { padding: 4.5px 6px; }
+  pre { font-size: 8pt; padding: 8px 10px; background: #F4F4F1 !important; color: #18181B !important; border: 1px solid #D4D4D8; }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="paxiom-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square"><circle cx="50" cy="50" r="40"/><path d="M50 14 L76 64 L24 64 Z"/><line x1="50" y1="30" x2="50" y2="80"/><line x1="38" y1="80" x2="62" y2="80"/><circle cx="50" cy="30" r="3.5" fill="currentColor" stroke="none"/></symbol></svg>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg><span>Paxiom</span></a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="/receipts.html">Specification</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="/api.html">API &amp; SDK</a>
+      <a href="/cloud.html">Cloud</a>
+      <a href="/benchmarks.html">Benchmarks</a>
+      <a href="/energy.html">Energy Metrics</a>
+      <a href="/whitepaper.html">Whitepaper</a>
+      <a href="/confinement.html">Confinement</a>
+      <a href="/underwriting.html" class="active">Underwriting</a>
+      <a href="/contact.html">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<article class="paper-shell">
+  <header class="wp-header">
+    <div class="wp-meta">Paxiom Systems &amp; Infrastructure Credit Note &middot; December 18, 2026 &middot; 247.8M-Tx Empirical Audit</div>
+    <h1>Underwriting Neocloud GPU Debt: Why <code>$100B+</code> in Compute Credit Requires Hardware-Attested Delivery Receipts, Blind Clearing, and Wash-Volume Filtering</h1>
+    <div class="wp-author"><strong>Kyle W. Luecke</strong> &middot; <a href="https://driftboundlabs.com" target="_blank" rel="noopener noreferrer">Driftbound Labs LLC</a> / <a href="/">Paxiom</a> (<code>kyle@paxiom.org</code>)</div>
+    <div class="wp-actions">
+      <a class="btn-pdf" href="/receipts.html">paxiom.receipt.v0 Standard</a>
+      <a class="btn-sec" href="/energy.html">Wh / Verified Solve Standard</a>
+      <a class="btn-sec" href="/confinement.html">Pre-Execution Confinement Paper</a>
+      <a class="btn-sec" href="/verify.html">Offline Receipt Inspector</a>
+    </div>
+  </header>
+
+  <section class="abstract-box">
+    <div class="abstract-title">Executive Summary</div>
+    <p style="margin-bottom:0">Over the past 24 months, private credit funds, equipment lenders, and asset-backed securitization desks have extended tens of billions of dollars in debt collateralized by bare-metal AI accelerator clusters. Unlike traditional data-center real estate backed by 15-year investment-grade leases, GPU debt amortizes against 3-to-4 year depreciating silicon whose spot token revenue faces rapid commodity compression. Worse, credit underwriters currently lack an independent cryptographic audit tape: across <code>247,818,496</code> machine-settled transactions (<code>$59.51M</code> cumulative volume across <code>3,925</code> active endpoints indexed over <code>580</code> days), <code>99.97%</code> (<code>3,924 / 3,925</code>) emit zero cryptographic proof that valid compute was ever delivered, while circular wash loops and unverified placeholder schemas routinely distort apparent utilization. This paper formalizes the four systems primitives required to make independent bare-metal GPU cash flows bankable and insurable: (1) hardware-blind <code>AMD SEV-SNP</code> clearing that unlocks enterprise off-take onto non-hyperscaler metal, (2) pre-execution capability confinement (<code>0.0%</code> breach rate) that makes autonomous B2B spend insurable, (3) <code>Ed25519</code>-signed <code>paxiom.receipt.v0</code> delivery proofs paired with graph-level wash filtering, and (4) thermodynamic yield accounting in <code>Watt-hours per Verified Solve</code>.</p>
+  </section>
+
+  <h2 id="three-credit-blind-spots" style="border-top:none;margin-top:0;padding-top:0;">1. Three Structural Blind Spots in Neocloud GPU Credit</h2>
+  <p>Underwriting debt backed by GPU clusters is fundamentally different from underwriting fiber conduits, power plants, or shell data-center real estate. Once long-term anchor leases with a handful of frontier model labs roll off or concentrate counterparty risk beyond credit committee limits, an independent GPU operator must service debt from spot and programmatic inference demand. At that boundary, three structural failures emerge:</p>
+  <ol>
+    <li><strong>The Enterprise Trust Lockout on Leveraged Bare Metal:</strong> Regulated enterprises pay <code>3x</code> to <code>5x</code> hyperscaler premiums even while independent bare-metal clusters sit underutilized off-peak. The barrier is not raw FLOPs; it is host-level trust. An enterprise CISO cannot route proprietary source code, financial records, or customer <code>BYOK</code> API keys in plaintext to the host operating system of a financially leveraged third-party neocloud, nor accept silent quantization downgrades during peak demand.</li>
+    <li><strong>Commodity <code>$/1M Token</code> Margin Collapse vs. Fixed Debt Service:</strong> Raw unverified token serving is an undifferentiated commodity whose price converges toward marginal power cost. Meanwhile, an idle VRAM-loaded 8-GPU server draws <code>700 W</code> to <code>1,100 W</code> producing <code>0 tok/s</code>, and unconstrained chain-of-thought rambling burns HBM decode energy (roughly <code>5x</code> more Joules per token than prompt prefill) without guaranteeing a correct or schema-valid outcome. When gross margin per raw token compresses, Debt Service Coverage Ratios (<code>DSCR</code>) deteriorate even at high reported GPU occupancy.</li>
+    <li><strong>Unverifiable Utilization and Wash-Compute Inflation:</strong> Traditional infrastructure lenders rely on borrower-exported Prometheus metrics, self-reported billing ledgers, or raw on-chain payment volume during quarterly covenant reviews. In programmatic and machine-settled compute markets, raw payment volume is trivially manufactured: a borrower or affiliated market-maker can cycle funds across controlled wallets (<code>Wallet A -&gt; Compute Endpoint -&gt; Wallet A</code>) at near-zero L2 transaction cost, or collect payments on endpoints returning degraded errors, creating the illusion of organic utilization.</li>
+  </ol>
+
+  <h2 id="empirical-market-audit">2. What <code>247.8M</code> Machine-Settled Transactions Reveal About Unverified Volume</h2>
+  <p>To measure how severely raw settlement counts diverge from bankable service delivery, Paxiom indexed <strong><code>580</code> consecutive days</strong> of programmatic <code>HTTP 402</code> (<code>x402</code>) machine-commerce activity (<code>2025-05-09</code> through <code>2026-12-13</code>), encompassing <strong><code>247,818,496</code> settled transactions</strong> and <strong><code>$59,510,082.02</code></strong> in cumulative USD volume across <strong><code>3,925</code> service domains</strong> and <strong><code>2,576</code> seller wallets</strong>:</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Empirical Underwriting Metric (580-Day Macro Baseline)</th>
+        <th class="num">Observed Count</th>
+        <th class="num">Share of Universe</th>
+        <th>Credit &amp; Receivable Underwriting Implication</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Endpoints With Zero Cryptographic Delivery Proof</strong> (<code>NO_DELIVERY_RECEIPT</code>)</td>
+        <td class="num bad">3,924 / 3,925</td>
+        <td class="num bad">99.97%</td>
+        <td>On-chain settlement proves funds moved, but provides zero proof that valid inference or payload bytes were delivered.</td>
+      </tr>
+      <tr>
+        <td><strong>Endpoints Exhibiting Unverified Schema Theater</strong> (<code>BOILERPLATE_SCHEMA_THEATER</code>)</td>
+        <td class="num">1,865 / 3,925</td>
+        <td class="num">47.52%</td>
+        <td>Advertised input/output metadata cannot be relied upon for automated SLA enforcement without canonical output hashing.</td>
+      </tr>
+      <tr>
+        <td><strong>Rated Active Endpoints Scoring Grade D or F</strong> (<code>2,471</code> active rated)</td>
+        <td class="num bad">2,211 / 2,471</td>
+        <td class="num bad">89.48%</td>
+        <td>Only <code>10</code> domains (<code>0.40%</code>) achieved Grade A (<code>1</code>) or Grade B (<code>9</code>) after filtering wash loops, wire drift, and failed probes.</td>
+      </tr>
+      <tr>
+        <td><strong>Wash Loops, Single-Buyer Dominance &amp; Dust Farms</strong></td>
+        <td class="num">28 flagged clusters</td>
+        <td class="num">High volume skew</td>
+        <td>Includes circular 2-wallet and 3-wallet wash rings, 1-to-1 Sybil fan-in, coordinated bot farms, and sub-millicent dust inflation.</td>
+      </tr>
+      <tr>
+        <td><strong>Wire Quote Drift, PayTo Mismatches &amp; <code>10^18</code> Scale Bombs</strong></td>
+        <td class="num">35 flagged endpoints</td>
+        <td class="num">Acute loss vector</td>
+        <td>Live payment quotes diverging from directory listings or requesting 18-decimal wei amounts on 6-decimal <code>USDC</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>Independent third-party empirical auditing has begun surfacing the exact same gap from the buyer side: as Neil K. Patel's live wallet-funded reviews at <a href="https://whatagentsbuy.com/p/paxiom-checked" target="_blank" rel="noopener noreferrer">What Agents Buy</a> document, passive payment-volume reputation scores cannot detect an endpoint that accepts payment on-chain and returns HTTP errors or empty payloads unless every settled call is bound to an offline-verifiable cryptographic delivery receipt.</p>
+
+  <h2 id="four-primitive-clearing-architecture">3. Four Primitives That Turn Bare-Metal GPUs Into Auditable Credit Collateral</h2>
+  <p>Solving this underwriting gap does not require a clearinghouse to take hundreds of millions of dollars of GPU debt onto its own balance sheet. Instead, it requires an independent, hardware-attested clearing and verification layer sitting between enterprise demand, bare-metal GPU suppliers, and capital underwriters:</p>
+
+  <figure>
+    <svg viewBox="0 0 830 270" width="100%" role="img" aria-label="Architecture diagram showing how Enterprise Demand routes through Paxiom AMD SEV-SNP Blind Clearing and Pre-Execution Confinement onto Bare-Metal Neocloud GPUs, producing Merkle-sealed Ed25519 receipt loan tapes for Credit Underwriters" style="display:block;max-width:800px;margin:0 auto;font-family:'DM Sans',sans-serif;">
+      <rect x="12" y="34" width="182" height="84" rx="6" fill="#FFFFFF" stroke="#18181B" stroke-width="1.5"/>
+      <text x="103" y="56" text-anchor="middle" font-size="12" font-weight="700" fill="#18181B">1. Enterprise &amp; Agent</text>
+      <text x="103" y="72" text-anchor="middle" font-size="12" font-weight="700" fill="#18181B">Demand Origin</text>
+      <text x="103" y="91" text-anchor="middle" font-size="10.2" fill="#52525B">Pre-Execution Confinement</text>
+      <text x="103" y="105" text-anchor="middle" font-size="10.2" fill="#166534" font-weight="600">0.0% Hijack ASR (&sim;1 ms)</text>
+
+      <line x1="194" y1="76" x2="232" y2="76" stroke="#1E3A8A" stroke-width="1.8"/>
+      <polygon points="230,71 240,76 230,81" fill="#1E3A8A"/>
+
+      <rect x="240" y="22" width="230" height="108" rx="6" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.8"/>
+      <text x="355" y="45" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1E3A8A">2. Paxiom AMD SEV-SNP</text>
+      <text x="355" y="61" text-anchor="middle" font-size="12" font-weight="700" fill="#1E3A8A">Blind Clearinghouse (VMPL0)</text>
+      <text x="355" y="80" text-anchor="middle" font-size="10.2" fill="#18181B">Zero Host Plaintext / Geo-Pinned</text>
+      <text x="355" y="95" text-anchor="middle" font-size="10.2" fill="#18181B">3.33x Lossless Compaction + DvP</text>
+      <text x="355" y="111" text-anchor="middle" font-size="10.2" fill="#1E3A8A" font-weight="600">Mints Ed25519 paxiom.receipt.v0</text>
+
+      <line x1="470" y1="76" x2="508" y2="76" stroke="#18181B" stroke-width="1.6"/>
+      <polygon points="506,71 516,76 506,81" fill="#18181B"/>
+
+      <rect x="516" y="34" width="298" height="84" rx="6" fill="#FFFFFF" stroke="#52525B" stroke-width="1.5"/>
+      <text x="665" y="56" text-anchor="middle" font-size="12" font-weight="700" fill="#18181B">3. Allied Bare-Metal Neocloud GPUs</text>
+      <text x="665" y="74" text-anchor="middle" font-size="10.5" fill="#52525B">Monetizes idle off-peak capacity safely</text>
+      <text x="665" y="91" text-anchor="middle" font-size="10.5" fill="#166534" font-weight="600">0.313 Wh / Verified Solve (-53.5% energy)</text>
+      <text x="665" y="106" text-anchor="middle" font-size="10" fill="#71717A">Zero Paxiom balance-sheet GPU debt</text>
+
+      <line x1="355" y1="130" x2="355" y2="168" stroke="#166534" stroke-width="1.8"/>
+      <polygon points="350,166 355,176 360,166" fill="#166534"/>
+
+      <rect x="125" y="176" width="580" height="78" rx="6" fill="#F0FDF4" stroke="#166534" stroke-width="1.6"/>
+      <text x="415" y="199" text-anchor="middle" font-size="12.5" font-weight="700" fill="#166534">4. Cryptographic Loan Tape for GPU Credit &amp; Insurance Underwriters</text>
+      <text x="415" y="218" text-anchor="middle" font-size="10.6" fill="#18181B">Merkle-sealed epochs binding: RFC 8785 outputHash + Base/Fiat Settlement + VirTEE/snpguest Silicon Proof</text>
+      <text x="415" y="236" text-anchor="middle" font-size="10.6" fill="#166534" font-weight="600">Sybil-filtered Organic Revenue (R_organic) &middot; Verified SLA Fulfillment bps &middot; Real-Time Cryptographic DSCR</text>
+    </svg>
+    <figcaption><strong>Figure 1.</strong> Balance-sheet-light compute clearing and credit underwriting loop. Hardware-blind clearing unlocks enterprise workloads onto independent bare-metal GPUs while emitting an unforgeable revenue and SLA fulfillment tape.</figcaption>
+  </figure>
+
+  <ol>
+    <li><strong>Actuarial Loss Prevention at the Demand Edge (<a href="/confinement.html">Pre-Execution Confinement</a>):</strong> Institutional buyers and corporate treasuries cannot authorize autonomous software agents to purchase compute or API services at scale while unconfined frontier models suffer <code>43.8%</code> to <code>62.5%</code> indirect wire-hijack rates. Enforcing deterministic causal parameter confinement inside <code>AMD SEV-SNP</code> silicon prior to tool or payment execution (<code>0.0%</code> breach rate on <code>ETH Zurich AgentDojo v1.2</code>; <code>80 / 80</code> adversarial payloads blocked at <code>0.0%</code> false-positive rate in <code>1.00 ms</code> median enclave CPU) establishes the loss-prevention invariant required for enterprise CFOs and cyber-insurers to underwrite autonomous spend.</li>
+    <li><strong>Hardware-Blind Demand Unlock (<code>AMD SEV-SNP</code> <code>VMPL0</code> Clearing):</strong> By terminating TLS, prompt decryption (<code>X25519 + AES-256-GCM</code>), key scrubbing, and reasoning verification inside hardware-attested <code>AMD EPYC Milan SEV-SNP</code> enclaves (<code>DEBUG=0</code>, verifiable offline via Red Hat and AMD's open-source <code>VirTEE/snpguest</code>), enterprise trust is anchored in attested silicon rather than the creditworthiness or host-OS access of the GPU landlord. Underutilized allied bare-metal clusters immediately become eligible for high-margin enterprise workloads without requiring proprietary model weights on third-party hosts.</li>
+    <li><strong>Delivery-vs-Payment Receipts (<code>paxiom.receipt.v0</code>) &amp; Sybil-Filtered Revenue Purity:</strong> Every settled inference or API execution emits a detached <code>Ed25519</code> receipt over the <code>RFC 8785</code> canonical JSON envelope binding <code>requestSha256</code>, <code>outputHash</code>, status code, hardware attestation, and settled payment reference. Aggregating receipts into Merkle-sealed epochs and weighting payer graphs against circular wash topologies allows a credit desk to audit <em>arm's-length delivered revenue</em> rather than easily spoofed gross wallet volume.</li>
+    <li><strong>Thermodynamic Yield Floor (<a href="/energy.html"><code>Wh / Verified Solve</code></a>):</strong> Rather than financing commodity <code>$/1M token</code> throughput, verified compound clearing (<code>paxiom/monad-1</code>) compresses multi-turn JSON/code prefill losslessly by <code>3.33x</code> and halts runaway hallucination decode loops inside the enclave, cutting physical accelerator energy per verified solve to <strong><code>0.313 Wh</code></strong> across <code>714</code> public benchmark tasks (a <strong><code>53.5%</code> / <code>2.15x</code></strong> silicon energy reduction versus unconfined <code>120B</code> baselines, and <strong><code>69.6%</code> / <code>3.28x</code></strong> on Olympiad math). Higher verified economic output per kilowatt-hour directly widens the net operating income available for GPU debt service.</li>
+  </ol>
+
+  <h2 id="cryptographic-dscr">4. Formalizing Cryptographic Debt-Service Coverage (<code>cDSCR</code>)</h2>
+  <p>For a compute credit facility or GPU receivable securitization evaluated over accounting epoch <em>E</em>, let <code>r<sub>i</sub></code> denote each cleared execution receipt with settled payment <code>Paid<sub>i</sub></code>, deterministic signature/hash verification predicate <code>Verify<sub>Ed25519</sub>(r<sub>i</sub>) in {0, 1}</code>, and graph-derived non-Sybil payer independence weight <code>w<sub>sybil</sub>(payer<sub>i</sub>, G<sub>E</sub>) in [0, 1]</code> (which collapses toward <code>0</code> for self-dealing 2-wallet or multi-hop wash rings):</p>
+
+  <div class="eq-box">R<sub>organic</sub>(E) = &Sigma;<sub>i &isin; E</sub> [ Paid<sub>i</sub> &middot; Verify<sub>Ed25519</sub>(r<sub>i</sub>) &middot; w<sub>sybil</sub>(payer<sub>i</sub>, G<sub>E</sub>) ]</div>
+
+  <p>Combining verified organic revenue <code>R<sub>organic</sub>(E)</code> with physical facility energy consumption partitioned into productive verified solves <code>Wh<sub>verified</sub>(E)</code> and unutilized standby draw <code>Wh<sub>idle</sub>(E)</code> yields an auditable <strong>Cryptographic Debt-Service Coverage Ratio (<code>cDSCR</code>)</strong>:</p>
+
+  <div class="eq-box">cDSCR(E) = ( R<sub>organic</sub>(E) - C<sub>power</sub>(Wh<sub>verified</sub>(E) + Wh<sub>idle</sub>(E)) - C<sub>ops</sub>(E) ) / DebtService(E)</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Underwriting Dimension</th>
+        <th>Legacy Neocloud Borrower Reporting</th>
+        <th>Hardware-Attested Paxiom Clearing Tape</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Revenue Authenticity</strong></td>
+        <td>Self-reported CSV invoices or raw on-chain transfer sums (vulnerable to circular wash loops).</td>
+        <td class="sec-win">Sybil-adjusted <code>R<sub>organic</sub>(E)</code> backed by per-call <code>Ed25519</code> receipts and payer-diversity proofs.</td>
+      </tr>
+      <tr>
+        <td><strong>Proof of SLA Delivery</strong></td>
+        <td>Aggregate uptime claims; silent <code>5xx</code> timeouts or degraded outputs invisible to lender.</td>
+        <td class="sec-win"><code>RFC 8785</code> canonical <code>outputHash</code> + schema projection bound to every settled payment.</td>
+      </tr>
+      <tr>
+        <td><strong>Enterprise Off-Take Eligibility</strong></td>
+        <td>Restricted by host-OS plaintext exposure on leveraged third-party bare metal.</td>
+        <td class="win"><code>AMD SEV-SNP</code> (<code>VMPL0</code>, <code>DEBUG=0</code>) blind clearing unlocks regulated enterprise workloads.</td>
+      </tr>
+      <tr>
+        <td><strong>Margin &amp; Energy Basis</strong></td>
+        <td>Commodity <code>$/1M tokens</code> racing toward marginal power cost; high idle base-load burn.</td>
+        <td class="win"><code>Wh / Verified Solve</code> (<code>0.313 Wh</code>, <code>2.15x</code> efficiency gain) + marginal standby monetization.</td>
+      </tr>
+      <tr>
+        <td><strong>Autonomous Spend Liability</strong></td>
+        <td><code>43.8% - 62.5%</code> prompt-injection wire hijack exposure blocks corporate agent budgets.</td>
+        <td class="sec-win">Pre-execution tool &amp; payment confinement (<code>0.0%</code> breach rate in <code>1.00 ms</code> enclave CPU).</td>
+      </tr>
+      <tr>
+        <td><strong>Third-Party Audit Cost</strong></td>
+        <td>Manual quarterly forensic accounting with high trust assumptions.</td>
+        <td class="sec-win"><code>$0.00</code> deterministic offline verification via MIT SDKs and <code>VirTEE/snpguest</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 id="honest-boundaries">5. Scope &amp; Honest Structural Boundaries</h2>
+  <p>Rigorous infrastructure finance requires stating clearly what cryptographic clearing proves and what still belongs to physical asset diligence:</p>
+  <ul>
+    <li><strong>Income-Statement Verification vs. Physical Asset Perfection:</strong> Hardware-attested receipts and Sybil-filtered clearing epochs eliminate <em>revenue fabrication, wash utilization, and silent SLA non-delivery</em>. They do not replace UCC-1 collateral filings, title verification against double-pledged GPU serial numbers, utility interconnection diligence, or physical property insurance against transformer or cooling failures.</li>
+    <li><strong>Off-Rail Bilateral Contracts:</strong> Workloads routed outside the enclave clearinghouse on private bilateral leases are not covered by enclave-minted receipts unless the operator instruments its gateway with open <code>paxiom.receipt.v0</code> signing and independent witness counter-attestation (<code>paxiom.witness.v0</code>).</li>
+    <li><strong>Hardware Root Lifecycle:</strong> Silicon attestation relies on AMD's <code>ARK -&gt; ASK -&gt; VLEK</code> certificate hierarchy and timely TCB microcode patching, which auditors can inspect directly from the raw <code>1,184</code>-byte binary attestation report without trusting Paxiom software.</li>
+  </ul>
+
+  <h2 id="verification">6. Independent Zero-Trust Reproduction (<code>$0.00</code>)</h2>
+  <p>Credit analysts, infrastructure engineers, and technical auditors can verify every silicon, market-baseline, and receipt primitive cited in this note offline in under two minutes:</p>
+
+<pre><code># 1. Inspect the 580-day (247.8M-tx, 3,925-domain) empirical wash &amp; receipt baseline:
+curl -s https://api.paxiom.org/v1/ratings/summary | jq .
+
+# 2. Verify Paxiom's live AMD EPYC Milan SEV-SNP (VMPL0, DEBUG=0) silicon report offline
+#    using Red Hat &amp; AMD's official Rust verifier (zero Paxiom verification code):
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+snpguest verify certs ./snp-bundle
+snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
+
+# 3. Recompute all 2,856 4-model benchmark &amp; Wh/Verified-Solve energy rows from 1,566 Ed25519 receipts:
+git clone --depth 1 https://github.com/k-luecke/monad-1-verifiable-benchmarks.git
+cd monad-1-verifiable-benchmarks &amp;&amp; node verify_all_receipts.mjs &amp;&amp; node verify_lossless_compaction.mjs</code></pre>
+</article>
+
+<footer class="foot">
+  <div>&copy; 2026 Driftbound Labs LLC &middot; <a href="/whitepaper.html">Release Whitepaper</a> &middot; <a href="/energy.html">Energy Standard</a> &middot; <a href="/confinement.html">Confinement Paper</a></div>
+  <div><a href="/receipts.html">Receipt Spec</a> &middot; <a href="/verify.html">Offline Inspector</a> &middot; <a href="/contact.html">kyle@paxiom.org</a></div>
+</footer>
+</body>
+</html>
