@@ -1529,7 +1529,7 @@ test('Dual Card/Apple Pay + Base USDC checkout parity: 1:1 margin-safe packs, Mo
   for (const usd of ['1', '5', '25', '100']) {
     assert.ok(cloudHtml.includes(`data-buy-pack-usd="${usd}"`), `Missing $${usd} MetaMask button in cloud.html`);
   }
-  assert.ok(indexHtml.includes('Get Instant OPENAI_API_KEY (Card / Apple Pay / USDC)'));
+  assert.ok(indexHtml.includes('Get API Key or Pay Per Call'));
   assert.ok(cloudHtml.includes('https://whatagentsbuy.com/p/paxiom-checked'));
 });
 
