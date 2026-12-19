@@ -78,6 +78,9 @@ footer a { color: var(--muted); }
   td:first-child { white-space: normal; padding-right: 12px; }
   .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
 }
+
+.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap table { min-width: 560px; }
 </style>
 </head>
 <body>
@@ -89,15 +92,12 @@ footer a { color: var(--muted); }
       <span>Paxiom</span>
     </a>
     <nav class="topnav" aria-label="Primary">
-      <a href="/receipts.html">Specification</a>
-      <a href="/verify.html">Inspector</a>
-      <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
       <a href="/benchmarks.html">Benchmarks</a>
-      <a href="/whitepaper.html">Whitepaper</a>
-      <a href="/trust-states.html" class="active">Trust States</a>
-      <a href="/contact.html">Contact</a>
-      <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
+      <a href="/research.html">Research</a>
+      <a href="/api.html" class="active">API &amp; Spec</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
     </nav>
   </div>
 </header>
@@ -117,7 +117,7 @@ footer a { color: var(--muted); }
 
   <section class="sec">
     <h2>1. All Sixteen Trust States</h2>
-    <table>
+    <div class="table-wrap"><table>
       <thead><tr><th>Trust State</th><th>Meaning</th></tr></thead>
       <tbody>
         <tr><td><code>verified</code></td><td>Everything the offline verifier can check passed, optional signer pinning matched, and settlement is either counter-attested by a trusted verifier key or not an unconfirmed on-chain claim.</td></tr>
@@ -137,7 +137,7 @@ footer a { color: var(--muted); }
         <tr><td><code>expired</code></td><td><code>expiresAt</code> is present and in the past relative to verifier evaluation time.</td></tr>
         <tr><td><code>error</code></td><td>The verifier encountered an unexpected runtime failure (for example, nesting depth &gt; 256 or I/O error).</td></tr>
       </tbody>
-    </table>
+    </table></div>
   </section>
 
   <section class="sec">
@@ -166,7 +166,7 @@ footer a { color: var(--muted); }
 
   <section class="sec" style="border-bottom:0;padding-bottom:16px;">
     <h2>3. Conformance Test Vectors &amp; Diagnostics</h2>
-    <table>
+    <div class="table-wrap"><table>
       <thead><tr><th>Receipt Fixture</th><th>Output Supplied</th><th>Expected Trust State</th></tr></thead>
       <tbody>
         <tr><td><code>valid.receipt.json</code></td><td><code>valid.output.json</code></td><td><code>verified</code></td></tr>
@@ -174,7 +174,7 @@ footer a { color: var(--muted); }
         <tr><td><code>valid.receipt.json</code></td><td><em>(none)</em></td><td><code>valid_signature_only</code></td></tr>
         <tr><td><code>settlement-claimed-not-checked.receipt.json</code></td><td><code>valid.output.json</code></td><td><code>settlement_claimed_not_checked</code></td></tr>
       </tbody>
-    </table>
+    </table></div>
 <pre>{
   "trustState": "settlement_claimed_not_checked",
   "checks": {
@@ -191,12 +191,14 @@ footer a { color: var(--muted); }
   </section>
 
   <footer>
-    <div>Paxiom &middot; Maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
     <div>
-      <a href="/">Home</a> &middot;
+      <a href="/cloud.html">Cloud</a> &middot;
+      <a href="/benchmarks.html">Benchmarks</a> &middot;
+      <a href="/research.html">Research</a> &middot;
       <a href="/receipts.html">Spec</a> &middot;
-      <a href="/canonicalization.html">Canonicalization</a> &middot;
       <a href="/api.html">API</a> &middot;
+      <a href="/verify.html">Inspector</a> &middot;
       <a href="/contact.html">Contact</a>
     </div>
   </footer>

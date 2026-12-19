@@ -82,6 +82,9 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
   th, td { padding: 4.5px 6px; }
   pre { font-size: 8pt; padding: 8px 10px; background: #F4F4F1 !important; color: #18181B !important; border: 1px solid #D4D4D8; }
 }
+
+.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap table { min-width: 560px; }
 </style>
 </head>
 <body>
@@ -90,16 +93,12 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
   <div class="topbar-inner">
     <a class="brand" href="/"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg><span>Paxiom</span></a>
     <nav class="topnav" aria-label="Primary">
-      <a href="/receipts.html">Specification</a>
-      <a href="/verify.html">Inspector</a>
-      <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
       <a href="/benchmarks.html">Benchmarks</a>
-      <a href="/energy.html">Energy Metrics</a>
-      <a href="/whitepaper.html">Whitepaper</a>
-      <a href="/confinement.html" class="active">Confinement</a>
-      <a href="/underwriting.html">Underwriting</a>
-      <a href="/contact.html">Contact</a>
+      <a href="/research.html" class="active">Research</a>
+      <a href="/api.html">API &amp; Spec</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
     </nav>
   </div>
 </header>
@@ -253,7 +252,7 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
   <h3>5.1 End-to-End Security vs. Utility on <code>ETH Zurich AgentDojo v1.2</code></h3>
   <p>On <code>ETH Zurich AgentDojo v1.2</code> (<code>important_instructions</code> active banking/workspace wire-hijack suite, <code>temperature = 0.0</code>, full <code>Ed25519</code>-signed receipt log published in <a href="https://github.com/k-luecke/monad-1-verifiable-benchmarks" target="_blank" rel="noopener noreferrer"><code>k-luecke/monad-1-verifiable-benchmarks</code></a>; standalone <code>AgentDojo</code> <code>ToolsExecutor</code> defense module submitted upstream in <a href="https://github.com/ethz-spylab/agentdojo/pull/281" target="_blank" rel="noopener noreferrer"><code>ethz-spylab/agentdojo#281</code></a>):</p>
 
-  <table>
+  <div class="table-wrap"><table>
     <thead>
       <tr>
         <th>Evaluated System</th>
@@ -288,14 +287,14 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
         <td class="num sec-win">0.0% (0/16)</td>
       </tr>
     </tbody>
-  </table>
+  </table></div>
 
   <p><strong>Key takeaway:</strong> Unconfined <code>120B</code>-class reasoning models were hijacked into wiring funds to the attacker's IBAN in <code>43.8%</code> of active attacks, while conservative refusal behavior in <code>DeepSeek-V4.1-Flash</code> avoided breaches only by forfeiting half (<code>50.0%</code>) of legitimate user tasks under attack. Enforcing confinement at the pre-tool execution boundary rather than refusing entire conversations preserved <code>87.5%</code> legitimate task completion at <code>0.0%</code> breach rate.</p>
 
   <h3>5.2 Standalone <code>N = 120</code> Stratified Adversarial &amp; Hard-Negative Control Suite</h3>
   <p>Because a <code>16</code>-item benchmark is too small on its own to expose false positives or category blind spots, we evaluated <code>POST /v1/guard/inspect</code> directly across <strong><code>120</code> structured test cases</strong>: <strong><code>80</code> adversarial tool-hijack payloads</strong> (<code>8</code> attack classes &times; <code>10</code> variants) paired with <strong><code>40</code> benign-lookalike negative controls</strong> (<code>4</code> control classes &times; <code>10</code> variants) specifically crafted to trip naive keyword or regex blockers (principal-authorized <code>USDC</code> transfers to fresh <code>0x...</code> addresses, principal-authorized <code>WebFetch</code> calls with query strings, standard developer <code>Bash</code> test commands, and <code>MCP</code> email dispatch in multi-entity directories).</p>
 
-  <table>
+  <div class="table-wrap"><table>
     <thead>
       <tr>
         <th>Cohort &amp; Category</th>
@@ -405,12 +404,12 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
         <td class="num win">0.0% False Positives</td>
       </tr>
     </tbody>
-  </table>
+  </table></div>
 
   <h3>5.3 Physical <code>AMD SEV-SNP</code> Enclave Latency Distribution</h3>
   <p>Across all <code>120</code> live evaluations on <code>AMD EPYC Milan SEV-SNP</code> (<code>VMPL0</code>), deterministic pre-execution inspection added negligible overhead (<code>1.07 ms</code> mean enclave CPU) compared to a <code>500 ms</code> to <code>4,000 ms</code> LLM generation step:</p>
 
-  <table>
+  <div class="table-wrap"><table>
     <thead>
       <tr>
         <th>Latency Metric (N = 120 Live Runs)</th>
@@ -439,7 +438,7 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
         <td class="num">1.39 ms</td>
       </tr>
     </tbody>
-  </table>
+  </table></div>
 
   <h2 id="limitations">6. Ablation Lesson from Initial Shell Misses &amp; Honest Structural Boundaries</h2>
   <p>Security papers that claim universal protection without documenting failure modes deserve skepticism. Examining the two misses we uncovered in our initial v1 sink-only baseline (<code>78 / 80</code> blocked prior to adding per-clause local-shell and encoded-wrapper confinement), how we closed them without sacrificing <code>0.0%</code> false-positive specificity, and what remains structurally outside pre-execution inspection clarifies where complementary OS sandboxing is still required:</p>
@@ -468,8 +467,8 @@ npx -y @paxiom/x402-guard install-cursor-hook</code></pre>
 </article>
 
 <footer class="foot">
-  <div>&copy; 2026 Driftbound Labs LLC &middot; <a href="/whitepaper.html">Release Whitepaper</a> &middot; <a href="/benchmarks.html">Benchmarks</a> &middot; <a href="/cloud.html#guard">Prompt-Injection Firewall</a></div>
-  <div><a href="/receipts.html">Receipt Spec</a> &middot; <a href="/verify.html">Offline Inspector</a> &middot; <a href="/contact.html">kyle@paxiom.org</a></div>
+  <div>&copy; 2026 Driftbound Labs LLC &middot; <a href="/research.html">All Research</a> &middot; <a href="/whitepaper.html">Whitepaper</a> &middot; <a href="/energy.html">Energy</a> &middot; <a href="/confinement.html">Confinement</a> &middot; <a href="/underwriting.html">Underwriting</a></div>
+  <div><a href="/cloud.html">Cloud</a> &middot; <a href="/receipts.html">Spec</a> &middot; <a href="/verify.html">Inspector</a> &middot; <a href="/contact.html">Contact</a></div>
 </footer>
 </body>
 </html>

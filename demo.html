@@ -176,6 +176,9 @@ footer {
   td:first-child { white-space: normal; }
   .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
 }
+
+.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap table { min-width: 560px; }
 </style>
 </head>
 <body>
@@ -188,13 +191,12 @@ footer {
       <span>Paxiom</span>
     </a>
     <nav class="topnav" aria-label="Primary">
-      <a href="/receipts.html">Specification</a>
-      <a href="/verify.html">Inspector</a>
-      <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
-      <a href="/trust-states.html">Trust States</a>
-      <a href="/contact.html">Contact</a>
-      <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
+      <a href="/benchmarks.html">Benchmarks</a>
+      <a href="/research.html">Research</a>
+      <a href="/api.html">API &amp; Spec</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
     </nav>
   </div>
 </header>
@@ -225,7 +227,7 @@ footer {
 
   <section class="sec">
     <h2>Walkthrough Chapters &amp; Verification Links</h2>
-    <table>
+    <div class="table-wrap"><table>
       <thead>
         <tr>
           <th>Timestamp</th>
@@ -260,7 +262,7 @@ footer {
           <td>Zero-contract-change Schema 0 calldata suffix attribution for registered Base Builder Codes <code>bc_vcj18amu</code> (Treasury <code>0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4</code>) and <code>bc_ahisffch</code> (Prototyping <code>0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3</code>).</td>
         </tr>
       </tbody>
-    </table>
+    </table></div>
   </section>
 
   <footer>

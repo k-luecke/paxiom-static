@@ -94,6 +94,9 @@ footer a { color: var(--muted); }
   td:first-child { white-space: normal; padding-right: 12px; }
   .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
 }
+
+.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap table { min-width: 560px; }
 </style>
 </head>
 <body>
@@ -105,15 +108,12 @@ footer a { color: var(--muted); }
       <span>Paxiom</span>
     </a>
     <nav class="topnav" aria-label="Primary">
-      <a href="/receipts.html" class="active">Specification</a>
-      <a href="/verify.html">Inspector</a>
-      <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
       <a href="/benchmarks.html">Benchmarks</a>
-      <a href="/whitepaper.html">Whitepaper</a>
-      <a href="/trust-states.html">Trust States</a>
-      <a href="/contact.html">Contact</a>
-      <a href="https://github.com/k-luecke/paxiom-static/tree/main/standards/receipts/v0">GitHub</a>
+      <a href="/research.html">Research</a>
+      <a href="/api.html" class="active">API &amp; Spec</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
     </nav>
   </div>
 </header>
@@ -221,7 +221,7 @@ pip install paxiom-receipts</pre>
 
   <section class="sec" style="border-bottom:0;padding-bottom:16px;">
     <h2>Schemas &amp; Conformance Artifacts</h2>
-    <table>
+    <div class="table-wrap"><table>
       <thead><tr><th>Artifact</th><th>Description</th></tr></thead>
       <tbody>
         <tr><td><a href="https://www.npmjs.com/package/@paxiom/receipts">@paxiom/receipts (npm)</a></td><td>Node, TypeScript, and Edge WebCrypto SDK (<code>v0.7.2</code>), dual <code>x402</code>/<code>MPP</code> middleware, spend firewall (<code>/guard</code>), MPT proofs (<code>/proofs</code>), CLI, and MCP.</td></tr>
@@ -234,16 +234,18 @@ pip install paxiom-receipts</pre>
         <tr><td><a href="/standards/receipts/v0/examples/valid.receipt.json">Example Signed Receipt</a></td><td>Official Ed25519 conformance test fixture.</td></tr>
         <tr><td><a href="/llms.txt">llms.txt</a></td><td>Agent-facing specification summary and explicit claim boundaries.</td></tr>
       </tbody>
-    </table>
+    </table></div>
   </section>
 
   <footer>
-    <div>Paxiom &middot; Maintained by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
     <div>
-      <a href="/">Home</a> &middot;
-      <a href="/verify.html">Inspector</a> &middot;
-      <a href="/api.html">API</a> &middot;
       <a href="/cloud.html">Cloud</a> &middot;
+      <a href="/benchmarks.html">Benchmarks</a> &middot;
+      <a href="/research.html">Research</a> &middot;
+      <a href="/receipts.html">Spec</a> &middot;
+      <a href="/api.html">API</a> &middot;
+      <a href="/verify.html">Inspector</a> &middot;
       <a href="/contact.html">Contact</a>
     </div>
   </footer>

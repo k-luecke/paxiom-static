@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://paxiom.org/</loc></url>
+  <url><loc>https://paxiom.org/cloud.html</loc></url>
+  <url><loc>https://paxiom.org/benchmarks.html</loc></url>
+  <url><loc>https://paxiom.org/research.html</loc></url>
+  <url><loc>https://paxiom.org/api.html</loc></url>
   <url><loc>https://paxiom.org/receipts.html</loc></url>
   <url><loc>https://paxiom.org/verify.html</loc></url>
-  <url><loc>https://paxiom.org/api.html</loc></url>
-  <url><loc>https://paxiom.org/cloud.html</loc></url>
   <url><loc>https://paxiom.org/trust-states.html</loc></url>
   <url><loc>https://paxiom.org/canonicalization.html</loc></url>
-  <url><loc>https://paxiom.org/contact.html</loc></url>
-  <url><loc>https://paxiom.org/demo.html</loc></url>
-  <url><loc>https://paxiom.org/benchmarks.html</loc></url>
   <url><loc>https://paxiom.org/whitepaper.html</loc></url>
   <url><loc>https://paxiom.org/confinement.html</loc></url>
+  <url><loc>https://paxiom.org/energy.html</loc></url>
   <url><loc>https://paxiom.org/underwriting.html</loc></url>
+  <url><loc>https://paxiom.org/contact.html</loc></url>
+  <url><loc>https://paxiom.org/demo.html</loc></url>
 </urlset>

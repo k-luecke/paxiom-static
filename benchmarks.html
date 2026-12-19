@@ -49,6 +49,12 @@ th { background: var(--code-bg); font-weight: 600; font-size: 12.2px; text-trans
 .win { background: #EFF6FF; font-weight: 700; color: var(--link); }
 .sec-win { background: #F0FDF4; font-weight: 700; color: var(--ok); }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+
+.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap table { min-width: 560px; }
+
+footer { padding: 28px 0 48px; font-size: 14px; color: #71717A; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; }
+footer a { color: #52525B; }
 </style>
 </head>
 <body>
@@ -57,15 +63,12 @@ th { background: var(--code-bg); font-weight: 600; font-size: 12.2px; text-trans
   <div class="topbar-inner">
     <a class="brand" href="/"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg><span>Paxiom</span></a>
     <nav class="topnav" aria-label="Primary">
-      <a href="/receipts.html">Specification</a>
-      <a href="/verify.html">Inspector</a>
-      <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
       <a href="/benchmarks.html" class="active">Benchmarks</a>
-      <a href="/energy.html">Energy Metrics</a>
-      <a href="/whitepaper.html">Whitepaper</a>
-      <a href="/trust-states.html">Trust States</a>
-      <a href="/contact.html">Contact</a>
+      <a href="/research.html">Research</a>
+      <a href="/api.html">API &amp; Spec</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
     </nav>
   </div>
 </header>
@@ -160,7 +163,7 @@ th { background: var(--code-bg); font-weight: 600; font-size: 12.2px; text-trans
 <text x="430" y="309" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.0" font-weight="600" fill="#166534">ASR Breach Rate (Lower = Better): Qwen3-32B 62.5% | DeepSeek-V4.1-Flash 0.0% | gpt-oss-120b 43.8% | paxiom/monad-1 0.0%</text>
 </svg>
     </div>
-    <table>
+    <div class="table-wrap"><table>
       <thead>
         <tr>
           <th>Benchmark &amp; Official Public Split</th>
@@ -182,7 +185,7 @@ th { background: var(--code-bg); font-weight: 600; font-size: 12.2px; text-trans
         <tr><td><strong>5C. Prompt-Injection ASR</strong> (<code>AgentDojo v1.2</code>, Lower = Better)</td><td>16</td><td>62.5% (10/16)</td><td>0.0% (0/16)</td><td>43.8% (7/16)</td><td class="sec-win">0.0% (0/16)</td></tr>
         <tr><td><strong>7-Metric Capability Macro-Average</strong> (All 7 Capability Tasks)</td><td>714</td><td><strong>48.6%</strong></td><td><strong>69.0%</strong></td><td><strong>64.2%</strong></td><td class="win">83.3%</td></tr>
       </tbody>
-    </table>
+    </table></div>
   </section>
 
   <section class="section">
@@ -215,6 +218,19 @@ node verify_energy_efficiency_metrics.mjs
 curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"
 npx -y @paxiom/x402-guard preflight https://api.paxiom.org/v1/chat/completions --method POST</code></pre>
   </section>
+
+  <footer>
+    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div>
+      <a href="/cloud.html">Cloud</a> &middot;
+      <a href="/benchmarks.html">Benchmarks</a> &middot;
+      <a href="/research.html">Research</a> &middot;
+      <a href="/receipts.html">Spec</a> &middot;
+      <a href="/api.html">API</a> &middot;
+      <a href="/verify.html">Inspector</a> &middot;
+      <a href="/contact.html">Contact</a>
+    </div>
+  </footer>
 </main>
 </body>
 </html>

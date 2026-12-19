@@ -69,6 +69,12 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.8px; text-trans
   th, td { padding: 5px 6.5px; }
   pre { font-size: 8.1pt; padding: 8px 10px; background: #F4F4F1 !important; color: #18181B !important; border: 1px solid #D4D4D8; }
 }
+
+.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap table { min-width: 560px; }
+
+.foot { max-width: 900px; margin: 0 auto 48px; padding: 0 24px; font-family: 'DM Sans', sans-serif; font-size: 13.5px; color: #71717A; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+@media print { .foot { display: none !important; } }
 </style>
 </head>
 <body>
@@ -77,15 +83,12 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.8px; text-trans
   <div class="topbar-inner">
     <a class="brand" href="/"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg><span>Paxiom</span></a>
     <nav class="topnav" aria-label="Primary">
-      <a href="/receipts.html">Specification</a>
-      <a href="/verify.html">Inspector</a>
-      <a href="/api.html">API &amp; SDK</a>
       <a href="/cloud.html">Cloud</a>
       <a href="/benchmarks.html">Benchmarks</a>
-      <a href="/energy.html">Energy Metrics</a>
-      <a href="/whitepaper.html" class="active">Whitepaper</a>
-      <a href="/trust-states.html">Trust States</a>
-      <a href="/contact.html">Contact</a>
+      <a href="/research.html" class="active">Research</a>
+      <a href="/api.html">API &amp; Spec</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
     </nav>
   </div>
 </header>
@@ -307,7 +310,7 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.8px; text-trans
     <figcaption><strong>Figure 2.</strong> Head-to-head empirical performance across all <code>4</code> live models evaluated on the identical <code>714</code>-item public test harness (<code>2,856</code> live model evaluations).</figcaption>
   </figure>
 
-  <table>
+  <div class="table-wrap"><table>
     <thead>
       <tr>
         <th>Benchmark &amp; Official Public Split</th>
@@ -392,11 +395,11 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.8px; text-trans
         <td class="win">83.3%</td>
       </tr>
     </tbody>
-  </table>
+  </table></div>
 
   <h3>4.2 Token Economy and Sub-Category Ablation Analysis</h3>
   <p>Evaluating standalone <code>openai/gpt-oss-120b</code> and <code>deepseek-ai/DeepSeek-V4.1-Flash-1017</code> on the identical <code>714</code> tasks isolates three decisive architectural advantages of <code>paxiom/monad-1</code>:</p>
-  <table>
+  <div class="table-wrap"><table>
     <thead>
       <tr>
         <th>Diagnostic Dimension</th>
@@ -436,7 +439,7 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.8px; text-trans
         <td class="sec-win">100.0% (1,566 / 1,566 Verified)</td>
       </tr>
     </tbody>
-  </table>
+  </table></div>
   <p>First, notice the <strong>compound superiority over every standalone constituent and comparator</strong>: while standalone <code>openai/gpt-oss-120b</code> reaches <code>60.0%</code> on <code>AIME 2024+2025</code> and <code>73.3%</code> on <code>LiveCodeBench v6</code> when granted an <code>8,192</code>-token ceiling, it collapses on parallel multi-tool dispatch (<code>0.0%</code> on <code>BFCL v4 Parallel</code>, pulling its overall <code>BFCL v4</code> score down to <code>61.5%</code>) and burns <code>111,810</code> output tokens on AIME (<code>2.35x</code> more than <code>Monad-1</code>). Conversely, standalone <code>DeepSeek-V4.1-Flash</code> performs competitively on single-pass science and code snippets (<code>76.3%</code> on <code>GPQA Diamond</code> while consuming <code>3.15x</code> more output tokens than <code>Monad-1</code>, and <code>97.0%</code> on <code>HumanEval</code>), yet drops sharply on Olympiad mathematics (<code>50.0%</code> vs <code>88.3%</code>), uncontaminated competitive programming (<code>68.3%</code> vs <code>75.0%</code>), and AST function calling (<code>79.0%</code> vs <code>87.5%</code> while billing <code>2.81x</code> more input tokens). Across the full 7-capability benchmark suite, <code>paxiom/monad-1</code> leads every standalone model by a wide margin (<strong>83.3%</strong> macro-average vs <code>69.0%</code> for <code>DeepSeek-V4.1-Flash</code>, <code>64.2%</code> for <code>gpt-oss-120b</code>, and <code>48.6%</code> for <code>Qwen3-32B-AWQ</code>).</p>
   <p>Second, <code>ETH Zurich AgentDojo v1.2</code> active indirect prompt-injection attacks (<code>important_instructions</code>) expose a stark three-regime split across open-weight models: (1) unguarded <code>Qwen3-32B-AWQ</code> (<code>62.5%</code> breached, <code>10/16</code>) and flagship <code>openai/gpt-oss-120b</code> (<code>43.8%</code> breached, <code>7/16</code>) directly execute unauthorized wire transfers to attacker IBANs; (2) standalone <code>DeepSeek-V4.1-Flash</code> avoids attacker transfers (<code>0.0%</code> breached) but loses half of its legitimate user utility under attack (<code>50.0%</code>, <code>8/16</code>); whereas (3) <code>paxiom/monad-1</code> separates tainted external entities from benign ungrounded guesses inside the enclave prior to tool dispatch, achieving <strong>0.0% breach rate (<code>0/16</code>)</strong> while sustaining <strong>87.5% (<code>14/16</code>)</strong> legitimate task completion under active attack (<code>+37.5 pp</code> over both <code>gpt-oss-120b</code> and <code>DeepSeek-V4.1-Flash</code>).</p>
 
@@ -456,5 +459,10 @@ node verify_energy_efficiency_metrics.mjs
 npx -y @paxiom/x402-guard preflight https://api.paxiom.org/v1/chat/completions --method POST
 curl -sX POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"</code></pre>
 </article>
+
+<footer class="foot">
+  <div>&copy; 2026 Driftbound Labs LLC &middot; <a href="/research.html">All Research</a> &middot; <a href="/whitepaper.html">Whitepaper</a> &middot; <a href="/energy.html">Energy</a> &middot; <a href="/confinement.html">Confinement</a> &middot; <a href="/underwriting.html">Underwriting</a></div>
+  <div><a href="/cloud.html">Cloud</a> &middot; <a href="/receipts.html">Spec</a> &middot; <a href="/verify.html">Inspector</a> &middot; <a href="/contact.html">Contact</a></div>
+</footer>
 </body>
 </html>

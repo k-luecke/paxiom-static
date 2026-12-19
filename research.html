@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Research, Standards &amp; Independent Audits | Paxiom</title>
+<meta name="description" content="Technical publications, protocol specifications, thermodynamic compute standards, and third-party audits from Paxiom and Driftbound Labs LLC.">
+<meta property="og:title" content="Paxiom Research, Standards &amp; Independent Audits">
+<meta property="og:description" content="Neocloud GPU credit underwriting, AMD SEV-SNP pre-execution tool confinement, Wh/Verified-Solve energy benchmarks, and the paxiom.receipt.v0 specification.">
+<meta property="og:url" content="https://paxiom.org/research.html">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<link rel="canonical" href="https://paxiom.org/research.html">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #FAFAF8; --ink: #18181B; --muted: #52525B; --faint: #71717A;
+  --line: #E4E4E7; --card-bg: #FFFFFF; --code-bg: #F4F4F1;
+  --pre-bg: #18181B; --pre-ink: #E4E4E7; --link: #1E3A8A; --ok: #166534;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--ink); font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 16px; line-height: 1.62; -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--ink); }
+code, pre { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code { font-size: 0.87em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; color: var(--ink); }
+.wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+.topbar { border-bottom: 1px solid var(--line); }
+.topbar-inner { max-width: 960px; margin: 0 auto; padding: 18px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 17px; letter-spacing: -0.01em; }
+.brand svg { width: 22px; height: 22px; display: block; }
+.topnav { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 14.5px; }
+.topnav a { color: var(--muted); text-decoration: none; }
+.topnav a.active { color: var(--ink); font-weight: 600; text-decoration: underline; }
+.topnav a:hover { color: var(--ink); text-decoration: underline; }
+.intro { padding: 48px 0 34px; border-bottom: 1px solid var(--line); }
+.eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--faint); margin-bottom: 10px; }
+.intro h1 { font-size: clamp(26px, 3.6vw, 36px); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; margin-bottom: 14px; }
+.intro p { font-size: 17px; color: var(--muted); max-width: 70ch; }
+.sec { padding: 38px 0; border-bottom: 1px solid var(--line); }
+.sec h2 { font-size: 20px; font-weight: 700; margin-bottom: 16px; }
+.paper-list { display: flex; flex-direction: column; gap: 16px; }
+.paper-card { background: var(--card-bg); border: 1px solid var(--line); border-radius: 6px; padding: 22px 24px; }
+.paper-meta { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); margin-bottom: 6px; }
+.paper-card h3 { font-size: 18px; font-weight: 700; margin-bottom: 8px; line-height: 1.3; }
+.paper-card p { font-size: 15px; color: var(--muted); margin-bottom: 12px; max-width: 76ch; }
+.paper-links { display: flex; flex-wrap: wrap; gap: 14px; font-size: 14px; font-weight: 600; }
+pre { background: var(--pre-bg); color: var(--pre-ink); padding: 15px 16px; border-radius: 5px; font-size: 12.5px; line-height: 1.56; overflow-x: auto; margin-top: 12px; }
+pre .c { color: #A1A1AA; }
+footer { padding: 28px 0 48px; font-size: 14px; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; }
+footer a { color: var(--muted); }
+@media (max-width: 520px) { .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; } .paper-card { padding: 18px; } }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="paxiom-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square"><circle cx="50" cy="50" r="40"/><path d="M50 14 L76 64 L24 64 Z"/><line x1="50" y1="30" x2="50" y2="80"/><line x1="38" y1="80" x2="62" y2="80"/><circle cx="50" cy="30" r="3.5" fill="currentColor" stroke="none"/></symbol></svg>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg>
+      <span>Paxiom</span>
+    </a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="/cloud.html">Cloud</a>
+      <a href="/benchmarks.html">Benchmarks</a>
+      <a href="/research.html" class="active">Research</a>
+      <a href="/api.html">API &amp; Spec</a>
+      <a href="/verify.html">Inspector</a>
+      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <section class="intro">
+    <div class="eyebrow">Paxiom Technical Publications &middot; Open Specifications &middot; Empirical Datasets</div>
+    <h1>Research, Standards &amp; Independent Audits.</h1>
+    <p>Technical papers and reproducible empirical datasets examining neocloud GPU credit underwriting, hardware-encrypted inference clearing, pre-execution agent confinement, and thermodynamic compute yield.</p>
+  </section>
+
+  <section class="sec">
+    <h2>1. Research Papers &amp; Systems Essays</h2>
+    <div class="paper-list">
+      <article class="paper-card">
+        <div class="paper-meta">Systems &amp; Infrastructure Credit Essay &middot; December 19, 2026 &middot; Kyle W. Luecke</div>
+        <h3><a href="/underwriting.html">Neocloud GPU Debt, Retirement Money, and the Missing Clearinghouse for Compute</a></h3>
+        <p>Examines the three-layer collateral, credit-wrap, and Residual Value Insurance (RVI) reinsurance stack backing tens of billions in neocloud GPU SPV debt; traces insurer ($1.21T NAIC), pension (17%-24%), and newly opened 401(k) ERISA safe-harbor exposure; models why fixed loan math forces workloads onto low-cost power; and reports findings from reconstructing all 247.8 million settled HTTP 402 (x402) transactions across 3,925 domains.</p>
+        <div class="paper-links">
+          <a href="/underwriting.html">Read Full Essay</a>
+          <a href="https://api.paxiom.org/v1/ratings/summary">Inspect 247.8M-Tx Dataset Summary (JSON)</a>
+        </div>
+      </article>
+
+      <article class="paper-card">
+        <div class="paper-meta">Security &amp; Confinement Research Report &middot; December 18, 2026 &middot; Kyle W. Luecke</div>
+        <h3><a href="/confinement.html">Pre-Execution Tool-Call Confinement Inside Hardware-Encrypted Enclaves</a></h3>
+        <p>Formalizes why prompt-level classifiers fail against indirect prompt injection and nested tool_result smuggling, and evaluates deterministic causal parameter taint tracking inside AMD EPYC Milan SEV-SNP memory across ETH Zurich AgentDojo v1.2 (0.0% breach rate, 87.5% utility under attack) and an N = 120 live enclave adversarial suite (80/80 attacks blocked, 0.0% false positives, 1.00 ms median enclave CPU).</p>
+        <div class="paper-links">
+          <a href="/confinement.html">Read Research Paper</a>
+          <a href="/cloud.html#guard">Test Live AMD SEV-SNP Sandbox ($0.00)</a>
+        </div>
+      </article>
+
+      <article class="paper-card">
+        <div class="paper-meta">Thermodynamic Compute Standard &middot; December 2026 &middot; Paxiom Research</div>
+        <h3><a href="/energy.html">Watt-Hours per Verified Solve (Wh / Solve): Measuring Real Compute Yield</a></h3>
+        <p>Demonstrates why board-level NVIDIA DCGM wattage and raw tokens-per-second conflate useful work with hallucination retries and HBM thermal wear, establishing an Ed25519-attested energy yield metric (0.313 Wh per verified solve across 714 benchmark tasks, a 53.5% energy reduction).</p>
+        <div class="paper-links">
+          <a href="/energy.html">Read Energy Standard</a>
+          <a href="/benchmarks.html">View 4-Model Empirical Scorecard</a>
+        </div>
+      </article>
+
+      <article class="paper-card">
+        <div class="paper-meta">System Architecture Whitepaper &middot; December 2026 &middot; Driftbound Labs LLC</div>
+        <h3><a href="/whitepaper.html">Paxiom Release Whitepaper: AMD SEV-SNP Blind Clearing &amp; paxiom/monad-1</a></h3>
+        <p>End-to-end technical specification covering VMPL0 hardware memory encryption, X25519+AES-256-GCM client prompt sealing, 3.33x bit-exact lossless prompt compaction, actual-token credit settlement, and offline-verifiable delivery receipts.</p>
+        <div class="paper-links">
+          <a href="/whitepaper.html">Read HTML Whitepaper</a>
+          <a href="/whitepaper.pdf">Download PDF</a>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="sec" style="border-bottom:0;padding-bottom:16px;">
+    <h2>2. Protocol Specifications &amp; Independent Reproduction ($0.00)</h2>
+    <div class="paper-list">
+      <article class="paper-card">
+        <div class="paper-meta">Independent Third-Party Live Buyer Review &middot; December 2026</div>
+        <h3><a href="https://whatagentsbuy.com/p/paxiom-checked" target="_blank" rel="noopener noreferrer">What Agents Buy: Independent Live Settlement &amp; Receipt Audit (Grade A - Verified)</a></h3>
+        <p>Unannounced third-party Base Mainnet USDC wallet testing by Neil K. Patel verifying live HTTP 200 inference and guard delivery, published Ed25519 key discovery, and exact output-digest matching across production Paxiom endpoints.</p>
+        <div class="paper-links">
+          <a href="https://whatagentsbuy.com/p/paxiom-checked" target="_blank" rel="noopener noreferrer">Read External Audit</a>
+          <a href="/receipts.html">paxiom.receipt.v0 Spec</a>
+          <a href="/trust-states.html">16 Deterministic Trust States</a>
+          <a href="/canonicalization.html">RFC 8785 Canonicalization</a>
+        </div>
+      </article>
+    </div>
+
+<pre><span class="c"># Reproduce AMD SEV-SNP silicon attestation and all 1,566 Ed25519 benchmark receipts offline ($0.00):</span>
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
+git clone https://github.com/k-luecke/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
+node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl</pre>
+  </section>
+
+  <footer>
+    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div>
+      <a href="/cloud.html">Cloud</a> &middot;
+      <a href="/benchmarks.html">Benchmarks</a> &middot;
+      <a href="/research.html">Research</a> &middot;
+      <a href="/receipts.html">Spec</a> &middot;
+      <a href="/api.html">API</a> &middot;
+      <a href="/verify.html">Inspector</a> &middot;
+      <a href="/contact.html">Contact</a>
+    </div>
+  </footer>
+</main>
+</body>
+</html>

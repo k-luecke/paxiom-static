@@ -60,3 +60,5 @@ Paxiom operates two tightly coupled layers maintained by **Driftbound Labs LLC**
 - npm packages: https://www.npmjs.com/package/@paxiom/x402-guard & https://www.npmjs.com/package/@paxiom/receipts
 - PyPI packages: https://pypi.org/project/paxiom-x402-guard/ & https://pypi.org/project/paxiom-receipts/
 - Glama MCP Directory & Inspector: https://glama.ai/mcp/servers/k-luecke/paxiom-static | https://glama.ai/mcp/connectors/io.github.k-luecke/paxiom-receipts | https://glama.ai/mcp/inspector
+
+- Research & Audits Index: https://paxiom.org/research.html
