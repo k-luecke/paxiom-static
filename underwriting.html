@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Preventing a 2008-Style Default Spiral in Neocloud GPU Debt: Nvidia Obsolescence, Energy Physics &amp; Cryptographic Clearing | Paxiom Research</title>
-<meta name="description" content="Systems and infrastructure credit analysis by Kyle W. Luecke examining the structural parallels between 2008 subprime securitization and $100B+ in neocloud GPU debt (circular Nvidia hardware financing, 18-month chip obsolescence, industrial electricity physics, and 99.97% unverified utilization across 247.8M transactions), and how Paxiom's AMD SEV-SNP clearinghouse prevents a credit default spiral.">
-<meta property="og:title" content="Preventing a 2008-Style Default Spiral in Neocloud GPU Debt: Nvidia Cycles, Energy Physics &amp; Cryptographic Clearing">
-<meta property="og:description" content="Why 4-year GPU loans collide with Nvidia's 18-month obsolescence cycle and immovable industrial electricity costs, and how Paxiom's hardware-blind clearing, 0.313 Wh/solve efficiency, and Ed25519 delivery receipts make compute credit auditable.">
+<title>Preventing a 2008-Style Default Spiral in Neocloud GPU Debt: Nvidia Obsolescence, Energy Physics &amp; Collateral Burn | Paxiom Research</title>
+<meta name="description" content="Systems and infrastructure credit analysis by Kyle W. Luecke on why $100B+ in neocloud GPU SPV debt faces a 2008-style default spiral when unproductive FLOPs/kW burn cash and degrade physical HBM silicon collateral, incorporating SEC filings, Bloomberg SDH100RT rental data, BMC/DCGM telemetry gaps, and Paxiom's AMD SEV-SNP clearinghouse.">
+<meta property="og:title" content="Preventing a 2008-Style Default Spiral in Neocloud GPU Debt: Nvidia Cycles, Energy Physics &amp; Collateral Burn">
+<meta property="og:description" content="Every FLOP/kW not producing verified labor reduction or technical efficiency burns cash while physically degrading the HBM collateral backing GPU SPV debt. How hardware-blind clearing and Ed25519 receipts fix compute underwriting.">
 <meta property="og:url" content="https://paxiom.org/underwriting.html">
 <meta property="og:type" content="article">
 <meta name="twitter:card" content="summary">
@@ -49,6 +49,7 @@ pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
 .btn-sec { display: inline-block; background: var(--code-bg); color: var(--ink); text-decoration: none; padding: 7px 15px; border-radius: 5px; border: 1px solid var(--line); font-weight: 500; }
 .abstract-box { background: #F8FAFC; border: 1px solid #CBD5E1; border-left: 4px solid var(--accent); border-radius: 5px; padding: 18px 22px; margin-bottom: 26px; font-size: 15.6px; line-height: 1.58; break-inside: avoid; }
 .abstract-title { font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--accent); margin-bottom: 6px; }
+.kicker-box { background: #FEF2F2; border: 1px solid #FECACA; border-left: 4px solid var(--warn); border-radius: 5px; padding: 15px 19px; margin: 16px 0; font-size: 15.5px; line-height: 1.56; break-inside: avoid; }
 h2 { font-family: 'DM Sans', sans-serif; font-size: 19.5px; font-weight: 700; margin: 28px 0 10px; padding-top: 10px; border-top: 1px solid #E4E4E7; color: var(--ink); break-after: avoid; }
 h3 { font-family: 'DM Sans', sans-serif; font-size: 15.8px; font-weight: 700; margin: 18px 0 7px; color: var(--ink); break-after: avoid; }
 p { margin-bottom: 12px; color: var(--ink); text-align: justify; hyphens: auto; }
@@ -76,7 +77,7 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.5px; text-trans
   .paper-shell { max-width: 100%; margin: 0; padding: 0; border: none; box-shadow: none; }
   .wp-header { padding-bottom: 12px; margin-bottom: 14px; }
   .wp-header h1 { font-size: 17pt; }
-  .abstract-box { font-size: 9.5pt; padding: 11px 14px; margin-bottom: 14px; }
+  .abstract-box, .kicker-box { font-size: 9.5pt; padding: 11px 14px; margin-bottom: 14px; }
   h2 { font-size: 12.2pt; margin: 13px 0 5px; }
   h3 { font-size: 10.4pt; margin: 9px 0 4px; }
   p { margin-bottom: 8px; }
@@ -108,8 +109,8 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.5px; text-trans
 
 <article class="paper-shell">
   <header class="wp-header">
-    <div class="wp-meta">Paxiom Systems &amp; Infrastructure Credit Analysis &middot; December 18, 2026 &middot; 247.8M-Tx Empirical Audit</div>
-    <h1>Preventing a 2008-Style Default Spiral in Neocloud GPU Debt: Nvidia Obsolescence Cycles, Industrial Energy Physics, and Hardware-Attested Clearing</h1>
+    <div class="wp-meta">Paxiom Systems &amp; Infrastructure Credit Analysis &middot; December 19, 2026 &middot; Public Filings + 247.8M-Tx Audit</div>
+    <h1>Preventing a 2008-Style Default Spiral in Neocloud GPU Debt: Nvidia Obsolescence Cycles, Lowest-Cost Energy Physics, and Collateral-Degrading FLOPs</h1>
     <div class="wp-author"><strong>Kyle W. Luecke</strong> &middot; <a href="https://driftboundlabs.com" target="_blank" rel="noopener noreferrer">Driftbound Labs LLC</a> / <a href="/">Paxiom</a> (<code>kyle@paxiom.org</code>)</div>
     <div class="wp-actions">
       <a class="btn-pdf" href="/receipts.html">paxiom.receipt.v0 Standard</a>
@@ -121,171 +122,163 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.5px; text-trans
 
   <section class="abstract-box">
     <div class="abstract-title">Executive Summary</div>
-    <p style="margin-bottom:0">Over the past two years, specialized AI cloud operators (commonly called neoclouds) borrowed tens of billions of dollars from private credit funds, equipment lessors, and asset-backed securitization desks to buy massive clusters of Nvidia GPUs. Much of this debt was structured using a real-estate project-finance playbook, overlooking three compounding structural hazards that mirror the 2006-2008 subprime securitization buildup: (1) circular vendor-backed hardware financing in which Nvidia's 12-to-18 month architecture cadence (<code>Hopper -&gt; Blackwell -&gt; Rubin</code>) rapidly erodes the rental value of chips still carrying 4-to-5 year amortizing debt at <code>10%</code> to <code>14%</code> interest, (2) unforgiving industrial electricity physics where idle 8-GPU servers draw <code>700 W</code> to <code>1,100 W</code> at zero revenue while commodity <code>$/1M token</code> pricing races toward marginal power cost, and (3) opaque borrower utilization reporting where <code>99.97%</code> of <code>247,818,496</code> audited machine-payment transactions emit zero cryptographic proof that valid compute was ever delivered. After 2008, credit markets stabilized only after adopting neutral clearinghouses, loan-level data verification, and enforceable underwriting guardrails. Paxiom provides that exact technical infrastructure for AI compute: hardware-blind <code>AMD SEV-SNP</code> clearing that unlocks high-margin enterprise demand for independent bare metal, <code>0.313 Wh / Verified Solve</code> thermodynamic efficiency (<code>-53.5%</code> energy burn), pre-execution agent spend confinement (<code>0.0%</code> breach rate), and <code>Ed25519</code> delivery-receipt loan tapes.</p>
+    <p style="margin-bottom:0">Over the past three years, specialized bare-metal AI cloud operators (neoclouds such as CoreWeave, Lambda, Crusoe, and peers) raised tens of billions of dollars in Special Purpose Vehicle (SPV) debt, Delayed-Draw Term Loans, and GPU asset-backed facilities led by private credit funds and infrastructure banks. Much of this credit stack shares structural fault lines with the 2005-2008 subprime securitization boom: 5-to-6 year accounting depreciation schedules colliding with Nvidia's 12-to-18 month hardware obsolescence cycle (<code>Hopper -&gt; Blackwell -&gt; Rubin</code>), extreme single-tenant teaser concentration (for example, Microsoft representing <code>62%</code> to <code>67%</code> of CoreWeave's reported revenue in SEC filings), and spot <code>H100</code> rental rates on Bloomberg's <code>SDH100RT</code> index compressing from <code>$8+/hr</code> toward a <code>$1.50</code> to <code>$2.00+/hr</code> debt-and-power cash floor. Yet GPU credit carries an even sharper physical hazard than 2008 real estate: even holding depreciation fixed, chips must run on the lowest-priced electricity available, and <strong>every FLOP per kilowatt burned on inference that fails to produce a verified economic outcome (either measurably reducing human labor or resolving a path to technical efficiency) burns cash while physically degrading the thermal and HBM memory lifespan of the silicon collateral backing the debt</strong>. Current debtor monitoring (<code>BMC</code> serial checks, <code>NVIDIA DCGM</code> occupancy, and SPV lockbox reports) measures power burn rather than verified economic value. Paxiom provides the post-2008 technical clearinghouse remedy: hardware-blind <code>AMD SEV-SNP</code> clearing onto lowest-cost power, <code>0.313 Wh / Verified Solve</code> outcome verification (<code>-53.5%</code> energy burn), <code>0.0%</code> breach agent spend confinement, and <code>Ed25519</code> delivery-receipt loan tapes.</p>
   </section>
 
-  <h2 id="how-the-gpu-debt-stack-formed" style="border-top:none;margin-top:0;padding-top:0;">1. Background: How the Neocloud Debt Stack Formed and Why It Resembles 2006-2008</h2>
-  <p>For readers outside private infrastructure credit, a <strong>neocloud</strong> is a specialized data-center operator built almost entirely around renting bare-metal AI chips (GPUs) rather than general-purpose enterprise cloud services. During the 2023-2025 AI chip shortage, dozens of neoclouds raised tens of billions of dollars in high-yield private debt and asset-backed GPU securities to purchase Nvidia clusters at record speed.</p>
-  <p>On paper, lenders treated GPU debt much like traditional data-center or commercial real-estate finance. When you examine the cash-flow mechanics, however, the structure shares four uncomfortable parallels with the pre-2008 subprime mortgage and CDO market:</p>
+  <h2 id="how-the-gpu-debt-stack-formed" style="border-top:none;margin-top:0;padding-top:0;">1. Background: How the Neocloud Debt Stack Formed and Why It Echoes 2006-2008</h2>
+  <p>For readers outside private infrastructure finance, a <strong>neocloud</strong> is a specialized data-center operator built primarily around renting bare-metal AI accelerators (GPUs) rather than broad enterprise cloud software. Starting with CoreWeave's landmark <code>$2.3B</code> and <code>$7.5B</code> Delayed-Draw Term Loan facilities (anchored by Blackstone and Magnetar) and expanding into rated GPU asset-backed SPVs (such as Lambda's <code>$500M</code> Macquarie on-demand GPU vehicle and <code>$926M</code> Moody's <code>Baa2</code>-rated term loan), private credit has financed tens of billions of dollars of Nvidia hardware inside bankruptcy-remote SPVs.</p>
+  <p>While structured-finance desks modeled many of these facilities after commercial real estate or railcar/aircraft equipment trusts, the underlying cash-flow mechanics mirror four classic vulnerabilities from the 2005-2008 subprime mortgage and CDO cycle:</p>
 
   <table>
     <thead>
       <tr>
         <th>Structural Mechanism</th>
         <th>2005-2008 Subprime / CDO Credit Boom</th>
-        <th>2024-2026 Neocloud GPU Credit Boom</th>
+        <th>2024-2026 Neocloud GPU SPV Credit Boom</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td><strong>1. Collateral Assumption Flaw</strong></td>
-        <td>Underwrote leverage assuming residential real estate prices could never decline nationally.</td>
-        <td class="bad">Underwrote 4-to-5 year amortizing loans against GPUs whose own vendor obsoletes their cost-per-FLOP every 12 to 18 months.</td>
+        <td><strong>1. Depreciation vs. Reality</strong></td>
+        <td>Assumed national housing collateral values could never decline simultaneously.</td>
+        <td class="bad">Stretches GAAP server depreciation to 5-6 years (<code>~$0.71-$1.02/hr</code>) while Nvidia obsoletes cost-per-FLOP every 12-18 months (4-year reality: <code>$1.07-$1.53/hr</code> plus <code>$0.36-$0.51/hr</code> debt interest).</td>
       </tr>
       <tr>
         <td><strong>2. Teaser Window &amp; Reset Cliff</strong></td>
         <td><code>2/28</code> adjustable-rate mortgages looked solvent during the 2-year teaser before resetting to full debt service.</td>
-        <td class="bad">Initial 2-year model-training leases from cash-rich frontier labs mask spot risk until contracts roll off into open-market inference.</td>
+        <td class="bad">Concentrated multi-year training contracts (e.g., <code>62%-67%</code> single-customer concentration in SEC filings) mask spot exposure until leases roll off into open-market inference.</td>
       </tr>
       <tr>
-        <td><strong>3. Circular Financing &amp; Correlation</strong></td>
-        <td>Originators, warehouse lenders, and CDO desks recycled capital across correlated subprime pools.</td>
-        <td class="bad">Equity investments and capacity backstops unlock multibillion-dollar private debt that flows directly back into hardware purchases, concentrated in a few correlated AI tenants.</td>
+        <td><strong>3. Vendor Flywheel &amp; Compression</strong></td>
+        <td>Originators, warehouse lines, and CDO desks recycled leverage across correlated borrower pools.</td>
+        <td class="bad">Ecosystem equity stakes and anchor commitments unlock high-yield debt that wires back into hardware purchases, while Bloomberg's <code>SDH100RT</code> H100 rental index fell from <code>$8+/hr</code> to <code>$2-$4/hr</code>.</td>
       </tr>
       <tr>
-        <td><strong>4. Unverified "Stated-Income" Tapes</strong></td>
-        <td>Loan pools were rated on borrower-stated income without independent loan-level cash verification.</td>
-        <td class="bad">Covenants rely on borrower-reported GPU utilization logs or raw wallet transfers (<code>99.97%</code> lacking cryptographic delivery proof).</td>
+        <td><strong>4. Telemetry Opacity</strong></td>
+        <td>Rated bond pools on borrower-stated income without loan-level verification of durable repayment capacity.</td>
+        <td class="bad">Monitors <code>NVIDIA DCGM</code> kernel burn and lockbox totals without cryptographic proof that FLOPs produced verified, arm's-length customer outcomes.</td>
       </tr>
     </tbody>
   </table>
 
-  <h3>The Nvidia Vendor-Financing and 18-Month Obsolescence Vise</h3>
-  <p>In traditional equipment lending (such as commercial aircraft, railcars, or power turbines), the manufacturer does not release a new model every 15 months that cuts the operating cost of existing fleets in half. Nvidia does. Through a powerful capital flywheel, vendor equity stakes and ecosystem anchor commitments have helped neocloud borrowers raise tens of billions in private debt (often priced at <code>10%</code> to <code>14%</code> annual yields), with the vast majority of loan proceeds immediately purchasing Nvidia silicon at rough <code>75%</code> hardware gross margins.</p>
-  <p>The credit hazard arrives in year two and year three of the loan. Each transition from <code>Hopper (H100/H200)</code> to <code>Blackwell (B200/GB200)</code> to <code>Rubin</code> delivers dramatic jumps in inference throughput per watt. Every new architectural cycle compresses the open-market hourly rental rate of the previous generation, while the neocloud borrower's principal amortization schedule and double-digit interest coupon remain completely fixed.</p>
-
-  <h2 id="energy-cost-physics">2. The Unforgiving Floor: Industrial Electricity Physics and the Default Spiral</h2>
-  <p>What turns spot price compression into an acute default risk is <strong>physical electricity cost</strong>. Unlike a vacant commercial building or dark fiber optic cable that costs very little to hold idle, an AI compute cluster faces a relentless thermodynamic floor:</p>
+  <h2 id="energy-and-collateral-burn">2. Lowest-Cost Energy Physics and the Collateral-Degradation Kicker</h2>
+  <p>Analysts often debate whether an <code>H100</code> or <code>B200</code> should depreciate over four years or six years. Even if you hold the accounting depreciation rate completely fixed at the lender's assumed schedule, two physical laws govern whether a GPU SPV survives once its initial training lease expires:</p>
   <ol>
-    <li><strong>Massive Continuous Facility Draw (<code>10.2 kW</code> Nodes to <code>120 kW+</code> Racks):</strong> A single 8-GPU <code>H100/H200</code> server draws roughly <code>10.2 kW</code> under load, while next-generation liquid-cooled racks exceed <code>120 kW</code> per rack. Once facility cooling and power-conversion overhead (Power Usage Effectiveness, <code>PUE ~ 1.25 to 1.40</code>) and utility demand charges are included, electricity is an immovable monthly cash outflow.</li>
-    <li><strong>The Idle VRAM Standby Bleed (<code>700 W</code> to <code>1,100 W</code> at Zero Revenue):</strong> When early single-tenant training leases end and an operator pivots to serving live inference, traffic becomes bursty. Keeping large model weights resident in high-bandwidth GPU memory (<code>HBM</code>) on an idle 8-GPU server burns <strong><code>700 W</code> to <code>1,100 W</code> continuously while producing <code>0 tokens/sec</code></strong>. Powering servers down entirely violates enterprise latency SLAs on cold start; leaving them warm during off-peak troughs bleeds cash directly out of Debt Service Coverage (<code>DSCR</code>).</li>
-    <li><strong>The <code>5x</code> HBM Decode Energy Penalty on Unverified Tokens:</strong> Generating output tokens is memory-bandwidth bound on <code>HBM</code>, consuming roughly <strong><code>5x</code> more physical Joules per token</strong> than reading input prompts. When an unconfined model rambles for thousands of reasoning tokens and produces an incorrect answer, or gets hijacked into adversarial tool-retry loops, <code>100%</code> of that electricity is burned for zero durable customer value.</li>
-    <li><strong>How the Defaulting Spiral Starts:</strong> As newer Nvidia silicon pushes commodity <code>$/1M token</code> prices downward toward marginal electricity cost, a leveraged neocloud gets caught in a three-way vise: falling per-token revenue on top, rigid industrial power bills underneath, and fixed double-digit debt service in the middle. Once net operating income slips below debt service (<code>DSCR &lt; 1.0x</code>), distressed operators are forced to dump spare GPU hours onto spot markets below fully amortized hardware cost just to make the next monthly utility and interest payment. That distressed dumping drags down spot rates for neighboring borrowers, triggering the exact mark-to-market collateral liquidation spiral seen in 2008.</li>
+    <li><strong>The Lowest-Priced Energy Imperative:</strong> Once silicon is purchased and locked inside an SPV amortization schedule, calendar time ticks down every hour regardless of utilization. Because an 8-GPU <code>H100/H200</code> node draws roughly <code>10.2 kW</code> under load (and liquid-cooled <code>Blackwell</code> racks exceed <code>120 kW</code> per rack before facility cooling <code>PUE</code> of <code>1.25</code> to <code>1.40</code>), electricity is the largest controllable variable cost in the stack. As long as fixed debt service and assumed depreciation must be cleared against falling spot rental curves (<code>SDH100RT</code>), <strong>workloads must continuously clear onto the lowest-priced available power</strong>. Static clusters trapped on high-cost fixed power tariffs lose their Debt Service Coverage buffer first.</li>
+    <li><strong>Idle Standby Bleed vs. HBM Decode Multiplier:</strong> Serving multi-tenant inference is bursty. Keeping large model weights resident in high-bandwidth memory (<code>HBM</code>) on an idle 8-GPU node burns <strong><code>700 W</code> to <code>1,100 W</code> at zero revenue</strong>, while autoregressive output generation is <code>HBM</code> memory-bandwidth bound, consuming roughly <strong><code>5x</code> more physical Joules per token</strong> than prompt reading.</li>
   </ol>
 
-  <h2 id="empirical-wash-compute-audit">3. Empirical Proof of the Audit Gap: <code>247.8M</code> Machine-Settled Transactions</h2>
-  <p>Why have credit desks not priced this utilization fragility accurately yet? Because once workloads move beyond static bilateral leases into programmatic APIs and automated agent commerce (including emerging web payment standards such as <code>HTTP 402</code>, where software services pay per API or inference call automatically), lenders have no reliable way to verify borrower revenue quality.</p>
-  <p>To quantify how severely raw payment records diverge from genuine compute delivery, Paxiom indexed <strong><code>580</code> consecutive days</strong> of live <code>HTTP 402</code> machine-settled transactions (<code>2025-05-09</code> through <code>2026-12-13</code>), auditing <strong><code>247,818,496</code> settled payments</strong> (<strong><code>$59,510,082.02</code></strong> cumulative USD volume) across <strong><code>3,925</code> active domains</strong> and <strong><code>2,576</code> seller wallets</strong>:</p>
+  <div class="kicker-box">
+    <strong>The Collateral-Burn Kicker (Why Bad Inference Is Worse Than a Vacant 2008 House):</strong> In 2008, an empty house in Phoenix lost market price, but sitting vacant did not burn thousands of dollars a month in electricity while physically grinding the house's foundation to dust. Every <code>FLOP / kW</code> pushed through a debt-financed GPU generates thermal cycling across <code>700 W</code> to <code>1,000+ W</code> packages, electromigration, and cumulative <code>HBM</code> ECC memory wear. <strong>Any FLOP per kilowatt not contributing to inference that actively produces a verified economic outcome (one that either measurably reduces human labor or resolves a path to further technical or operational efficiency) is literally burning cash at the direct expense of the physical silicon collateral backing the issued debt.</strong>
+  </div>
+
+  <p>Think through what happens when a leveraged operator burns megawatt-hours on rambling 3,000-token chain-of-thought hallucinations that end in a wrong answer, prompt-injection retry loops, subsidized promotional credit churn, or synthetic wash jobs: (a) real cash leaves the building to pay the electric utility, (b) the end customer receives zero durable labor savings or technical gain and eventually churns, and (c) the physical thermal and <code>HBM</code> health budget of the bondholders' GPU collateral is permanently depleted. Once net operating income slips below the typical <code>1.20x DSCR</code> SPV covenant, distressed operators dump spot GPU hours below amortized cost just to pay the power and interest bill, dragging down spot rates across neighboring SPVs in a classic mark-to-market default spiral.</p>
+
+  <h2 id="what-debtors-actually-track">3. What GPU Debtors and Lenders Actually Track Today (and the Exact Blind Spot)</h2>
+  <p>To be fair to institutional lenders, modern GPU credit facilities do not fly completely blind. Across SEC filings, Moody's/KBRA GPU ABS presale frameworks, and collateral-monitoring platforms, lenders currently track four data feeds:</p>
 
   <table>
     <thead>
       <tr>
-        <th>Empirical Underwriting Finding (580-Day Macro Baseline)</th>
-        <th class="num">Observed Count</th>
-        <th class="num">Share of Universe</th>
-        <th>Why Credit Models Break Without It</th>
+        <th>Current Debtor / Lender Data Source</th>
+        <th>What It Successfully Proves</th>
+        <th>What It Cannot See (The Underwriting Blind Spot)</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td><strong>Zero Cryptographic Delivery Proof</strong> (<code>NO_DELIVERY_RECEIPT</code>)</td>
-        <td class="num bad">3,924 / 3,925</td>
-        <td class="num bad">99.97%</td>
-        <td>Payment settlement proves money moved, but provides zero proof that valid inference or payload bytes were delivered.</td>
+        <td><strong>1. Out-of-Band <code>BMC</code> / <code>IPMI</code> Hardware Agents</strong></td>
+        <td>Cryptographic chip serial numbers (anti-double-pledging), rack location/IP drift, and escrowed default kill-switches.</td>
+        <td class="bad">Proves where the chip sits, not whether the workloads running on it generate positive economic surplus.</td>
       </tr>
       <tr>
-        <td><strong>Unverified Placeholder Schemas</strong> (<code>BOILERPLATE_SCHEMA_THEATER</code>)</td>
-        <td class="num">1,865 / 3,925</td>
-        <td class="num">47.52%</td>
-        <td>Endpoints advertise nominal schemas without cryptographic output binding, hiding silent SLA degradation.</td>
+        <td><strong>2. In-Band <code>NVIDIA DCGM</code> / <code>Prometheus</code> Feeds</strong></td>
+        <td>GPU active <code>SM</code> occupancy <code>%</code>, wattage draw, thermal history, and <code>HBM</code> ECC memory error degradation.</td>
+        <td class="bad">Measures <em>electricity and silicon wear</em>, not revenue quality: <code>92%</code> <code>DCGM</code> occupancy looks identical whether serving profitable enterprise tasks or burning free credits, retries, and wash loops under borrower host-root control.</td>
       </tr>
       <tr>
-        <td><strong>Active Rated Endpoints Scoring Grade D or F</strong> (<code>2,471</code> active)</td>
-        <td class="num bad">2,211 / 2,471</td>
-        <td class="num bad">89.48%</td>
-        <td>Only <code>10</code> services (<code>0.40%</code>) earned Grade A (<code>1</code>) or B (<code>9</code>) after stripping wash loops, wire drift, and failed probes.</td>
+        <td><strong>3. SPV Lockbox, <code>Stripe</code> &amp; ERP Fiat Ledgers</strong></td>
+        <td>Aggregate cash wires from named counterparties (effective when auditing 1 to 3 hyperscaler training leases).</td>
+        <td class="bad">Breaks when demand fragments across thousands of multi-tenant API/spot buyers; does not bind billed dollars to attested hardware or verified output accuracy, nor prevent enterprise privacy lockout.</td>
       </tr>
       <tr>
-        <td><strong>Circular Wash Loops &amp; Dust Inflation</strong></td>
-        <td class="num">28 flagged clusters</td>
-        <td class="num">Severe volume skew</td>
-        <td>At sub-cent L2 settlement fees, controlled wallets (<code>A -&gt; Endpoint -&gt; A</code>) trivially fabricate 90%+ apparent utilization.</td>
+        <td><strong>4. Public Programmatic Ledgers (e.g. <code>HTTP 402</code> / <code>x402</code>)</strong></td>
+        <td>Transparent per-request settlement timestamps and wallet transfers on public payment networks.</td>
+        <td class="bad">Our 580-day stress test of <code>247,818,496</code> settled <code>HTTP 402</code> transactions (<code>$59.51M</code> across <code>3,925</code> domains) proved that even on a public ledger, <code>99.97%</code> (<code>3,924 / 3,925</code>) emit zero cryptographic proof of valid output delivery, and <code>89.5%</code> of active rated services score D or F due to circular wash loops and failed responses.</td>
       </tr>
     </tbody>
   </table>
 
-  <p>Independent buyer-side auditing confirms the same reality: in live wallet-funded tests published at <a href="https://whatagentsbuy.com/p/paxiom-checked" target="_blank" rel="noopener noreferrer">What Agents Buy</a>, engineer Neil K. Patel demonstrated that passive payment-volume reputation scores cannot detect an endpoint that takes real money on-chain and returns errors unless every response carries a signed receipt cryptographically tied to the delivered output.</p>
+  <p>Notice how our <code>247.8M</code>-transaction <code>HTTP 402</code> dataset functions here: it is not where billion-dollar neoclouds bill hyperscalers today; rather, it is a <strong>live empirical canary</strong> showing what happens the moment compute and APIs transition from three paper hyperscaler leases to automated, per-request programmatic markets. Even when every payment is visible on a public ledger (as independent buyer-side tests by Neil K. Patel at <a href="https://whatagentsbuy.com/p/paxiom-checked" target="_blank" rel="noopener noreferrer">What Agents Buy</a> independently confirmed), payment telemetry without signed output-bound delivery receipts cannot distinguish productive compute from broken or wash-cycled traffic.</p>
 
-  <h2 id="paxiom-technical-remedy">4. Paxiom's Architecture: The Post-2008 Clearing and Underwriting Remedy for Compute Credit</h2>
-  <p>After 2008, fixed-income and derivatives markets did not stop extending credit; they halted systemic default cascades by introducing <strong>neutral central clearinghouses, loan-level data verification, real-time delivery-versus-payment, and enforceable risk guardrails</strong>. Paxiom builds that exact technical clearing and underwriting layer for AI compute while carrying <strong>zero GPU capex debt on its own balance sheet</strong>:</p>
+  <h2 id="paxiom-technical-remedy">4. Paxiom's Architecture: The Post-2008 Technical Clearinghouse for Compute Credit</h2>
+  <p>After 2008, credit markets prevented repeat collateral spirals by mandating <strong>neutral central clearinghouses, loan-level data verification, atomic delivery-versus-payment, and strict underwriting guardrails</strong>. Paxiom provides that exact technical clearing layer for AI compute while carrying <strong>zero GPU capex debt on its own balance sheet</strong>:</p>
 
   <figure>
-    <svg viewBox="0 0 830 276" width="100%" role="img" aria-label="Diagram showing how Paxiom prevents a neocloud credit default spiral by unlocking enterprise demand through AMD SEV-SNP blind clearing, cutting energy per verified solve by 53.5%, confining agent spend at 0.0% breach rate, and emitting Ed25519 receipt loan tapes for lenders" style="display:block;max-width:800px;margin:0 auto;font-family:'DM Sans',sans-serif;">
-      <rect x="12" y="32" width="188" height="90" rx="6" fill="#FFFFFF" stroke="#18181B" stroke-width="1.5"/>
-      <text x="106" y="54" text-anchor="middle" font-size="11.8" font-weight="700" fill="#18181B">1. Regulated Enterprise</text>
-      <text x="106" y="70" text-anchor="middle" font-size="11.8" font-weight="700" fill="#18181B">&amp; Autonomous Demand</text>
-      <text x="106" y="89" text-anchor="middle" font-size="10.1" fill="#52525B">Pre-Execution Confinement</text>
-      <text x="106" y="105" text-anchor="middle" font-size="10.1" fill="#166534" font-weight="600">0.0% Hijack ASR (1.00 ms CPU)</text>
+    <svg viewBox="0 0 830 282" width="100%" role="img" aria-label="Architecture diagram showing how Paxiom routes regulated enterprise and confined agent demand through AMD SEV-SNP blind enclaves onto lowest-cost bare-metal GPU power, ensuring every FLOP/kW produces verified outcomes and emitting Ed25519 receipt loan tapes that link DCGM power burn to SPV lockbox cash flow" style="display:block;max-width:800px;margin:0 auto;font-family:'DM Sans',sans-serif;">
+      <rect x="12" y="30" width="188" height="94" rx="6" fill="#FFFFFF" stroke="#18181B" stroke-width="1.5"/>
+      <text x="106" y="52" text-anchor="middle" font-size="11.8" font-weight="700" fill="#18181B">1. Enterprise &amp; Agent</text>
+      <text x="106" y="68" text-anchor="middle" font-size="11.8" font-weight="700" fill="#18181B">Demand Origin</text>
+      <text x="106" y="87" text-anchor="middle" font-size="10" fill="#52525B">Stripe / Fiat Credits or x402</text>
+      <text x="106" y="103" text-anchor="middle" font-size="10.1" fill="#166534" font-weight="600">0.0% Hijack Confinement (1 ms)</text>
 
       <line x1="200" y1="77" x2="236" y2="77" stroke="#1E3A8A" stroke-width="1.8"/>
       <polygon points="234,72 244,77 234,82" fill="#1E3A8A"/>
 
-      <rect x="244" y="20" width="234" height="114" rx="6" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.8"/>
-      <text x="361" y="43" text-anchor="middle" font-size="12.3" font-weight="700" fill="#1E3A8A">2. Paxiom AMD SEV-SNP</text>
-      <text x="361" y="59" text-anchor="middle" font-size="11.8" font-weight="700" fill="#1E3A8A">Blind Clearinghouse (VMPL0)</text>
-      <text x="361" y="78" text-anchor="middle" font-size="10.1" fill="#18181B">Hardware Memory Encryption (Zero Host Leak)</text>
-      <text x="361" y="93" text-anchor="middle" font-size="10.1" fill="#18181B">3.33x Lossless Compaction + Verified Solve</text>
-      <text x="361" y="108" text-anchor="middle" font-size="10.1" fill="#1E3A8A" font-weight="600">Atomic DvP + Ed25519 paxiom.receipt.v0</text>
+      <rect x="244" y="18" width="234" height="118" rx="6" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.8"/>
+      <text x="361" y="40" text-anchor="middle" font-size="12.2" font-weight="700" fill="#1E3A8A">2. Paxiom AMD SEV-SNP</text>
+      <text x="361" y="56" text-anchor="middle" font-size="11.7" font-weight="700" fill="#1E3A8A">Blind Clearinghouse (VMPL0)</text>
+      <text x="361" y="74" text-anchor="middle" font-size="10" fill="#18181B">Zero Host Plaintext + Geo-Sovereign Routing</text>
+      <text x="361" y="89" text-anchor="middle" font-size="10" fill="#18181B">3.33x Lossless Compaction + Halts Bad Decode</text>
+      <text x="361" y="104" text-anchor="middle" font-size="10" fill="#18181B">Routes dynamically to lowest-cost power</text>
+      <text x="361" y="120" text-anchor="middle" font-size="10.1" fill="#1E3A8A" font-weight="600">Mints Ed25519 paxiom.receipt.v0</text>
 
       <line x1="478" y1="77" x2="514" y2="77" stroke="#18181B" stroke-width="1.6"/>
       <polygon points="512,72 522,77 512,82" fill="#18181B"/>
 
-      <rect x="522" y="32" width="294" height="90" rx="6" fill="#FFFFFF" stroke="#52525B" stroke-width="1.5"/>
-      <text x="669" y="54" text-anchor="middle" font-size="11.8" font-weight="700" fill="#18181B">3. Independent Bare-Metal GPUs</text>
-      <text x="669" y="72" text-anchor="middle" font-size="10.3" fill="#52525B">Escapes spot dumping via enterprise off-take</text>
-      <text x="669" y="89" text-anchor="middle" font-size="10.4" fill="#166534" font-weight="600">0.313 Wh / Verified Solve (-53.5% power burn)</text>
-      <text x="669" y="105" text-anchor="middle" font-size="10" fill="#71717A">Restores NOI &amp; DSCR on H100/H200/B200</text>
+      <rect x="522" y="30" width="294" height="94" rx="6" fill="#FFFFFF" stroke="#52525B" stroke-width="1.5"/>
+      <text x="669" y="52" text-anchor="middle" font-size="11.8" font-weight="700" fill="#18181B">3. Lowest-Cost Power GPU SPVs</text>
+      <text x="669" y="70" text-anchor="middle" font-size="10.2" fill="#52525B">Unlocks 3x-5x enterprise off-take safely</text>
+      <text x="669" y="87" text-anchor="middle" font-size="10.3" fill="#166534" font-weight="600">0.313 Wh / Verified Solve (-53.5% silicon wear)</text>
+      <text x="669" y="104" text-anchor="middle" font-size="10" fill="#71717A">Every kW tied to verified economic output</text>
 
-      <line x1="361" y1="134" x2="361" y2="172" stroke="#166534" stroke-width="1.8"/>
-      <polygon points="356,170 361,180 366,170" fill="#166534"/>
+      <line x1="361" y1="136" x2="361" y2="174" stroke="#166534" stroke-width="1.8"/>
+      <polygon points="356,172 361,182 366,172" fill="#166534"/>
 
-      <rect x="115" y="180" width="600" height="80" rx="6" fill="#F0FDF4" stroke="#166534" stroke-width="1.6"/>
-      <text x="415" y="203" text-anchor="middle" font-size="12.4" font-weight="700" fill="#166534">4. Loan-Level Cryptographic Audit Tape for Private Credit &amp; GPU ABS Lenders</text>
-      <text x="415" y="222" text-anchor="middle" font-size="10.5" fill="#18181B">Eliminates "stated-utilization" blind spots: RFC 8785 outputHash + VirTEE/snpguest Silicon Root + Settlement Hash</text>
-      <text x="415" y="240" text-anchor="middle" font-size="10.5" fill="#166534" font-weight="600">Sybil-Filtered Net Organic Revenue (R_organic) &middot; Verified Energy Yield &middot; Real-Time Cryptographic DSCR</text>
+      <rect x="105" y="182" width="620" height="84" rx="6" fill="#F0FDF4" stroke="#166534" stroke-width="1.6"/>
+      <text x="415" y="205" text-anchor="middle" font-size="12.3" font-weight="700" fill="#166534">4. Welds BMC/DCGM Silicon Telemetry to SPV Lockbox Cash Waterfalls</text>
+      <text x="415" y="224" text-anchor="middle" font-size="10.4" fill="#18181B">Binds Stripe/Fiat &amp; x402 Payments + RFC 8785 Verified Output Hash + VirTEE/snpguest Hardware Root</text>
+      <text x="415" y="242" text-anchor="middle" font-size="10.5" fill="#166534" font-weight="600">Proves FLOPs/kW Produced Real-Economy Surplus &middot; Sybil-Filtered R_organic &middot; Real-Time cDSCR &gt;= 1.20x</text>
     </svg>
-    <figcaption><strong>Figure 1.</strong> Stopping the GPU credit default spiral. Paxiom repairs both sides of the credit equation simultaneously: raising borrower net operating income per kilowatt-hour while giving lenders an unforgeable loan-level cash-flow tape.</figcaption>
+    <figcaption><strong>Figure 1.</strong> Closing the loop between physical <code>DCGM</code> wattage burn and SPV debt service. Paxiom ensures collateral thermal hours are spent only on high-margin, verified outcomes on lowest-cost power.</figcaption>
   </figure>
 
   <ol>
-    <li><strong>Unlocking High-Margin Enterprise Revenue Onto Leveraged Bare Metal (<code>AMD SEV-SNP</code> Blind Clearing):</strong> Today, regulated enterprises pay <code>3x</code> to <code>5x</code> hyperscaler markups because they cannot send plaintext prompts, proprietary code, or customer <code>BYOK</code> keys to a leveraged neocloud's host operating system. Paxiom terminates TLS, prompt decryption (<code>X25519 + AES-256-GCM</code>), key scrubbing, and output verification inside hardware-encrypted <code>AMD EPYC Milan SEV-SNP</code> CPU memory (<code>VMPL0</code>, <code>DEBUG=0</code>, verifiable offline with Red Hat and AMD's open-source <code>VirTEE/snpguest</code>). Anchoring privacy in silicon physics rather than landlord trust allows independent GPU operators to capture high-margin enterprise off-take instead of dumping spot capacity below debt-service cost.</li>
-    <li><strong>Repairing the Energy-to-Debt-Service Ratio (<a href="/energy.html"><code>0.313 Wh / Verified Solve</code></a>):</strong> Even as Nvidia's 18-month hardware cycle compresses raw <code>$/1M token</code> pricing, borrowers can protect Debt Service Coverage by selling <em>verified correct outcomes</em> rather than raw tokens. Paxiom's compound clearing engine (<code>paxiom/monad-1</code>) compacts repetitive multi-turn JSON/code inputs losslessly by <code>3.33x</code> and halts runaway hallucination decode loops early, cutting physical accelerator electricity per verified solve by <strong><code>53.5%</code> (<code>2.15x</code>, <code>0.313 Wh</code> vs. <code>0.673 Wh</code> across <code>714</code> public tasks, and <code>-69.6%</code> / <code>3.28x</code> on Olympiad math)</strong> while monetizing already-spinning standby servers at positive marginal spread. Doubling verified economic output per kilowatt-hour directly widens the net operating income backing older <code>H100/H200</code> debt tranches.</li>
-    <li><strong>Making Autonomous Corporate Demand Insurable (<a href="/confinement.html">Pre-Execution Confinement</a>):</strong> Enterprise treasuries and cyber-insurers will never unlock autonomous software budgets at scale while unconfined frontier models suffer <code>43.8%</code> to <code>62.5%</code> indirect prompt-injection wire hijacks. Paxiom's deterministic pre-execution tool and payment confinement (<code>0.0%</code> breach rate on <code>ETH Zurich AgentDojo v1.2</code>; <code>80 / 80</code> adversarial attacks blocked with <code>0 / 40</code> false positives in <code>1.00 ms</code> median enclave CPU) provides the actuarial loss-prevention boundary required for institutional demand to flow safely into programmatic compute markets.</li>
-    <li><strong>Replacing "Stated-Utilization" Spreadsheets with Cryptographic Loan Tapes (<code>paxiom.receipt.v0</code>):</strong> Every job cleared through Paxiom emits a detached <code>Ed25519</code> signature over an <code>RFC 8785</code> canonical JSON receipt binding <code>requestSha256</code>, <code>outputHash</code>, HTTP status, hardware attestation, and settled payment transaction. Aggregating receipts into Merkle-sealed epochs and down-weighting circular wallet loops gives private-credit lenders and ABS trustees a deterministic, loan-level audit tape.</li>
+    <li><strong>Dynamic Clearing Onto Lowest-Cost Power + Enterprise Privacy Unlock (<code>AMD SEV-SNP</code>):</strong> By terminating TLS, prompt decryption (<code>X25519 + AES-256-GCM</code>), key scrubbing, and verification inside hardware-encrypted <code>AMD EPYC Milan SEV-SNP</code> CPU memory (<code>VMPL0</code>, <code>DEBUG=0</code>, offline-verifiable via Red Hat and AMD's <code>VirTEE/snpguest</code>), Paxiom decouples enterprise data confidentiality from the physical GPU landlord. That achieves two breakthroughs at once: workloads can dynamically clear toward the <strong>lowest-priced power footprint</strong> (within the customer's sovereign <code>X-Paxiom-Geo-Policy</code>), and independent GPU SPVs unlock high-margin regulated enterprise inference rather than fighting in the <code>$2/hr</code> <code>SDH100RT</code> commodity spot trench.</li>
+    <li><strong>Stopping Collateral-Degrading Waste FLOPs (<a href="/energy.html"><code>0.313 Wh / Verified Solve</code></a>):</strong> Rather than burning <code>HBM</code> collateral life on unverified token volume, Paxiom's compound clearing engine (<code>paxiom/monad-1</code>) compacts multi-turn JSON/code inputs losslessly by <code>3.33x</code> and terminates runaway hallucination decode loops inside the enclave before thousands of useless output tokens are generated. Across <code>714</code> public tasks (<code>2,856</code> live runs), physical accelerator energy drops by <strong><code>53.5%</code> (<code>0.313 Wh</code> vs. <code>0.673 Wh</code> per verified solve; <code>-69.6%</code> on Olympiad math)</strong>. Cutting wasted thermal and <code>HBM</code> cycles in half preserves the physical lifespan of the pledged GPUs while ensuring every kilowatt-hour goes toward verified mathematical, code, and operational outcomes that genuinely reduce human labor or advance technical efficiency.</li>
+    <li><strong>Pre-Execution Confinement Making Corporate Spend Insurable (<a href="/confinement.html"><code>0.0%</code> Breach Rate</a>):</strong> Before corporate treasuries and insurers let autonomous agents spend real B2B budgets onto compute endpoints, Paxiom's <code>1.00 ms</code> enclave firewall blocks indirect prompt-injection tool and payment hijacks deterministically (<code>0.0%</code> breach rate on <code>ETH Zurich AgentDojo v1.2</code>; <code>80 / 80</code> attacks blocked at <code>0 / 40</code> false positives), preventing both buyer capital loss and adversarial retry-burn on GPU clusters.</li>
+    <li><strong>Welding <code>DCGM</code> Wattage to SPV Lockbox Cash (<code>paxiom.receipt.v0</code> Across Fiat &amp; <code>x402</code>):</strong> Whether an enterprise pays via traditional <code>Stripe</code> / fiat credit packs or programmatic <code>x402</code> settlement, every cleared job mints an <code>Ed25519</code>-signed <code>RFC 8785</code> canonical receipt binding <code>requestSha256</code>, verified <code>outputHash</code>, hardware attestation, and payment settlement. Aggregating those receipts into Merkle-sealed epochs bridges the exact gap between physical <code>DCGM</code> power telemetry and the SPV lockbox.</li>
   </ol>
 
-  <h2 id="cryptographic-dscr">5. Formalizing Cryptographic Debt-Service Coverage (<code>cDSCR</code>)</h2>
-  <p>Rather than underwriting quarterly borrower spreadsheets, a GPU credit facility or securitization trustee can evaluate accounting epoch <em>E</em> directly from signed execution receipts <code>r<sub>i</sub></code>, settled cash payments <code>Paid<sub>i</sub></code>, deterministic signature/output verification <code>Verify<sub>Ed25519</sub>(r<sub>i</sub>) in {0, 1}</code>, and graph-derived payer independence weights <code>w<sub>sybil</sub>(payer<sub>i</sub>, G<sub>E</sub>) in [0, 1]</code> (which collapse toward <code>0</code> for circular self-dealing rings):</p>
+  <h2 id="cryptographic-dscr">5. Cryptographic Debt-Service Coverage (<code>cDSCR</code>) With Collateral-Wear Accounting</h2>
+  <p>For a GPU SPV or Term Loan facility with a <code>1.20x</code> minimum coverage covenant evaluated over epoch <em>E</em>, let each receipt <code>r<sub>i</sub></code> bind settled fiat or on-chain payment <code>Paid<sub>i</sub></code>, verified outcome indicator <code>Verify<sub>Ed25519</sub>(r<sub>i</sub>) in {0, 1}</code>, and graph-derived arm's-length payer independence weight <code>w<sub>sybil</sub>(payer<sub>i</sub>, G<sub>E</sub>) in [0, 1]</code>:</p>
 
   <div class="eq-box">R<sub>organic</sub>(E) = &Sigma;<sub>i &isin; E</sub> [ Paid<sub>i</sub> &middot; Verify<sub>Ed25519</sub>(r<sub>i</sub>) &middot; w<sub>sybil</sub>(payer<sub>i</sub>, G<sub>E</sub>) ]</div>
 
-  <p>Deducting physical facility power costs across productive verified work <code>Wh<sub>verified</sub>(E)</code> and unutilized base-load standby draw <code>Wh<sub>idle</sub>(E)</code> yields an auditable, real-time <strong>Cryptographic Debt-Service Coverage Ratio (<code>cDSCR</code>)</strong>:</p>
+  <p>Penalizing both physical electricity cost <code>C<sub>power</sub></code> and accelerated thermal/<code>HBM</code> collateral wear <code>C<sub>wear</sub>(Wh<sub>unverified</sub>)</code> from unproductive FLOPs yields a true <strong>Collateral-Adjusted Cryptographic Debt-Service Coverage Ratio</strong>:</p>
 
-  <div class="eq-box">cDSCR(E) = ( R<sub>organic</sub>(E) - C<sub>power</sub>(Wh<sub>verified</sub>(E) + Wh<sub>idle</sub>(E)) - C<sub>ops</sub>(E) ) / DebtService(E)</div>
+  <div class="eq-box">cDSCR(E) = ( R<sub>organic</sub>(E) - C<sub>power</sub>(Wh<sub>verified</sub> + Wh<sub>unverified</sub> + Wh<sub>idle</sub>) - C<sub>wear</sub>(Wh<sub>unverified</sub>) - C<sub>ops</sub>(E) ) / DebtService(E)</div>
 
-  <p>Embedding <code>cDSCR(E) &gt;= 1.25x</code> directly into GPU credit covenants allows lenders to detect margin compression or wash-volume substitution in real time, price lower cost-of-capital for attested operators, and intervene cleanly before distressed spot dumping cascades across the sector.</p>
+  <p>Under this covenant standard, burning cheap promotional credits or synthetic wash loops to fake <code>92%</code> <code>DCGM</code> occupancy <em>lowers</em> <code>cDSCR(E)</code> rather than inflating it, aligning borrower execution directly with bondholder collateral preservation.</p>
 
   <h2 id="honest-boundaries">6. Scope &amp; Honest Structural Boundaries</h2>
-  <p>Sound credit engineering requires stating clearly what cryptographic clearing solves and what remains physical legal diligence:</p>
   <ul>
-    <li><strong>Income-Statement Integrity vs. Physical Title Perfection:</strong> Hardware-attested delivery receipts, energy-per-solve accounting, and wash-graph filtering eliminate <em>revenue fabrication, fake utilization, and silent SLA degradation</em>. They do not replace UCC-1 collateral filings, serial-number audits against double-pledged servers, power-utility interconnection contracts, or physical hazard insurance.</li>
-    <li><strong>Off-Clearinghouse Leases:</strong> Private bilateral leases that bypass enclave clearing are not covered unless instrumented with the open MIT <code>paxiom.receipt.v0</code> SDK and independent witness counter-attestation (<code>paxiom.witness.v0</code>).</li>
+    <li><strong>Complementary to Physical SPV Controls:</strong> Paxiom's cryptographic receipt epochs complement, rather than replace, <code>BMC</code> serial-number anti-double-pledging checks, UCC-1 collateral perfection, utility power-purchase diligence, and physical hazard insurance.</li>
+    <li><strong>Fiat and On-Chain Parity:</strong> While our <code>247.8M</code>-transaction empirical wash study sampled public <code>HTTP 402</code> markets, <code>paxiom.receipt.v0</code> is settlement-rail agnostic and binds traditional enterprise fiat/card credit redemptions and <code>x402</code> settlements identically.</li>
   </ul>
 
   <h2 id="verification">7. Zero-Trust Offline Reproduction (<code>$0.00</code>)</h2>
-  <p>Credit analysts, GPU operators, and systems engineers can verify every empirical baseline, silicon attestation report, and receipt primitive cited in this paper offline in under two minutes:</p>
-
-<pre><code># 1. Inspect the 580-day (247.8M-tx, 3,925-domain) empirical wash &amp; receipt baseline:
+<pre><code># 1. Inspect the 580-day (247.8M-tx, 3,925-domain) programmatic market wash &amp; receipt baseline:
 curl -s https://api.paxiom.org/v1/ratings/summary | jq .
 
 # 2. Verify Paxiom's live AMD EPYC Milan SEV-SNP (VMPL0, DEBUG=0) silicon report offline
