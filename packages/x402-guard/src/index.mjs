@@ -9,19 +9,27 @@ import {
   privateKeyToAddress,
   signX402Eip3009PaymentHeader
 } from './eip3009-signer.mjs';
+import {
+  AWS_EC2_MILAN_OVMF_LAUNCH_MEASUREMENT_HEX,
+  AWS_NITRO_ROOT_CA_FINGERPRINT_SHA256,
+  verifyNitroTpmAttestationOffline
+} from './nitrotpm-verifier.mjs';
 
 export {
+  AWS_EC2_MILAN_OVMF_LAUNCH_MEASUREMENT_HEX,
+  AWS_NITRO_ROOT_CA_FINGERPRINT_SHA256,
   CANONICAL_BASE_USDC,
   checksumAddress,
   privateKeyToAddress,
-  signX402Eip3009PaymentHeader
+  signX402Eip3009PaymentHeader,
+  verifyNitroTpmAttestationOffline
 };
 
-export const GUARD_VERSION = '0.7.0';
+export const GUARD_VERSION = '0.9.0';
 export const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 export const BASE_USDC_CHECKSUM = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000n;
-export const ENCLAVE_SEAL_VERSION = 'paxiom.enclave-seal.v1';
+export const ENCLAVE_SEAL_VERSION = 'paxiom.enclave-seal.v2';
 
 // Official pinned AMD Root Key (ARK) SHA-256 X.509 fingerprints from AMD Key Distribution Service (KDS)
 export const AMD_SEV_SNP_ROOT_FINGERPRINTS_SHA256 = Object.freeze({
@@ -170,9 +178,15 @@ function encodeLittleEndianP384ScalarToAsn1DerInt(le72Slice) {
  */
 export function verifyAmdSevSnpAttestationOffline(descriptor, {
   trustedArkFingerprintsSha256 = Object.values(AMD_SEV_SNP_ROOT_FINGERPRINTS_SHA256),
+  trustedNitroRootFingerprintsSha256 = [AWS_NITRO_ROOT_CA_FINGERPRINT_SHA256],
   maxAllowedVmpl = 0,
   expectedLaunchMeasurementHex = null,
   expectedGuestCodeSha256 = null,
+  expectedAllowlistCommitmentSha256 = null,
+  expectedPcr4Hex = null,
+  expectedPcr7Hex = null,
+  expectedPcr12Hex = null,
+  requireMeasuredBoot = false,
   requireZeroOperatorAccess = false,
   skipCertTimeCheck = false,
   nowMs = Date.now()
@@ -277,10 +291,17 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
   }
 
   // 3. Verify 64-byte REPORT_DATA cryptographic binding to ephemeral X25519 enclave public key
-  //    (and v2 Sigstore/SLSA guestCodeSha256 + operatorAccessPolicy when attested by v2 guest)
+  //    and enforce AWS NitroTPM hardware measured-boot PCR4/PCR7/PCR12 quote whenever code identity,
+  //    zero-operator lockout, or measured boot is requested (closing guest REPORT_DATA self-assertion).
   const guestCodeSha256 = typeof hw.guestCodeSha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(hw.guestCodeSha256.trim())
     ? hw.guestCodeSha256.trim().toLowerCase()
     : null;
+  const allowlistCommitmentSha256 = typeof hw.allowlistCommitmentSha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(hw.allowlistCommitmentSha256.trim())
+    ? hw.allowlistCommitmentSha256.trim().toLowerCase()
+    : null;
+  const measuredPcr4Field = typeof hw.measuredPcr4Hex === 'string' && /^[0-9a-fA-F]{96}$/.test(hw.measuredPcr4Hex.trim())
+    ? hw.measuredPcr4Hex.trim().toLowerCase()
+    : (typeof hw.nitroTpmAttestation?.pcr4Hex === 'string' ? hw.nitroTpmAttestation.pcr4Hex.trim().toLowerCase() : null);
   const operatorAccessPolicy = typeof hw.operatorAccessPolicy === 'string' && hw.operatorAccessPolicy.trim()
     ? hw.operatorAccessPolicy.trim()
     : null;
@@ -293,12 +314,53 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
       observedGuestCodeSha256: guestCodeSha256
     };
   }
-  if (requireZeroOperatorAccess && operatorAccessPolicy !== 'zero-ssh-zero-ssm-imds-v2') {
+  if (expectedAllowlistCommitmentSha256 && allowlistCommitmentSha256 !== String(expectedAllowlistCommitmentSha256).trim().toLowerCase()) {
     return {
       valid: false,
-      reason: 'sev_snp_operator_access_policy_not_locked',
-      observedOperatorAccessPolicy: operatorAccessPolicy
+      reason: 'sev_snp_allowlist_commitment_mismatch',
+      expectedAllowlistCommitmentSha256: String(expectedAllowlistCommitmentSha256).trim().toLowerCase(),
+      observedAllowlistCommitmentSha256: allowlistCommitmentSha256
     };
+  }
+
+  // Require cryptographic NitroTPM measured-boot proof whenever code identity or zero-operator lockout is asserted!
+  const needsMeasuredBoot = Boolean(
+    requireMeasuredBoot ||
+    requireZeroOperatorAccess ||
+    expectedGuestCodeSha256 ||
+    expectedPcr4Hex ||
+    expectedPcr7Hex ||
+    expectedPcr12Hex ||
+    hw.nitroTpmAttestation
+  );
+
+  let nitroTpmVerification = null;
+  if (needsMeasuredBoot) {
+    if (!hw.nitroTpmAttestation) {
+      return {
+        valid: false,
+        reason: 'unmeasured_guest_code_requires_nitrotpm_pcr_attestation'
+      };
+    }
+    nitroTpmVerification = verifyNitroTpmAttestationOffline(hw.nitroTpmAttestation, {
+      trustedRootFingerprintsSha256: trustedNitroRootFingerprintsSha256,
+      expectedEnclaveKeyId: enclaveKeyId,
+      expectedX25519PublicKeyBase64: x25519Pub,
+      expectedGuestCodeSha256: guestCodeSha256,
+      expectedAllowlistCommitmentSha256: allowlistCommitmentSha256,
+      expectedPcr4Hex,
+      expectedPcr7Hex,
+      expectedPcr12Hex,
+      skipCertTimeCheck,
+      nowMs
+    });
+    if (!nitroTpmVerification.valid) {
+      return {
+        valid: false,
+        reason: nitroTpmVerification.reason,
+        nitroTpmVerification
+      };
+    }
   }
 
   const actualReportData = report.subarray(0x050, 0x090);
@@ -312,9 +374,18 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
         .update(`paxiom.sev-snp.v2:${enclaveKeyId}:${x25519Pub}:${guestCodeSha256}:${operatorAccessPolicy}`, 'utf8')
         .digest()
     : null;
+  const v3Pcr4 = nitroTpmVerification?.pcr4Hex || measuredPcr4Field || 'unmeasured';
+  const expectedV3 = guestCodeSha256 && allowlistCommitmentSha256
+    ? crypto
+        .createHash('sha512')
+        .update(`paxiom.sev-snp.v3:${enclaveKeyId}:${x25519Pub}:${guestCodeSha256}:${allowlistCommitmentSha256}:${v3Pcr4}`, 'utf8')
+        .digest()
+    : null;
 
   let reportDataScheme = null;
-  if (expectedV2 && crypto.timingSafeEqual(actualReportData, expectedV2)) {
+  if (expectedV3 && crypto.timingSafeEqual(actualReportData, expectedV3)) {
+    reportDataScheme = 'paxiom.sev-snp.v3';
+  } else if (expectedV2 && crypto.timingSafeEqual(actualReportData, expectedV2)) {
     reportDataScheme = 'paxiom.sev-snp.v2';
   } else if (!guestCodeSha256 && crypto.timingSafeEqual(actualReportData, expectedV1)) {
     reportDataScheme = 'paxiom.sev-snp.v1';
@@ -365,6 +436,10 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
     reportedTcbHex: report.subarray(0x180, 0x188).toString('hex'),
     reportDataScheme,
     guestCodeSha256,
+    allowlistCommitmentSha256,
+    measuredBootVerified: Boolean(nitroTpmVerification?.valid),
+    measuredPcr4Hex: nitroTpmVerification?.pcr4Hex || null,
+    nitroTpmVerification,
     operatorAccessPolicy,
     enclaveKeyId
   };
@@ -434,6 +509,11 @@ export async function fetchAndVerifyEnclaveAttestation({
   maxAllowedVmpl = 0,
   expectedLaunchMeasurementHex = null,
   expectedGuestCodeSha256 = null,
+  expectedAllowlistCommitmentSha256 = null,
+  expectedPcr4Hex = null,
+  expectedPcr7Hex = null,
+  expectedPcr12Hex = null,
+  requireMeasuredBoot = false,
   requireZeroOperatorAccess = false,
   fetchImpl = globalThis.fetch
 } = {}) {
@@ -456,6 +536,11 @@ export async function fetchAndVerifyEnclaveAttestation({
         maxAllowedVmpl,
         expectedLaunchMeasurementHex,
         expectedGuestCodeSha256,
+        expectedAllowlistCommitmentSha256,
+        expectedPcr4Hex,
+        expectedPcr7Hex,
+        expectedPcr12Hex,
+        requireMeasuredBoot,
         requireZeroOperatorAccess
       })
     : { valid: false, reason: 'no_hardware_attestation_present' };
@@ -482,13 +567,30 @@ export async function fetchAndVerifyEnclaveAttestation({
  * Returns `{ confidentialEnvelope, encryptedInputSha256, openSealedReply(confidentialReply) }`.
  * Neither network proxies nor host OS operators outside the enclave key holder can read plaintext.
  */
+const VALID_SEAL_EGRESS_RE = /^(enclave-local|allowlist|byok:(openai|anthropic|openrouter|groq|together|fireworks|deepseek))$/;
+
 export function sealConfidentialPrompt(plaintextRequestObj, {
   enclaveKeyId,
-  enclaveX25519PublicKeyBase64
+  enclaveX25519PublicKeyBase64,
+  egressPolicy = null,
+  nonce = null
 }) {
   if (!enclaveKeyId || !enclaveX25519PublicKeyBase64) {
     throw new Error('enclaveKeyId and enclaveX25519PublicKeyBase64 are required.');
   }
+  const inferredPolicy = egressPolicy
+    ? String(egressPolicy).trim()
+    : (plaintextRequestObj?.byok && typeof plaintextRequestObj.byok === 'object' && plaintextRequestObj.byok.apiKey
+        ? `byok:${String(plaintextRequestObj.byok.provider || 'openai').trim().toLowerCase()}`
+        : 'allowlist');
+  if (!VALID_SEAL_EGRESS_RE.test(inferredPolicy)) {
+    throw new Error(`Unsupported confidential egressPolicy: ${inferredPolicy}`);
+  }
+  const resolvedNonce = nonce ? String(nonce).trim() : crypto.randomBytes(16).toString('base64url');
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(resolvedNonce)) {
+    throw new Error('Invalid confidential envelope nonce.');
+  }
+
   const enclavePubObj = importX25519PublicKeyRawBase64(enclaveX25519PublicKeyBase64);
   const buyerEph = crypto.generateKeyPairSync('x25519');
   const buyerPubB64 = exportX25519PublicKeyRawBase64(buyerEph.publicKey);
@@ -497,12 +599,12 @@ export function sealConfidentialPrompt(plaintextRequestObj, {
     publicKey: enclavePubObj
   });
 
-  const aadStr = `${ENCLAVE_SEAL_VERSION}:${enclaveKeyId}:${buyerPubB64}`;
+  const aadStr = `${ENCLAVE_SEAL_VERSION}:${enclaveKeyId}:${buyerPubB64}:${inferredPolicy}:${resolvedNonce}`;
   const reqKey = Buffer.from(
-    crypto.hkdfSync('sha256', sharedSecret, Buffer.from(enclaveKeyId, 'utf8'), Buffer.from('paxiom.enclave.req.v1', 'utf8'), 32)
+    crypto.hkdfSync('sha256', sharedSecret, Buffer.from(enclaveKeyId, 'utf8'), Buffer.from('paxiom.enclave.req.v2', 'utf8'), 32)
   );
   const replyKey = Buffer.from(
-    crypto.hkdfSync('sha256', sharedSecret, Buffer.from(enclaveKeyId, 'utf8'), Buffer.from('paxiom.enclave.res.v1', 'utf8'), 32)
+    crypto.hkdfSync('sha256', sharedSecret, Buffer.from(enclaveKeyId, 'utf8'), Buffer.from('paxiom.enclave.res.v2', 'utf8'), 32)
   );
 
   const iv = crypto.randomBytes(12);
@@ -517,6 +619,8 @@ export function sealConfidentialPrompt(plaintextRequestObj, {
     envelopeVersion: ENCLAVE_SEAL_VERSION,
     enclaveKeyId,
     buyerEphemeralPublicKey: buyerPubB64,
+    egressPolicy: inferredPolicy,
+    nonce: resolvedNonce,
     ivBase64: iv.toString('base64'),
     ciphertextBase64: ct.toString('base64'),
     tagBase64: tag.toString('base64')
@@ -526,6 +630,12 @@ export function sealConfidentialPrompt(plaintextRequestObj, {
   function openSealedReply(confidentialReply) {
     if (!confidentialReply || confidentialReply.envelopeVersion !== ENCLAVE_SEAL_VERSION) {
       throw new Error('Missing or unsupported confidentialReply envelope.');
+    }
+    if (confidentialReply.egressPolicy && confidentialReply.egressPolicy !== inferredPolicy) {
+      throw new Error('confidentialReply egressPolicy mismatch.');
+    }
+    if (confidentialReply.nonce && confidentialReply.nonce !== resolvedNonce) {
+      throw new Error('confidentialReply nonce mismatch.');
     }
     const rIv = Buffer.from(confidentialReply.ivBase64, 'base64');
     const rCt = Buffer.from(confidentialReply.ciphertextBase64, 'base64');
@@ -546,6 +656,8 @@ export function sealConfidentialPrompt(plaintextRequestObj, {
 
   return {
     confidentialEnvelope,
+    egressPolicy: inferredPolicy,
+    nonce: resolvedNonce,
     encryptedInputSha256,
     openSealedReply
   };
@@ -822,6 +934,8 @@ export async function executeConfidentialChatCompletion({
   maxAllowedVmpl = 0,
   expectedLaunchMeasurementHex = null,
   expectedGuestCodeSha256 = null,
+  expectedPcr4Hex = null,
+  requireMeasuredBoot = false,
   requireZeroOperatorAccess = false,
   paxiomApiUrl = DEFAULT_PAXIOM_API_URL,
   fetchImpl = globalThis.fetch
@@ -845,6 +959,8 @@ export async function executeConfidentialChatCompletion({
     maxAllowedVmpl,
     expectedLaunchMeasurementHex,
     expectedGuestCodeSha256,
+    expectedPcr4Hex,
+    requireMeasuredBoot,
     requireZeroOperatorAccess,
     fetchImpl
   });

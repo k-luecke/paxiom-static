@@ -359,14 +359,32 @@ Usage:
   }
 
   if (cmd === 'verify-enclave') {
-    const posArgs = args.slice(1).filter((a, idx, arr) => !a.startsWith('--') && arr[idx - 1] !== '--guest-sha256');
+    const flagValFlags = new Set(['--guest-sha256', '--expected-measurement', '--expected-pcr4', '--expected-pcr7', '--expected-pcr12']);
+    const posArgs = args.slice(1).filter((a, idx, arr) => !a.startsWith('--') && !flagValFlags.has(arr[idx]))
+      .filter((a) => {
+        const prev = args[args.indexOf(a) - 1];
+        return !flagValFlags.has(prev);
+      });
     const apiUrl = posArgs[0] || process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL;
-    const gIdx = args.indexOf('--guest-sha256');
-    const expectedGuestCodeSha256 = gIdx >= 0 ? args[gIdx + 1] : null;
+    const readOpt = (flag) => {
+      const i = args.indexOf(flag);
+      return i >= 0 ? args[i + 1] : null;
+    };
+    const expectedGuestCodeSha256 = readOpt('--guest-sha256');
+    const expectedLaunchMeasurementHex = readOpt('--expected-measurement');
+    const expectedPcr4Hex = readOpt('--expected-pcr4');
+    const expectedPcr7Hex = readOpt('--expected-pcr7');
+    const expectedPcr12Hex = readOpt('--expected-pcr12');
     const requireZeroOperatorAccess = args.includes('--require-zero-operator');
+    const requireMeasuredBoot = args.includes('--require-measured-boot');
     const out = await fetchAndVerifyEnclaveAttestation({
       paxiomApiUrl: apiUrl,
+      expectedLaunchMeasurementHex,
       expectedGuestCodeSha256,
+      expectedPcr4Hex,
+      expectedPcr7Hex,
+      expectedPcr12Hex,
+      requireMeasuredBoot,
       requireZeroOperatorAccess
     });
     const summary = {
@@ -402,8 +420,23 @@ Usage:
     const certsDir = path.join(outDir, 'certs');
     fs.mkdirSync(certsDir, { recursive: true });
     const reportBuf = Buffer.from(hw.reportBase64, 'base64');
-    const offlineCheck = verifyAmdSevSnpAttestationOffline(desc, { requireZeroOperatorAccess: false });
+    const mIdx = args.indexOf('--expected-measurement');
+    const p4Idx = args.indexOf('--expected-pcr4');
+    const offlineCheck = verifyAmdSevSnpAttestationOffline(desc, {
+      expectedLaunchMeasurementHex: mIdx >= 0 ? args[mIdx + 1] : null,
+      expectedPcr4Hex: p4Idx >= 0 ? args[p4Idx + 1] : null,
+      requireMeasuredBoot: args.includes('--require-measured-boot')
+    });
+    if (!offlineCheck.valid) {
+      throw new Error(`Offline enclave attestation check failed: ${offlineCheck.reason}`);
+    }
     fs.writeFileSync(path.join(outDir, 'report.bin'), reportBuf);
+    if (hw.nitroTpmAttestation?.documentBase64) {
+      fs.writeFileSync(
+        path.join(outDir, 'nitrotpm-attestation.cose'),
+        Buffer.from(hw.nitroTpmAttestation.documentBase64, 'base64')
+      );
+    }
     const blocks = String(hw.certChainPem || '').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
     for (const targetCertDir of [outDir, certsDir]) {
       if (hw.vlekPem) {

@@ -55,13 +55,52 @@ export function evaluatePreSignChallenge(
   claimBoundary: typeof PAXIOM_CLAIM_BOUNDARY;
 };
 
+export const AWS_NITRO_ROOT_CA_FINGERPRINT_SHA256: string;
+export const AWS_EC2_MILAN_OVMF_LAUNCH_MEASUREMENT_HEX: string;
+export const ENCLAVE_SEAL_VERSION: string;
+
+export function verifyNitroTpmAttestationOffline(
+  nitroTpmAttestation: Record<string, unknown>,
+  options?: {
+    expectedX25519PublicKeyBase64?: string | null;
+    expectedEnclaveKeyId?: string | null;
+    expectedGuestCodeSha256?: string | null;
+    expectedAllowlistCommitmentSha256?: string | null;
+    expectedPcr4Hex?: string | null;
+    expectedPcr7Hex?: string | null;
+    expectedPcr12Hex?: string | null;
+    trustedRootFingerprintsSha256?: string[];
+    skipCertTimeCheck?: boolean;
+    nowMs?: number;
+  }
+): {
+  valid: boolean;
+  reason?: string;
+  moduleId?: string | null;
+  digest?: string | null;
+  timestampMs?: number;
+  pcr4Hex?: string | null;
+  pcr7Hex?: string | null;
+  pcr12Hex?: string | null;
+  pcrs?: Record<string, string>;
+  rootFingerprintSha256?: string;
+  leafSubject?: string;
+  userDataScheme?: string | null;
+};
+
 export function verifyAmdSevSnpAttestationOffline(
   descriptor: Record<string, unknown>,
   options?: {
     trustedArkFingerprintsSha256?: string[];
+    trustedNitroRootFingerprintsSha256?: string[];
     maxAllowedVmpl?: number;
     expectedLaunchMeasurementHex?: string | null;
     expectedGuestCodeSha256?: string | null;
+    expectedAllowlistCommitmentSha256?: string | null;
+    expectedPcr4Hex?: string | null;
+    expectedPcr7Hex?: string | null;
+    expectedPcr12Hex?: string | null;
+    requireMeasuredBoot?: boolean;
     requireZeroOperatorAccess?: boolean;
     skipCertTimeCheck?: boolean;
     nowMs?: number;
@@ -82,6 +121,10 @@ export function verifyAmdSevSnpAttestationOffline(
   reportedTcbHex?: string;
   reportDataScheme?: string | null;
   guestCodeSha256?: string | null;
+  allowlistCommitmentSha256?: string | null;
+  measuredPcr4Hex?: string | null;
+  measuredBootVerified?: boolean;
+  nitroTpmVerification?: Record<string, unknown> | null;
   operatorAccessPolicy?: string | null;
   enclaveKeyId?: string;
 };
@@ -98,6 +141,15 @@ export function verifyEnclaveKeyDescriptor(
 export function fetchAndVerifyEnclaveAttestation(options?: {
   paxiomApiUrl?: string;
   requireHardwareTee?: boolean;
+  requireMeasuredBoot?: boolean;
+  requireZeroOperatorAccess?: boolean;
+  maxAllowedVmpl?: number;
+  expectedLaunchMeasurementHex?: string | null;
+  expectedGuestCodeSha256?: string | null;
+  expectedAllowlistCommitmentSha256?: string | null;
+  expectedPcr4Hex?: string | null;
+  expectedPcr7Hex?: string | null;
+  expectedPcr12Hex?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<{
   valid: boolean;
@@ -112,7 +164,11 @@ export function fetchAndVerifyEnclaveAttestation(options?: {
 
 export function sealConfidentialPrompt(
   plaintextRequestObj: Record<string, unknown>,
-  enclaveDescriptor: Record<string, unknown>
+  enclaveDescriptor: Record<string, unknown>,
+  options?: {
+    egressPolicy?: string;
+    nonce?: string;
+  }
 ): {
   wireBodyObj: { confidentialEnvelope: Record<string, string> };
   encryptedInputSha256: string;

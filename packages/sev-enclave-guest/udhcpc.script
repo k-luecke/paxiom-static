@@ -1,0 +1,22 @@
+#!/bin/busybox sh
+set -eu
+case "${1:-}" in
+  deconfig)
+    /bin/busybox ip addr flush dev "$interface" || true
+    ;;
+  bound|renew)
+    PREFIX="${mask:-20}"
+    /bin/busybox ip addr flush dev "$interface" || true
+    /bin/busybox ip addr add "$ip/$PREFIX" broadcast + dev "$interface" 2>/dev/null || \
+      /bin/busybox ifconfig "$interface" "$ip" netmask "${subnet:-255.255.240.0}" up
+    if [ -n "${router:-}" ]; then
+      for r in $router; do
+        /bin/busybox ip route add default via "$r" dev "$interface" 2>/dev/null || true
+      done
+    fi
+    : > /etc/resolv.conf
+    for d in ${dns:-169.254.169.253}; do
+      echo "nameserver $d" >> /etc/resolv.conf
+    done
+    ;;
+esac

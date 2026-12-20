@@ -3483,6 +3483,8 @@ export function createHandler({
         targetSubpath = '/enclave/probe-402';
       } else if (method === 'POST' && path === '/_internal/sev-enclave/execute-sealed') {
         targetSubpath = '/enclave/execute-sealed';
+      } else if (method === 'POST' && path === '/_internal/sev-enclave/inspect-sealed') {
+        targetSubpath = '/enclave/inspect-sealed';
       } else {
         return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
       }
