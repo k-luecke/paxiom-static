@@ -281,7 +281,7 @@ def verify_nitrotpm_attestation_offline(
     except Exception as exc:
         return {"valid": False, "reason": f"nitrotpm_cose_signature_invalid:{exc}"}
 
-    pcrs_raw = doc_map.get("pcrs") or {}
+    pcrs_raw = doc_map.get("nitrotpm_pcrs") or doc_map.get("pcrs") or {}
     pcrs = {str(k): v.hex().lower() for k, v in pcrs_raw.items() if isinstance(v, bytes) and len(v) == 48}
     pcr4 = pcrs.get("4")
     if not pcr4 or set(pcr4) == {"0"}:

@@ -18,3 +18,9 @@ Please report suspected cryptographic, enclave-attestation, SSRF, or wire-verifi
    - **Destination-Bound Single-Use Sealed Envelopes (`paxiom.enclave-seal.v2`):** Client-sealed `AES-256-GCM` envelopes bind `AAD = "paxiom.enclave-seal.v2:<enclaveKeyId>:<buyerEphemeralPub>:<egressPolicy>:<nonce>"` (`enclave-local` zero-egress in-enclave inspection, `byok:<provider>` pinned provider endpoint, or boot-frozen `allowlist` committed in `REPORT_DATA`), burn every envelope digest in enclave RAM on first unseal (`409 envelope_replay_rejected`), and perform zero decryption on `/enclave/probe-402` sizing probes.
 3. **Explicit Epistemic & Non-Custodial Claim Boundary (`paxiom.claim-boundary.v1`):**
    - Receipts, ratings, and silicon attestations certify cryptographic wire parameters, payload digests, and historical telemetry observations only (`merchantOrSolvencyWarranty: false`, `paxiomBalanceSheetLiabilityUsd: 0`).
+
+## Security Acknowledgments
+
+We thank independent security researchers who have responsibly disclosed threat-model and verification findings under this policy:
+
+- **Harry** (December 2026): Reported unbound upstream destination replay in `paxiom.enclave-seal.v1` and unmeasured guest self-assertion of `guestCodeSha256` / `operatorAccessPolicy` in `AMD SEV-SNP` `REPORT_DATA` prior to `paxiom.sev-snp.v3` (`AWS NitroTPM` `PCR4` Unified Kernel Image measured boot + `paxiom.enclave-seal.v2` single-use destination-bound envelopes).

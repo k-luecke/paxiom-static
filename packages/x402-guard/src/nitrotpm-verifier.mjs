@@ -317,7 +317,7 @@ export function verifyNitroTpmAttestationOffline(nitroInput, {
   }
 
   // Extract PCRs
-  const pcrsMap = docMap.get('pcrs');
+  const pcrsMap = docMap.get('nitrotpm_pcrs') || docMap.get('pcrs');
   if (!(pcrsMap instanceof Map)) {
     return { valid: false, reason: 'missing_nitrotpm_pcrs_map' };
   }

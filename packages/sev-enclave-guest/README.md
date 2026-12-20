@@ -1,6 +1,6 @@
 # Paxiom Dual-Silicon Measured-Boot `AMD SEV-SNP` + `AWS NitroTPM` UKI Guest (`paxiom.sev-snp.v3`)
 
-Stateless, zero-dependency Unified Kernel Image (`BOOTX64.EFI`) and Node.js (`>= 20`) `AMD SEV-SNP` (`VMPL0`) + `AWS NitroTPM v2.0` enclave guest ([`enclave-daemon.mjs`](enclave-daemon.mjs), `SHA-256: 372646679245f7b80cf87d7d4fe4978b410a7eb19be4a5babee0ed284eddf54d`).
+Stateless, zero-dependency Unified Kernel Image (`BOOTX64.EFI`) and Node.js (`>= 20`) `AMD SEV-SNP` (`VMPL0`) + `AWS NitroTPM v2.0` enclave guest ([`enclave-daemon.mjs`](enclave-daemon.mjs), `SHA-256: d3df7ee153dc91c2748501715c458a6963394688fa3c713eaa086866bd30e6f3`).
 
 ## Threat Model & Measured-Boot Invariants
 

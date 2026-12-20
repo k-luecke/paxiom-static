@@ -147,7 +147,7 @@ function extractPcrsFromCoseDoc(coseBuf) {
   }
   const [payloadMap] = decodeCborItem(arr[2], 0);
   if (!(payloadMap instanceof Map)) throw new Error('invalid_nitro_payload_map');
-  const pcrsMap = payloadMap.get('pcrs');
+  const pcrsMap = payloadMap.get('nitrotpm_pcrs') || payloadMap.get('pcrs');
   const out = {};
   if (pcrsMap instanceof Map) {
     for (const [idx, val] of pcrsMap.entries()) {
