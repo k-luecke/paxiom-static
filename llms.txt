@@ -62,3 +62,5 @@ Paxiom operates two tightly coupled layers maintained by **Driftbound Labs LLC**
 - Glama MCP Directory & Inspector: https://glama.ai/mcp/servers/k-luecke/paxiom-static | https://glama.ai/mcp/connectors/io.github.k-luecke/paxiom-receipts | https://glama.ai/mcp/inspector
 
 - Research & Audits Index: https://paxiom.org/research.html
+
+- [Retraction-Manifold Confinement Preprint (Zenodo DOI: 10.5281/zenodo.25438027)](https://doi.org/10.5281/zenodo.25438027): Algebraic formulation of multi-turn agent tool confinement via certified idempotent retractions (`R_M o R_M = R_M`), eliminating latent `C o T` composition and parser-aliasing exploits (`0.0%` ASR, `12.2 us` median latency) without monotonic provenance saturation (`100.0%` multi-turn utility through `h = 8`; PDF at https://paxiom.org/papers/Retraction_Manifold_Confinement.pdf).
