@@ -143,8 +143,9 @@ footer a { color: var(--muted); }
       </article>
     </div>
 
-<pre><span class="c"># Reproduce AMD SEV-SNP silicon attestation and all 1,566 Ed25519 benchmark receipts offline ($0.00):</span>
-npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+<pre><span class="c"># Reproduce Dual-Silicon AMD SEV-SNP + NitroTPM PCR4 attestation and all 1,566 Ed25519 benchmark receipts offline ($0.00):</span>
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference
 snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 git clone https://github.com/k-luecke/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
 node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl</pre>

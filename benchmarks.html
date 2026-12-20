@@ -204,8 +204,9 @@ footer a { color: #52525B; }
 
   <section class="section" style="border-bottom:none">
     <h2>3. Verify Our Silicon &amp; All 1,566 Benchmark Receipts Offline (<code>$0.00</code>, Zero Trust Required)</h2>
-    <pre><code># 1. Verify live AMD SEV-SNP silicon attestation report via Red Hat / AMD VirTEE snpguest
-npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+    <pre><code># 1. Verify live Dual-Silicon AMD SEV-SNP + AWS NitroTPM PCR4 measured-boot attestation
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference
 snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 
 # 2. Clone public audit dataset & verify all 1566 Ed25519-signed receipts offline

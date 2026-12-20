@@ -1,8 +1,8 @@
-# `paxiom-x402-guard` (`0.7.0`)
+# `paxiom-x402-guard` (`0.9.0`)
 
-## Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Firewall (`0.0%` AgentDojo ASR)
+## Dual-Silicon `AMD SEV-SNP` + `AWS NitroTPM` Prompt-Injection & Tool-Call Firewall (`0.0%` AgentDojo ASR)
 
-Protect **Anthropic, OpenAI Agents SDK, LangChain / LangGraph, PydanticAI, FastAPI, Claude Code, and Cursor** agents from indirect prompt injection and hijacked tool calls inside `AMD SEV-SNP` encrypted RAM (`<5 ms`, zero LLM key handover, zero required PyPI dependencies):
+Protect **Anthropic, OpenAI Agents SDK, LangChain / LangGraph, PydanticAI, FastAPI, Claude Code, and Cursor** agents from indirect prompt injection and hijacked tool calls inside measured-boot `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`) + `AWS NitroTPM v2.0` (`PCR4` Unified Kernel Image) encrypted RAM (`<5 ms`, zero LLM key handover, zero required PyPI dependencies):
 
 ### 1. 1-Command `Claude Code` & `Cursor` Pre-Execution Hooks
 
@@ -42,16 +42,16 @@ with paxiom_guard_context(messages=conversation_messages, api_key=os.environ["PA
 # tool_node = ToolNode(guard_langchain_tools([transfer_tool, sql_tool, bash_tool]))
 ```
 
-Zero-dependency Python (`>= 3.10`) `AMD SEV-SNP` prompt-injection firewall, `Claude Code` & `Cursor` hook installer, `@paxiom_guard_tool` / `guard_langchain_tools` middleware, pre-sign `x402` wire firewall, offline `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v2`) silicon attestation verifier, and `VirTEE/snpguest` raw report bundle exporter.
+Zero-dependency Python (`>= 3.10`) `AMD SEV-SNP` prompt-injection firewall, `Claude Code` & `Cursor` hook installer, `@paxiom_guard_tool` / `guard_langchain_tools` middleware, pre-sign `x402` wire firewall, `paxiom.enclave-seal.v2` destination-bound single-use prompt sealer, offline dual-silicon `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v3`) + `AWS NitroTPM` (`COSE_Sign1` `PCR4` Unified Kernel Image) verifier, and `VirTEE/snpguest` bundle exporter.
 
 ## CLI Quick Start
 
 ```bash
-# 1. Verify live AMD SEV-SNP silicon attestation report & REPORT_DATA key binding
-paxiom-x402-guard verify-enclave https://api.paxiom.org
+# 1. Verify live Dual-Silicon AMD SEV-SNP + AWS NitroTPM PCR4 measured-boot attestation against Sigstore-pinned reference values
+paxiom-x402-guard verify-enclave https://api.paxiom.org --pin-reference
 
-# 2. Export raw 1,184-byte report.bin + VLEK/ASVK/ARK PEMs for Red Hat/AMD VirTEE snpguest
-paxiom-x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+# 2. Export raw 1,184-byte report.bin + nitrotpm-attestation.cose + VLEK/ASK/ARK PEMs for Red Hat/AMD VirTEE snpguest
+paxiom-x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference
 snpguest verify certs ./snp-bundle && snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 
 # 3. Audit an x402 endpoint for 10^16 decimal quote bombs & Permit2 hazards

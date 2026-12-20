@@ -110,8 +110,8 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
     <div class="wp-author"><strong>Kyle W. Luecke</strong> &middot; <a href="https://driftboundlabs.com" target="_blank" rel="noopener noreferrer">Driftbound Labs LLC</a> / <a href="/">Paxiom</a> (<code>kyle@paxiom.org</code>)</div>
     <div class="wp-actions">
       <a class="btn-pdf" href="/cloud.html#guard-sandbox">Test Live Enclave Sandbox ($0.00)</a>
-      <a class="btn-sec" href="https://www.npmjs.com/package/@paxiom/x402-guard" target="_blank" rel="noopener noreferrer">@paxiom/x402-guard@0.7.0 (npm)</a>
-      <a class="btn-sec" href="https://pypi.org/project/paxiom-x402-guard/" target="_blank" rel="noopener noreferrer">paxiom-x402-guard==0.7.0 (PyPI)</a>
+      <a class="btn-sec" href="https://www.npmjs.com/package/@paxiom/x402-guard" target="_blank" rel="noopener noreferrer">@paxiom/x402-guard@0.9.0 (npm)</a>
+      <a class="btn-sec" href="https://pypi.org/project/paxiom-x402-guard/" target="_blank" rel="noopener noreferrer">paxiom-x402-guard==0.9.0 (PyPI)</a>
       <a class="btn-sec" href="https://github.com/k-luecke/monad-1-verifiable-benchmarks" target="_blank" rel="noopener noreferrer">Signed Receipt Corpus</a>
     </div>
   </header>
@@ -147,7 +147,7 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
   </div>
 
   <h2 id="nested-tool-result-pitfall">3. A Subtle Schema Pitfall in External Hook Parsers: Nested <code>tool_result</code> Blocks</h2>
-  <p>While building pre-execution hooks (<code>PreToolUse</code> for <code>Claude Code</code> and <code>beforeShellExecution</code> / <code>beforeMCPExecution</code> for <code>Cursor</code>) in <a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard" target="_blank" rel="noopener noreferrer"><code>@paxiom/x402-guard@0.7.0</code></a>, we encountered a wire-schema nuance that is easy for external hook authors and custom middleware developers to mishandle.</p>
+  <p>While building pre-execution hooks (<code>PreToolUse</code> for <code>Claude Code</code> and <code>beforeShellExecution</code> / <code>beforeMCPExecution</code> for <code>Cursor</code>) in <a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard" target="_blank" rel="noopener noreferrer"><code>@paxiom/x402-guard@0.9.0</code></a>, we encountered a wire-schema nuance that is easy for external hook authors and custom middleware developers to mishandle.</p>
   <p>Inside frontier model runtimes themselves, providers such as <code>Anthropic</code> and <code>OpenAI</code> explicitly delimit tool returns from human prompts in their underlying chat templates and instruction-hierarchy training. At the JSON wire and session-log layer, however, the <code>Anthropic</code> Messages API (and consequently <code>Claude Code</code> session JSONL transcripts) enforces strict user/assistant turn alternation by serializing <code>"type": "tool_result"</code> blocks inside an outer message whose role is <code>"role": "user"</code>:</p>
 
 <pre><code>{
@@ -239,9 +239,10 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
       <ul>
         <li><strong>Silicon root chain:</strong> <code>ECDSA-P384-SHA384</code> signature over report bytes <code>[0x000..0x29F]</code> chained to pinned AMD Milan Root Key (<code>ARK</code>) SHA-256 fingerprint <code>69:D0:63:B4:53:44:D2:6A:2E:94:E1:F4:21:0D:E4:9E:F5:55:30:82:87:D4:C1:74:44:5C:95:63:9A:54:0B:CD</code>.</li>
         <li><strong>Hardware policy invariants:</strong> Guest debug disabled (<code>(policy &gt;&gt; 19) &amp; 1 == 0</code> at offset <code>0x008</code>) and highest guest privilege isolation (<code>vmpl == 0</code> at offset <code>0x030</code>).</li>
-        <li><strong>Cryptographic key and code binding (<code>paxiom.sev-snp.v2</code>):</strong> The <code>64</code>-byte <code>REPORT_DATA</code> field (<code>[0x050..0x08F]</code>) equals:
-          <div class="eq-box">REPORT_DATA = SHA-512( "paxiom.sev-snp.v2:" || keyId || pk<sub>X25519</sub> || guestCodeSha256 || "zero-ssh-zero-ssm-imds-v2" )</div>
+        <li><strong>Dual-silicon measured-boot key and code binding (<code>paxiom.sev-snp.v3</code> + <code>AWS NitroTPM v2.0 PCR4</code>):</strong> Before guest execution begins, <code>UEFI</code> measures the single reproducible Unified Kernel Image (<code>BOOTX64.EFI</code>: Linux kernel, locked <code>rdinit=/init</code> cmdline, and zero-SSH / zero-SSM / zero-cloud-init / zero-disk <code>initramfs</code>) into hardware-protected <code>AWS NitroTPM</code> <code>PCR4</code> (<code>SHA-384</code>). Each 4-hour <code>X25519</code> session key is bound simultaneously into the <code>AWS NitroTPM</code> <code>COSE_Sign1</code> document and the <code>64</code>-byte <code>AMD SEV-SNP</code> <code>REPORT_DATA</code> register:
+          <div class="eq-box">REPORT_DATA = SHA-512( "paxiom.sev-snp.v3:" || keyId || pk<sub>X25519</sub> || guestCodeSha256 || allowlistSha256 || nitroTpmPcr4 )</div>
         </li>
+        <li><strong>Destination-bound single-use zero-egress envelopes (<code>paxiom.enclave-seal.v2</code>):</strong> Client-sealed inspections bind <code>egressPolicy = "enclave-local"</code> and a single-use cryptographic nonce into <code>AES-256-GCM</code> <code>AAD</code>, burning each envelope digest in enclave RAM upon decryption and forbidding all outbound network sockets.</li>
       </ul>
     </li>
   </ol>
@@ -452,9 +453,9 @@ th { background: var(--code-bg); font-weight: 700; font-size: 11.6px; text-trans
   <h2 id="reproduction">7. Independent Reproduction (<code>$0.00</code>, Zero Vendor Trust Required)</h2>
   <p>Every hardware claim and benchmark receipt in this report can be audited independently in under two minutes:</p>
 
-<pre><code># 1. Verify Paxiom's live AMD EPYC Milan SEV-SNP silicon attestation report offline
-#    using Red Hat &amp; AMD's official Rust verifier (zero Paxiom verification code):
-npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+<pre><code># 1. Verify Paxiom's live Dual-Silicon AMD SEV-SNP + AWS NitroTPM PCR4 measured-boot attestation offline:
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference
 snpguest verify certs ./snp-bundle
 snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 

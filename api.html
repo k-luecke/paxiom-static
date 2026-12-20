@@ -98,9 +98,9 @@ footer a { color: var(--muted); }
 
   <section class="sec" id="sdk">
     <h2>1. Zero-Dependency SDKs, Buyer Guard &amp; MCP</h2>
-    <p><strong>Buyer firewall, local OpenAI-to-x402 proxy, IDE hooks &amp; enclave verifier</strong> (<a href="https://www.npmjs.com/package/@paxiom/x402-guard" target="_blank" rel="noopener noreferrer"><code>@paxiom/x402-guard</code></a> v0.8.0 and <a href="https://pypi.org/project/paxiom-x402-guard/" target="_blank" rel="noopener noreferrer"><code>paxiom-x402-guard</code></a>):</p>
+    <p><strong>Buyer firewall, local OpenAI-to-x402 proxy, IDE hooks &amp; dual-silicon enclave verifier</strong> (<a href="https://www.npmjs.com/package/@paxiom/x402-guard" target="_blank" rel="noopener noreferrer"><code>@paxiom/x402-guard</code></a> v0.9.0 and <a href="https://pypi.org/project/paxiom-x402-guard/" target="_blank" rel="noopener noreferrer"><code>paxiom-x402-guard</code></a> v0.9.0):</p>
 <pre>npx -y @paxiom/x402-guard proxy --port 4020 --model paxiom/monad-1
-npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
 pip install paxiom-x402-guard</pre>
 
     <p><strong>Seller &amp; buyer Ed25519 delivery receipts</strong> (<a href="https://www.npmjs.com/package/@paxiom/receipts" target="_blank" rel="noopener noreferrer"><code>@paxiom/receipts</code></a> v0.7.2 and <a href="https://pypi.org/project/paxiom-receipts/" target="_blank" rel="noopener noreferrer"><code>paxiom-receipts</code></a>, MIT, Node &ge;18, Cloudflare Workers, and Python &ge;3.10):</p>
@@ -125,7 +125,7 @@ npx --yes --package=@paxiom/receipts paxiom-receipt-mcp</pre>
         <tbody>
           <tr><td><span class="method">POST</span></td><td><code>/v1/chat/completions</code></td><td>Bearer / x402</td><td>OpenAI-compatible verified inference (<code>paxiom/monad-1</code>), SSE streaming, and Enclave BYOK ($0.0005/call).</td></tr>
           <tr><td><span class="method">POST</span></td><td><code>/v1/guard/inspect</code></td><td>Bearer ($0.0005) / x402 ($0.005)</td><td>AMD SEV-SNP pre-execution prompt-injection and causal tool-call confinement with Ed25519 clearance receipt.</td></tr>
-          <tr><td><span class="method">GET</span></td><td><code>/v1/x402/enclave/public-key</code></td><td>Free</td><td>Signed ephemeral X25519 enclave sealing key + 1,184-byte AMD SEV-SNP VMPL0 hardware attestation report.</td></tr>
+          <tr><td><span class="method">GET</span></td><td><code>/v1/x402/enclave/public-key</code></td><td>Free</td><td>Signed ephemeral X25519 enclave sealing key + 1,184-byte AMD SEV-SNP VMPL0 report + AWS NitroTPM PCR4 measured-boot attestation.</td></tr>
           <tr><td><span class="method">POST</span></td><td><code>/v1/receipt/verify</code></td><td>Free</td><td>Stateless offline receipt verification returning a 16-state verdict and per-check breakdown.</td></tr>
           <tr><td><span class="method">POST</span></td><td><code>/v1/receipt/verify-live</code></td><td>Free (60/min)</td><td>Verifies Base Mainnet / Sepolia USDC Transfer logs via JSON-RPC and returns a counter-signed Payment-Receipt.</td></tr>
           <tr><td><span class="method">POST</span></td><td><code>/v1/x402/preflight</code></td><td>Free (30/min)</td><td>SSRF-hardened pre-payment seller scan checking canonical Base USDC asset, EIP-712 domain, payTo, and published keys.</td></tr>

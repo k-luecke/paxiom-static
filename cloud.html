@@ -754,7 +754,7 @@ curl -sX POST https://api.paxiom.org/v1/guard/inspect \
 
       <div class="col-block">
         <h3>Claude Code, Cursor, SDK &amp; Remote MCP Hooks</h3>
-<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.8.0)</span>
+<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.0)</span>
 export PAXIOM_API_KEY="pxm_live_..."
 npx -y @paxiom/x402-guard install-claude-hook
 npx -y @paxiom/x402-guard install-cursor-hook
@@ -825,8 +825,8 @@ app.add_middleware(
 <pre><span class="c"># Start local proxy on 127.0.0.1:4020/v1</span>
 npx -y @paxiom/x402-guard proxy --port 4020 --model paxiom/monad-1
 
-<span class="c"># Verify live AMD SEV-SNP silicon attestation ($0.00)</span>
-npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org</pre>
+<span class="c"># Verify live Dual-Silicon AMD SEV-SNP + NitroTPM PCR4 attestation ($0.00)</span>
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference</pre>
       </div>
 
       <div class="col-block">
@@ -892,7 +892,7 @@ npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org</pre>
           <tr>
             <td><code>GET /v1/x402/enclave/public-key</code></td>
             <td>Public ($0.00)</td>
-            <td>Returns signed ephemeral X25519 enclave key descriptor + 1,184-byte AMD SEV-SNP VMPL0 silicon report.</td>
+            <td>Returns signed ephemeral X25519 enclave key descriptor + 1,184-byte AMD SEV-SNP VMPL0 report + AWS NitroTPM PCR4 COSE_Sign1 measured-boot document.</td>
           </tr>
           <tr>
             <td><code>POST /v1/billing/dev-trial</code></td>

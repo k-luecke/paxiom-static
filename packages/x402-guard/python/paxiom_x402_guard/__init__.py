@@ -229,6 +229,8 @@ def verify_nitrotpm_attestation_offline(
     expected_guest_code_sha256: Optional[str] = None,
     expected_allowlist_commitment_sha256: Optional[str] = None,
     expected_pcr4_hex: Optional[str] = None,
+    expected_pcr7_hex: Optional[str] = None,
+    expected_pcr12_hex: Optional[str] = None,
 ) -> Dict[str, Any]:
     raw_b64 = nitro_input if isinstance(nitro_input, str) else (nitro_input.get("documentBase64") if isinstance(nitro_input, dict) else "")
     if not raw_b64:
@@ -288,6 +290,10 @@ def verify_nitrotpm_attestation_offline(
         return {"valid": False, "reason": "nitrotpm_pcr4_unmeasured_or_zero"}
     if expected_pcr4_hex and pcr4 != expected_pcr4_hex.strip().lower():
         return {"valid": False, "reason": "nitrotpm_pcr4_mismatch"}
+    if expected_pcr7_hex and pcrs.get("7") != expected_pcr7_hex.strip().lower():
+        return {"valid": False, "reason": "nitrotpm_pcr7_mismatch"}
+    if expected_pcr12_hex and pcrs.get("12") != expected_pcr12_hex.strip().lower():
+        return {"valid": False, "reason": "nitrotpm_pcr12_mismatch"}
 
     if expected_x25519_public_key_base64:
         raw_x = base64.b64decode(expected_x25519_public_key_base64)
@@ -330,6 +336,8 @@ def verify_amd_sev_snp_attestation_offline(
     require_zero_operator_access: bool = False,
     trusted_nitro_root_fingerprints_sha256: Optional[List[str]] = None,
     expected_pcr4_hex: Optional[str] = None,
+    expected_pcr7_hex: Optional[str] = None,
+    expected_pcr12_hex: Optional[str] = None,
     require_measured_boot: bool = False,
 ) -> Dict[str, Any]:
     if not isinstance(descriptor, dict):
@@ -406,6 +414,8 @@ def verify_amd_sev_snp_attestation_offline(
             expected_guest_code_sha256=guest_code_sha256,
             expected_allowlist_commitment_sha256=allowlist_sha256,
             expected_pcr4_hex=expected_pcr4_hex,
+            expected_pcr7_hex=expected_pcr7_hex,
+            expected_pcr12_hex=expected_pcr12_hex,
         )
         if not nitro_ver.get("valid"):
             return {"valid": False, "reason": str(nitro_ver.get("reason"))}
@@ -489,6 +499,10 @@ def verify_amd_sev_snp_attestation_offline(
         "reportedTcbHex": report[0x180:0x188].hex(),
         "reportDataScheme": scheme,
         "guestCodeSha256": guest_code_sha256,
+        "allowlistCommitmentSha256": allowlist_sha256,
+        "measuredBootVerified": bool(nitro_ver and nitro_ver.get("valid")),
+        "measuredPcr4Hex": (nitro_ver or {}).get("pcr4Hex"),
+        "nitroTpmVerification": nitro_ver,
         "operatorAccessPolicy": operator_policy,
         "enclaveKeyId": enclave_key_id,
     }
@@ -498,6 +512,11 @@ def fetch_and_verify_enclave_attestation(
     paxiom_api_url: str = DEFAULT_PAXIOM_API_URL,
     expected_guest_code_sha256: Optional[str] = None,
     require_zero_operator_access: bool = False,
+    expected_launch_measurement_hex: Optional[str] = None,
+    expected_pcr4_hex: Optional[str] = None,
+    expected_pcr7_hex: Optional[str] = None,
+    expected_pcr12_hex: Optional[str] = None,
+    require_measured_boot: bool = False,
 ) -> Dict[str, Any]:
     base = paxiom_api_url.rstrip("/")
     req = urllib.request.Request(
@@ -508,8 +527,13 @@ def fetch_and_verify_enclave_attestation(
         desc = json.loads(resp.read().decode("utf-8"))
     hw_res = verify_amd_sev_snp_attestation_offline(
         desc,
+        expected_launch_measurement_hex=expected_launch_measurement_hex,
         expected_guest_code_sha256=expected_guest_code_sha256,
         require_zero_operator_access=require_zero_operator_access,
+        expected_pcr4_hex=expected_pcr4_hex,
+        expected_pcr7_hex=expected_pcr7_hex,
+        expected_pcr12_hex=expected_pcr12_hex,
+        require_measured_boot=require_measured_boot,
     )
     return {
         "valid": bool(hw_res.get("valid")),
@@ -540,6 +564,10 @@ def export_snpguest_bundle(out_dir: str = "./snp-bundle", paxiom_api_url: str = 
     report_path = os.path.join(out_dir, "report.bin")
     with open(report_path, "wb") as f:
         f.write(base64.b64decode(hw["reportBase64"]))
+    nt = hw.get("nitroTpmAttestation")
+    if isinstance(nt, dict) and nt.get("documentBase64"):
+        with open(os.path.join(out_dir, "nitrotpm-attestation.cose"), "wb") as f:
+            f.write(base64.b64decode(nt["documentBase64"]))
     blocks = re.findall(r"-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----", str(hw.get("certChainPem", "")))
     for target_dir in (out_dir, certs_dir):
         if hw.get("vlekPem"):

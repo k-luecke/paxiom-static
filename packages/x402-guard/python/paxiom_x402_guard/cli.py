@@ -43,11 +43,21 @@ def main() -> None:
     p_ver = sub.add_parser("verify-enclave")
     p_ver.add_argument("api_url", nargs="?", default=DEFAULT_PAXIOM_API_URL)
     p_ver.add_argument("--guest-sha256", default=None)
+    p_ver.add_argument("--expected-guest-sha256", default=None)
+    p_ver.add_argument("--expected-measurement", default=None)
+    p_ver.add_argument("--expected-pcr4", default=None)
+    p_ver.add_argument("--expected-pcr7", default=None)
+    p_ver.add_argument("--expected-pcr12", default=None)
+    p_ver.add_argument("--require-measured-boot", action="store_true")
     p_ver.add_argument("--require-zero-operator", action="store_true")
+    p_ver.add_argument("--pin-reference", action="store_true")
 
     p_exp = sub.add_parser("export-snpguest-bundle")
     p_exp.add_argument("arg1", nargs="?", default="./snp-bundle")
     p_exp.add_argument("arg2", nargs="?", default=DEFAULT_PAXIOM_API_URL)
+    p_exp.add_argument("--require-measured-boot", action="store_true")
+    p_exp.add_argument("--require-zero-operator", action="store_true")
+    p_exp.add_argument("--pin-reference", action="store_true")
 
     p_ins = sub.add_parser("inspect")
     p_ins.add_argument("--intent", default=None)
@@ -114,16 +124,39 @@ def main() -> None:
             print(f'export OPENAI_BASE_URL="{base_v1}"\nexport OPENAI_API_KEY="x402-local"\nexport OPENAI_MODEL="{args.model}"')
         sys.exit(0)
     if args.cmd == "verify-enclave":
+        pin = bool(args.pin_reference)
         out = fetch_and_verify_enclave_attestation(
             paxiom_api_url=args.api_url,
-            expected_guest_code_sha256=args.guest_sha256,
-            require_zero_operator_access=args.require_zero_operator,
+            expected_launch_measurement_hex=args.expected_measurement or ("7a89cceaaba0bbdddc4f775acca3ef15d1f9bf8abccdc6115cfad7fb8eae113df3ee0bb50efa34db9c53ae065b1dc766" if pin else None),
+            expected_guest_code_sha256=args.guest_sha256 or args.expected_guest_sha256 or ("d3df7ee153dc91c2748501715c458a6963394688fa3c713eaa086866bd30e6f3" if pin else None),
+            expected_pcr4_hex=args.expected_pcr4 or ("e06cd1f896472dd4aa0b789a4b4cefce572691024e24e60050c6319d8e517f124d76a3223d386f74ec06890f1fb98759" if pin else None),
+            expected_pcr7_hex=args.expected_pcr7 or ("98441c7f7625d10058c47683aec486ce311c633235eb555593a7ee791121e3578ae72d04ecef661f272d59058b77af35" if pin else None),
+            expected_pcr12_hex=args.expected_pcr12 or ("000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" if pin else None),
+            require_measured_boot=bool(args.require_measured_boot or pin),
+            require_zero_operator_access=bool(args.require_zero_operator or pin),
         )
         out.pop("descriptor", None)
+        out["pinnedReferenceEnforced"] = pin
         print(json.dumps(out, indent=2))
         sys.exit(0 if out["valid"] else 2)
 
     if args.cmd == "export-snpguest-bundle":
+        pin = bool(args.pin_reference)
+        if pin or args.require_measured_boot or args.require_zero_operator:
+            check_url = args.arg1 if str(args.arg1).startswith("http") else args.arg2
+            chk = fetch_and_verify_enclave_attestation(
+                paxiom_api_url=check_url,
+                expected_launch_measurement_hex="7a89cceaaba0bbdddc4f775acca3ef15d1f9bf8abccdc6115cfad7fb8eae113df3ee0bb50efa34db9c53ae065b1dc766" if pin else None,
+                expected_guest_code_sha256="d3df7ee153dc91c2748501715c458a6963394688fa3c713eaa086866bd30e6f3" if pin else None,
+                expected_pcr4_hex="e06cd1f896472dd4aa0b789a4b4cefce572691024e24e60050c6319d8e517f124d76a3223d386f74ec06890f1fb98759" if pin else None,
+                expected_pcr7_hex="98441c7f7625d10058c47683aec486ce311c633235eb555593a7ee791121e3578ae72d04ecef661f272d59058b77af35" if pin else None,
+                expected_pcr12_hex="000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" if pin else None,
+                require_measured_boot=bool(args.require_measured_boot or pin),
+                require_zero_operator_access=bool(args.require_zero_operator or pin),
+            )
+            if not chk["valid"]:
+                print(json.dumps(chk, indent=2), file=sys.stderr)
+                sys.exit(2)
         out = export_snpguest_bundle(args.arg1, args.arg2)
         print(json.dumps(out, indent=2))
         sys.exit(0)

@@ -149,9 +149,9 @@ sup { font-family: 'DM Sans', sans-serif; font-size: 0.72em; font-weight: 600; m
 <pre><code># 1. Inspect the reconstructed May 2025 - Dec 13, 2026 (247.8M-tx, 3,925-domain) x402 dataset summary:
 curl -s https://api.paxiom.org/v1/ratings/summary | jq .
 
-# 2. Verify Paxiom's live AMD EPYC Milan SEV-SNP (VMPL0, DEBUG=0) silicon report offline
-#    using Red Hat &amp; AMD's official Rust verifier (zero Paxiom verification code):
-npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+# 2. Verify Paxiom's live Dual-Silicon AMD SEV-SNP + AWS NitroTPM PCR4 measured-boot attestation offline:
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference
 snpguest verify certs ./snp-bundle
 snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 

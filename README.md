@@ -11,7 +11,7 @@
 
 **[Read the Technical Whitepaper (`PDF`)](https://paxiom.org/whitepaper.pdf)** · **[HTML Whitepaper](https://paxiom.org/whitepaper.html)** · **[4-Model Benchmark Scorecard](https://paxiom.org/benchmarks.html)** · **[1,566 Signed Benchmark Receipts Repo](https://github.com/k-luecke/monad-1-verifiable-benchmarks)** · **[1-Click MetaMask `OPENAI_API_KEY` Checkout](https://paxiom.org/cloud.html#credits)**
 
-Open MIT `paxiom.receipt.v0`, `paxiom.attestation.v0`, and `paxiom.witness.v0` specifications, zero-dependency TypeScript/Node/Workers and Python SDKs, offline `AMD SEV-SNP` (`Milan`, `VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v2`) silicon enclave verifier and `X25519 + AES-256-GCM` confidential prompt sealer (`@paxiom/x402-guard` & `paxiom-x402-guard`), Official MCP Registry servers, and OpenAI-compatible verified compute gateway (`https://api.paxiom.org/v1`, featuring **`paxiom/monad-1`** and Enclave-Isolated `BYOK` at `$0.0005`/call) maintained by **Driftbound Labs LLC** (`https://driftboundlabs.com`).
+Open MIT `paxiom.receipt.v0`, `paxiom.attestation.v0`, and `paxiom.witness.v0` specifications, zero-dependency TypeScript/Node/Workers and Python SDKs, offline Dual-Silicon `AMD SEV-SNP` (`Milan`, `VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v3`) + `AWS NitroTPM v2.0` (`PCR4` Unified Kernel Image) measured-boot enclave verifier and `paxiom.enclave-seal.v2` destination-bound single-use prompt sealer (`@paxiom/x402-guard` & `paxiom-x402-guard` `v0.9.0`), Official MCP Registry servers, and OpenAI-compatible verified compute gateway (`https://api.paxiom.org/v1`, featuring **`paxiom/monad-1`** and Enclave-Isolated `BYOK` at `$0.0005`/call) maintained by **Driftbound Labs LLC** (`https://driftboundlabs.com`).
 
 ---
 
@@ -20,8 +20,9 @@ Open MIT `paxiom.receipt.v0`, `paxiom.attestation.v0`, and `paxiom.witness.v0` s
 No account, no API key, and zero trust required:
 
 ```bash
-# 1. Verify live AMD SEV-SNP (Milan, VMPL0, DEBUG=0) silicon report & 64-byte REPORT_DATA key/code binding ($0.00)
-npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+# 1. Verify live Dual-Silicon AMD SEV-SNP (Milan, VMPL0, DEBUG=0) + AWS NitroTPM PCR4 measured-boot UKI ($0.00)
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference
 snpguest verify certs ./snp-bundle && snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 
 # 2. Verify all 1,566 RFC 8785 JCS + Ed25519 benchmark receipts, recompute all 2,856 4-model rows from scratch,
@@ -117,13 +118,13 @@ python3 -m unittest discover -s packages/x402-guard/python/tests -v
 # 3. Public Reference Verifier, MCP Compute Discovery & x402 Preflight Runtime (61 tests)
 cd runtime/receipt-verifier && npm test
 
-# 4. @paxiom/x402-guard Offline AMD SEV-SNP v2 Verifier, X25519 Sealer & Multi-Tier Credit Packs (8 tests)
+# 4. @paxiom/x402-guard v0.9.0 Dual-Silicon SEV-SNP + NitroTPM Verifier, v2 Sealer & Hooks (17 Node + 8 Python tests)
 cd packages/x402-guard && npm test
 ```
 
 ## Explicit Boundaries (What Paxiom Verifies vs. Does Not Claim)
 
-- **Offline verification (`verifyReceipt`, `verifyTrustAttestationSync`, `verifyAmdSevSnpAttestationOffline`, `POST /v1/receipt/verify`)** verifies schema conformance, deterministic canonical JSON (`jcs-sha256`) or raw byte (`raw-sha256`) payload digests, Ed25519 / ECDSA-P384 signatures, `AMD SEV-SNP` `ARK -> ASK -> VLEK` hardware roots (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v2` `REPORT_DATA` binding `guestCodeSha256` and `zero-ssh-zero-ssm-imds-v2`), seller key / `payTo` authorization (`unauthorized_issuer`), and self-verifying `evm_receipt_trie_v0` Merkle-Patricia receipt trie proofs when attached.
+- **Offline verification (`verifyReceipt`, `verifyTrustAttestationSync`, `verifyAmdSevSnpAttestationOffline`, `POST /v1/receipt/verify`)** verifies schema conformance, deterministic canonical JSON (`jcs-sha256`) or raw byte (`raw-sha256`) payload digests, Ed25519 / ECDSA-P384 signatures, `AMD SEV-SNP` `ARK -> ASK -> VLEK` + `AWS NitroTPM` `Root CA -> COSE_Sign1` hardware roots (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v3` `REPORT_DATA` and measured-boot `PCR4` Unified Kernel Image binding `BOOTX64.EFI` and `guestCodeSha256`), seller key / `payTo` authorization (`unauthorized_issuer`), and self-verifying `evm_receipt_trie_v0` Merkle-Patricia receipt trie proofs when attached.
 - **Live verification (`POST /v1/receipt/verify-live`)** is operated as a free, rate-limited public reference utility (and is 100% MIT self-hostable via `runtime/receipt-verifier/server.mjs`). It verifies canonical Base (`eip155:8453`) and Base Sepolia (`eip155:84532`) USDC `Transfer` logs on-chain via multi-RPC failover and issues an Ed25519 counter-attestation.
 - **Non-custodial recourse boundary (`paxiom.claim-boundary.v1`):** Attestations, ratings, and delivery receipts represent factual cryptographic wire and historical telemetry observations (`merchantOrSolvencyWarranty: false`, `paxiomBalanceSheetLiabilityUsd: 0`); financial recourse is strictly bounded by posted on-chain seller collateral vaults.
 

@@ -448,10 +448,11 @@ res = client.chat.completions.create(
 
   <section class="sec" id="verify-zero-trust">
     <h2>2. Zero-Trust Silicon Verification ($0.00) &amp; 4-Model Empirical Scorecard</h2>
-    <p>Do not take benchmark tables on faith. Verify Paxiom's live AMD EPYC Milan SEV-SNP (VMPL0, DEBUG=0) hardware report directly against AMD silicon root certificates using Red Hat and AMD's open-source <a href="https://github.com/virtee/snpguest" target="_blank" rel="noopener noreferrer"><code>VirTEE/snpguest</code></a> binary, then verify all 1,566 Ed25519-signed benchmark receipts offline for $0.00.</p>
+    <p>Do not take benchmark tables on faith. Verify Paxiom's live Dual-Silicon AMD EPYC Milan SEV-SNP (VMPL0, DEBUG=0) + AWS NitroTPM v2.0 PCR4 Unified Kernel Image measured-boot attestation directly against AMD and AWS Nitro hardware roots, then verify all 1,566 Ed25519-signed benchmark receipts offline for $0.00.</p>
 
-<pre><code><span class="c"># 1. Verify live AMD SEV-SNP silicon attestation report via official VirTEE/snpguest ($0.00)</span>
-npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle
+<pre><code><span class="c"># 1. Verify live Dual-Silicon AMD SEV-SNP + AWS NitroTPM PCR4 measured-boot UKI ($0.00)</span>
+npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
+npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference
 snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 
 <span class="c"># 2. Verify all 1,566 Ed25519 benchmark receipts &amp; 3.33x bit-exact lossless compaction offline ($0.00)</span>
@@ -509,7 +510,7 @@ node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node ve
             <td><strong>Host &amp; Operator Privacy</strong></td>
             <td>Plaintext prompts and API keys visible to host OS and proxy operators</td>
             <td>Plaintext prompts visible in host userspace</td>
-            <td class="sec-win">AMD SEV-SNP (VMPL0, DEBUG=0) encrypted RAM + optional client-side X25519+AES-256-GCM prompt sealing</td>
+            <td class="sec-win">AMD SEV-SNP (VMPL0, DEBUG=0) + AWS NitroTPM PCR4 measured-boot UKI RAM + single-use destination-bound X25519+AES-256-GCM sealing</td>
           </tr>
           <tr>
             <td><strong>Prompt-Injection Defense</strong></td>
@@ -544,8 +545,8 @@ node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node ve
         <tbody>
           <tr>
             <td><code>@paxiom/x402-guard</code><br><code>paxiom-x402-guard</code></td>
-            <td>Apache-2.0 (v0.8.0)</td>
-            <td>Zero-dependency Node &ge;20 and Python &ge;3.10 buyer wire firewall (blocks decimal quote bombs and unbounded Permit2), local OpenAI-to-x402 proxy, offline AMD SEV-SNP silicon verifier, Claude Code &amp; Cursor pre-execution hooks, and stdio MCP server.</td>
+            <td>Apache-2.0 (v0.9.0)</td>
+            <td>Zero-dependency Node &ge;20 and Python &ge;3.10 buyer wire firewall (blocks decimal quote bombs and unbounded Permit2), local OpenAI-to-x402 proxy, offline Dual-Silicon AMD SEV-SNP + AWS NitroTPM PCR4 verifier, destination-bound v2 prompt sealer, Claude Code &amp; Cursor pre-execution hooks, and stdio MCP server.</td>
           </tr>
           <tr>
             <td><code>@paxiom/receipts</code><br><code>paxiom-receipts</code></td>
