@@ -1,0 +1,19 @@
+{
+  "scheme": "paxiom.sev-snp.v3+aws-nitrotpm-v2",
+  "bootx64EfiSha256": "edd6e14989976ed27d9237445ceda6e402674cb38965df70f3a599d6192de6ec",
+  "guestCodeSha256": "d3df7ee153dc91c2748501715c458a6963394688fa3c713eaa086866bd30e6f3",
+  "kernelRelease": "7.0.0-1021-aws",
+  "kernelCmdline": "console=ttyS0,115200n8 rdinit=/init panic=10",
+  "nitroTpmToolsCommit": "7ef1facac1fed0c989b49f5086f297b678653f77",
+  "snpguestSha256": "51b4d3eafd4f5a68bc3b2dc2fb858253b37790ea691b927266bde5ebfdc2a9a8",
+  "measurements": {
+    "HashAlgorithm": "SHA384",
+    "PCR4": "e06cd1f896472dd4aa0b789a4b4cefce572691024e24e60050c6319d8e517f124d76a3223d386f74ec06890f1fb98759",
+    "PCR7": "98441c7f7625d10058c47683aec486ce311c633235eb555593a7ee791121e3578ae72d04ecef661f272d59058b77af35",
+    "PCR12": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "awsMilanOvmfLaunchMeasurementHex": "7a89cceaaba0bbdddc4f775acca3ef15d1f9bf8abccdc6115cfad7fb8eae113df3ee0bb50efa34db9c53ae065b1dc766",
+  "awsNitroRootCaFingerprintSha256": "64:1A:03:21:A3:E2:44:EF:E4:56:46:31:95:D6:06:31:7E:D7:CD:CC:3C:17:56:E0:98:93:F3:C6:8F:79:BB:5B",
+  "amdMilanArkFingerprintSha256": "69:D0:63:B4:53:44:D2:6A:2E:94:E1:F4:21:0D:E4:9E:F5:55:30:82:87:D4:C1:74:44:5C:95:63:9A:54:0B:CD",
+  "githubActionsProvenanceRunUrl": "https://github.com/k-luecke/paxiom-static/actions/runs/50561834903"
+}

@@ -358,25 +358,32 @@ Usage:
     await new Promise(() => {});
   }
 
+  const loadPinnedReferenceMeasurements = () => {
+    const refFile = new URL('../reference-pcr-measurements.json', import.meta.url);
+    return JSON.parse(fs.readFileSync(refFile, 'utf8'));
+  };
+
   if (cmd === 'verify-enclave') {
-    const flagValFlags = new Set(['--guest-sha256', '--expected-measurement', '--expected-pcr4', '--expected-pcr7', '--expected-pcr12']);
-    const posArgs = args.slice(1).filter((a, idx, arr) => !a.startsWith('--') && !flagValFlags.has(arr[idx]))
-      .filter((a) => {
-        const prev = args[args.indexOf(a) - 1];
-        return !flagValFlags.has(prev);
-      });
+    const flagValFlags = new Set(['--guest-sha256', '--expected-guest-sha256', '--expected-measurement', '--expected-pcr4', '--expected-pcr7', '--expected-pcr12']);
+    const posArgs = [];
+    for (let i = 1; i < args.length; i += 1) {
+      if (flagValFlags.has(args[i])) { i += 1; continue; }
+      if (args[i].startsWith('--')) continue;
+      posArgs.push(args[i]);
+    }
     const apiUrl = posArgs[0] || process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL;
     const readOpt = (flag) => {
       const i = args.indexOf(flag);
       return i >= 0 ? args[i + 1] : null;
     };
-    const expectedGuestCodeSha256 = readOpt('--guest-sha256');
-    const expectedLaunchMeasurementHex = readOpt('--expected-measurement');
-    const expectedPcr4Hex = readOpt('--expected-pcr4');
-    const expectedPcr7Hex = readOpt('--expected-pcr7');
-    const expectedPcr12Hex = readOpt('--expected-pcr12');
-    const requireZeroOperatorAccess = args.includes('--require-zero-operator');
-    const requireMeasuredBoot = args.includes('--require-measured-boot');
+    const pinRef = args.includes('--pin-reference') ? loadPinnedReferenceMeasurements() : null;
+    const expectedGuestCodeSha256 = readOpt('--guest-sha256') || readOpt('--expected-guest-sha256') || pinRef?.guestCodeSha256 || null;
+    const expectedLaunchMeasurementHex = readOpt('--expected-measurement') || pinRef?.awsMilanOvmfLaunchMeasurementHex || null;
+    const expectedPcr4Hex = readOpt('--expected-pcr4') || pinRef?.measurements?.PCR4 || null;
+    const expectedPcr7Hex = readOpt('--expected-pcr7') || pinRef?.measurements?.PCR7 || null;
+    const expectedPcr12Hex = readOpt('--expected-pcr12') || pinRef?.measurements?.PCR12 || null;
+    const requireZeroOperatorAccess = args.includes('--require-zero-operator') || Boolean(pinRef);
+    const requireMeasuredBoot = args.includes('--require-measured-boot') || Boolean(pinRef);
     const out = await fetchAndVerifyEnclaveAttestation({
       paxiomApiUrl: apiUrl,
       expectedLaunchMeasurementHex,
@@ -389,6 +396,7 @@ Usage:
     });
     const summary = {
       valid: out.valid,
+      pinnedReferenceEnforced: Boolean(pinRef),
       enclaveKeyId: out.enclaveKeyId,
       keyStorage: out.keyStorage,
       x25519PublicKeyBase64: out.x25519PublicKeyBase64,
@@ -401,8 +409,15 @@ Usage:
   }
 
   if (cmd === 'export-snpguest-bundle') {
-    const a1 = args[1] || '';
-    const a2 = args[2] || '';
+    const flagValFlags = new Set(['--guest-sha256', '--expected-guest-sha256', '--expected-measurement', '--expected-pcr4', '--expected-pcr7', '--expected-pcr12']);
+    const posArgs = [];
+    for (let i = 1; i < args.length; i += 1) {
+      if (flagValFlags.has(args[i])) { i += 1; continue; }
+      if (args[i].startsWith('--')) continue;
+      posArgs.push(args[i]);
+    }
+    const a1 = posArgs[0] || '';
+    const a2 = posArgs[1] || '';
     const firstIsUrl = /^https?:\/\//i.test(a1);
     const rawUrl = firstIsUrl ? a1 : (/^https?:\/\//i.test(a2) ? a2 : (process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL));
     const rawDir = firstIsUrl ? (a2 || './snp-bundle') : (a1 || './snp-bundle');
@@ -420,12 +435,19 @@ Usage:
     const certsDir = path.join(outDir, 'certs');
     fs.mkdirSync(certsDir, { recursive: true });
     const reportBuf = Buffer.from(hw.reportBase64, 'base64');
-    const mIdx = args.indexOf('--expected-measurement');
-    const p4Idx = args.indexOf('--expected-pcr4');
+    const readOpt = (flag) => {
+      const i = args.indexOf(flag);
+      return i >= 0 ? args[i + 1] : null;
+    };
+    const pinRef = args.includes('--pin-reference') ? loadPinnedReferenceMeasurements() : null;
     const offlineCheck = verifyAmdSevSnpAttestationOffline(desc, {
-      expectedLaunchMeasurementHex: mIdx >= 0 ? args[mIdx + 1] : null,
-      expectedPcr4Hex: p4Idx >= 0 ? args[p4Idx + 1] : null,
-      requireMeasuredBoot: args.includes('--require-measured-boot')
+      expectedLaunchMeasurementHex: readOpt('--expected-measurement') || pinRef?.awsMilanOvmfLaunchMeasurementHex || null,
+      expectedGuestCodeSha256: readOpt('--guest-sha256') || readOpt('--expected-guest-sha256') || pinRef?.guestCodeSha256 || null,
+      expectedPcr4Hex: readOpt('--expected-pcr4') || pinRef?.measurements?.PCR4 || null,
+      expectedPcr7Hex: readOpt('--expected-pcr7') || pinRef?.measurements?.PCR7 || null,
+      expectedPcr12Hex: readOpt('--expected-pcr12') || pinRef?.measurements?.PCR12 || null,
+      requireMeasuredBoot: args.includes('--require-measured-boot') || Boolean(pinRef),
+      requireZeroOperatorAccess: args.includes('--require-zero-operator') || Boolean(pinRef)
     });
     if (!offlineCheck.valid) {
       throw new Error(`Offline enclave attestation check failed: ${offlineCheck.reason}`);

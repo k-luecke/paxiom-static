@@ -38,7 +38,8 @@
     "src/",
     "contracts/",
     "server.json",
-    "smithery.yaml"
+    "smithery.yaml",
+    "reference-pcr-measurements.json"
   ],
   "scripts": {
     "test": "node --test ./test/*.test.mjs"
