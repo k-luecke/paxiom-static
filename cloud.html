@@ -882,7 +882,7 @@ npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference<
           <tr>
             <td><code>POST /v1/chat/completions</code></td>
             <td>Bearer key or x402</td>
-            <td>OpenAI-compatible chat completions (<code>paxiom/monad-1</code>, open-weight catalog, SSE streaming, geo-residency pinning, and Enclave BYOK).</td>
+            <td>OpenAI-compatible chat completions (<code>paxiom/monad-1</code>, open-weight catalog, function calling via <code>tools</code> and <code>tool_choice</code>, <code>response_format</code> <code>json_object</code> and <code>json_schema</code> structured outputs, <code>temperature</code> / <code>top_p</code>, SSE streaming, geo-residency pinning, and Enclave BYOK).</td>
           </tr>
           <tr>
             <td><code>GET /v1/models</code></td>
