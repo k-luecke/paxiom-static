@@ -197,10 +197,10 @@ const PUBLIC_INFERENCE_OPENAPI_PATHS = Object.freeze({
   },
   '/v1/infer/credits/buy': {
     post: {
-      summary: 'Mint or refill an Ed25519-signed OPENAI_API_KEY prepaid credit pack ($1, $5, $25, or $100 gasless Base USDC via MetaMask or x402 EIP-3009)',
+      summary: 'Mint or refill an Ed25519-signed OPENAI_API_KEY prepaid credit pack ($1, $5, $25, $100, or $250 gasless Base USDC via MetaMask or x402 EIP-3009)',
       responses: {
         '200': { description: 'Issued or refilled bearerCreditToken (OPENAI_API_KEY) with Ed25519 paxiom.receipt.v0' },
-        '402': { description: 'x402 v2 PAYMENT-REQUIRED challenge for requested packUsd (1, 5, 25, or 100)' }
+        '402': { description: 'x402 v2 PAYMENT-REQUIRED challenge for requested packUsd (1, 5, 25, 100, or 250)' }
       }
     }
   },
@@ -299,7 +299,7 @@ async function buildPublicInferenceX402Manifest(env, fetchImpl, reqHeaders = {})
         maxAmountRequired: '1000000',
         resource: 'https://api.paxiom.org/v1/infer/credits/buy',
         method: 'POST',
-        description: 'Mint or refill an Ed25519-signed OPENAI_API_KEY prepaid credit pack ($1, $5, $25, or $100 gasless Base USDC via MetaMask or x402).',
+        description: 'Mint or refill an Ed25519-signed OPENAI_API_KEY prepaid credit pack ($1, $5, $25, $100, or $250 gasless Base USDC via MetaMask or x402; $5+ packs eliminate per-call facilitator drag).',
         payTo: chatPayTo,
         maxTimeoutSeconds: 300,
         asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
@@ -312,8 +312,8 @@ async function buildPublicInferenceX402Manifest(env, fetchImpl, reqHeaders = {})
       {
         scheme: 'exact',
         network: 'eip155:8453',
-        amount: '1000',
-        maxAmountRequired: '1000',
+        amount: '10000',
+        maxAmountRequired: '10000',
         resource: 'https://api.paxiom.org/v1/x402/recommend',
         method: 'GET',
         description: 'Empirical x402 Seller Trust & Wash-Discounted Quality Ranking Feed with Ed25519 paxiom.receipt.v0.',
@@ -2709,7 +2709,7 @@ export function createHandler({
           ok: false,
           error: {
             code: 'stripe_fiat_coming_soon',
-            message: 'Stripe MPP fiat checkout is coming soon. Mint an instant T+0 $1.00 x402 Base USDC Bearer Credit Pack via POST /v1/infer/credits/buy (npx -y @paxiom/x402-guard buy-credits).'
+            message: 'Stripe MPP fiat checkout is coming soon. Mint an instant T+0 $5 / $25 / $100 / $250 x402 Base USDC Bearer Credit Pack via POST /v1/infer/credits/buy (npx -y @paxiom/x402-guard buy-credits) to avoid per-call facilitator drag.'
           }
         }, { 'cache-control': 'no-store' });
       }
@@ -3338,19 +3338,55 @@ export function createHandler({
 
     if (method === 'GET' && path === '/v1/ratings/leaderboard') {
       const qs = new URL(req.url || path, 'https://api.paxiom.org').searchParams;
+      const parsedLimit = qs.get('limit') ? Number(qs.get('limit')) : 25;
+      const parsedOffset = qs.get('offset') ? Number(qs.get('offset')) : 0;
+      const safeReqLimit = Number.isFinite(parsedLimit) ? Math.floor(parsedLimit) : 25;
+      const safeReqOffset = Number.isFinite(parsedOffset) ? Math.floor(parsedOffset) : 0;
+      const needsBulkKey = safeReqOffset > 0 || safeReqLimit > 25;
+      if (needsBulkKey) {
+        const staticKeys = String((env && env.PAXIOM_API_KEYS) || '').split(',').map((k) => k.trim()).filter(Boolean);
+        const presented = String(req.headers?.['x-api-key'] || '').trim() || String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
+        const presentedHash = presented ? crypto.createHash('sha256').update(presented, 'utf8').digest() : null;
+        const matchesStatic = Boolean(presentedHash && staticKeys.some((sk) => {
+          const skHash = crypto.createHash('sha256').update(sk, 'utf8').digest();
+          return crypto.timingSafeEqual(skHash, presentedHash);
+        }));
+        const auth = matchesStatic ? { authorized: true } : await keyStore.authorizeProductRequestAsync(req, null, { consume: 0, fetchImpl });
+        if (!auth.authorized) {
+          return send(
+            res,
+            402,
+            {
+              ok: false,
+              error: {
+                code: 'bulk_ratings_api_key_required',
+                message: 'Free unauthenticated access stays open for /v1/ratings/summary, unlimited single-seller lookups (/v1/ratings/seller?domain=...), and the public Top-25 leaderboard (offset=0, limit<=25). Provide a Paxiom API key (Authorization: Bearer pxm_live_...) for bulk pagination across all 3,925 domains, or email kyle@paxiom.org for fresh daily underwriting delta feeds.',
+                freeEndpoints: [
+                  'GET /v1/ratings/summary',
+                  'GET /v1/ratings/seller?domain=<domain>',
+                  'GET /v1/ratings/leaderboard?limit=25&offset=0'
+                ],
+                plansUrl: 'https://api.paxiom.org/v1/billing/plans',
+                institutionalContact: 'kyle@paxiom.org'
+              }
+            },
+            { 'cache-control': 'no-store' }
+          );
+        }
+      }
       const out = getRatingsLeaderboard(
         {
           grade: qs.get('grade') || undefined,
           flag: qs.get('flag') || undefined,
           cohort: qs.get('cohort') || undefined,
           sort: qs.get('sort') || 'score',
-          limit: qs.get('limit') ? Number(qs.get('limit')) : 40,
-          offset: qs.get('offset') ? Number(qs.get('offset')) : 0
+          limit: safeReqLimit,
+          offset: safeReqOffset
         },
         env
       );
       return send(res, 200, out, {
-        'cache-control': 'public, max-age=300'
+        'cache-control': needsBulkKey ? 'private, max-age=60' : 'public, max-age=300'
       });
     }
 

@@ -1808,6 +1808,39 @@ export function buildBillingPlansCatalog(env = process.env, { portalLoginUrl = '
     portalConfigured: portalLive,
     durableVaultStorage,
     openStandardNote: 'paxiom.receipt.v0, @paxiom/receipts, paxiom-receipts, and public reference verification on api.paxiom.org remain 100% free under MIT.',
+    pricingNote: 'Open-core model: developer adoption, offline verification, single-seller lookups, and Top-25 ratings remain 100% free. For repeat inference or guard traffic, use $5 / $25 / $100 / $250 prepaid bearer packs to eliminate per-transaction settlement drag.',
+    openCoreModel: {
+      freeOpenStandard: [
+        'MIT receipt & witness standards (paxiom.receipt.v0, @paxiom/receipts, @paxiom/x402-guard)',
+        'Unlimited offline receipt verification & AMD SEV-SNP + NitroTPM verify-enclave --pin-reference',
+        'Interactive /v1/guard/demo-preview (8 KiB cap), /v1/ratings/summary, unlimited /v1/ratings/seller lookups, and Top-25 /v1/ratings/leaderboard'
+      ],
+      prepaidCreditPackTiersUsd: [1, 5, 25, 100, 250],
+      recommendedProductionPackUsd: 25,
+      institutionalOffers: [
+        {
+          id: 'risk_audit_pilot',
+          name: 'Agentic Runtime Risk Audit & Policy Padlock Pilot',
+          pricingDisplay: '$5,000 - $15,000 one-time (30-day pilot)',
+          includes: 'Custom counterparty exposure audit across your agent tool list, @paxiom/x402-guard padlock rollout, and underwriting-ready brief.',
+          contact: 'kyle@paxiom.org'
+        },
+        {
+          id: 'institutional_actuarial_feed',
+          name: 'Institutional Actuarial & Real-Time Seller Hazard Feed',
+          pricingDisplay: '$2,500 - $7,500 / month (annual)',
+          includes: 'Full 3,925-domain real-time bulk sync, Dark-B2B wallet closure, wire-drift & quote-bomb webhooks, and live canary MTTD/TTM/MPL curves.',
+          contact: 'kyle@paxiom.org'
+        },
+        {
+          id: 'bonded_dvp_clearinghouse',
+          name: 'Bonded DvP Clearinghouse (paxiom_clearinghouse_v1)',
+          pricingDisplay: '15 - 25 bps on settled volume ($0 upfront)',
+          includes: 'Slashable seller bond vaults, EIP-712 RefundVoucher recourse, and multilateral Merkle epoch netting for high-frequency machine settlement.',
+          contact: 'kyle@paxiom.org'
+        }
+      ]
+    },
     plans: Object.values(STRIPE_PLANS),
     mppCreditPacks: Object.values(STRIPE_MPP_CREDIT_PACKS)
   };

@@ -1171,7 +1171,7 @@ export async function inspectPromptInjection({
   apiKey = '',
   privateKeyHex = '',
   demoPreview = false,
-  maxSpendAtomic = 2000n,
+  maxSpendAtomic = 5000n,
   paxiomApiUrl = DEFAULT_PAXIOM_API_URL,
   verifyReceipt = true,
   fetchImpl = globalThis.fetch

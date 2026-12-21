@@ -114,6 +114,40 @@ test('GET /v1/ratings/leaderboard supports grade, flag, and revenue sorting', as
     const revBody = await revRes.json();
     assert.equal(revBody.count, 5);
     assert.equal(revBody.sellers[0].domain, 'x402.dtelecom.org');
+
+    // Polygon-style open-core soft cap: Top-25 default stays free; bulk offset/limit requires API key
+    const topRes = await fetch(`${base}/v1/ratings/leaderboard`);
+    assert.equal(topRes.status, 200);
+    const topBody = await topRes.json();
+    assert.equal(topBody.count, 25);
+
+    const bulkOffsetRes = await fetch(`${base}/v1/ratings/leaderboard?limit=10&offset=25`);
+    assert.equal(bulkOffsetRes.status, 402);
+    const bulkOffsetBody = await bulkOffsetRes.json();
+    assert.equal(bulkOffsetBody.error.code, 'bulk_ratings_api_key_required');
+
+    const bulkLimitRes = await fetch(`${base}/v1/ratings/leaderboard?limit=50&offset=0`);
+    assert.equal(bulkLimitRes.status, 402);
+
+    // Billing plans surface Polygon-style openCoreModel without breaking existing plans
+    const plansRes = await fetch(`${base}/v1/billing/plans`);
+    assert.equal(plansRes.status, 200);
+    const plansBody = await plansRes.json();
+    assert.ok(plansBody.openCoreModel && Array.isArray(plansBody.openCoreModel.institutionalOffers));
+    assert.equal(plansBody.openCoreModel.institutionalOffers.length, 3);
+    assert.deepEqual(plansBody.openCoreModel.prepaidCreditPackTiersUsd, [1, 5, 25, 100, 250]);
+  });
+});
+
+test('GET /v1/ratings/leaderboard allows authenticated bulk pagination without consuming quota', async () => {
+  await withServer({ env: { PAXIOM_API_KEYS: 'pxm_test_ratings_bulk_key' } }, async (base) => {
+    const res = await fetch(`${base}/v1/ratings/leaderboard?limit=30&offset=25`, {
+      headers: { authorization: 'Bearer pxm_test_ratings_bulk_key' }
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.count, 30);
+    assert.equal(body.filters.offset, 25);
   });
 });
 

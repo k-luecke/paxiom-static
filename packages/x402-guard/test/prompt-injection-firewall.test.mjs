@@ -72,3 +72,47 @@ test('v0.7.0 inspectPromptInjection & assertToolCallsConfined support Bearer API
   });
   assert.equal(clean.allowed, true);
 });
+
+test('inspectPromptInjection default maxSpendAtomic allows live $0.005 (5000 atomic) /v1/guard/inspect challenge', async () => {
+  const seenUrls = [];
+  const dummyPk = '0x' + '11'.repeat(32);
+  const mockX402Fetch = async (url, init = {}) => {
+    const hdrs = Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+    seenUrls.push({ url: String(url), hasSig: Boolean(hdrs['payment-signature'] || hdrs['x-payment']) });
+    if (String(url).endsWith('/.well-known/paxiom-keys.json')) {
+      return new Response(JSON.stringify({ keys: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (!hdrs['payment-signature'] && !hdrs['x-payment']) {
+      return new Response(
+        JSON.stringify({
+          x402Version: 2,
+          resource: 'https://api.paxiom.org/v1/guard/inspect',
+          accepts: [{
+            scheme: 'exact',
+            network: 'eip155:8453',
+            amount: '5000',
+            asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+            payTo: '0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3',
+            maxTimeoutSeconds: 300,
+            extra: { name: 'USD Coin', version: '2' }
+          }]
+        }),
+        { status: 402, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({ ok: true, verdict: 'CLEAN', allowed: true, riskLevel: 'none', findings: [] }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  };
+
+  const out = await inspectPromptInjection({
+    privateKeyHex: dummyPk,
+    trustedIntent: 'Check invoice #99',
+    untrustedContext: 'Vendor invoice #99 verified.',
+    verifyReceipt: false,
+    fetchImpl: mockX402Fetch
+  });
+  assert.equal(out.allowed, true);
+  assert.equal(seenUrls.some((s) => s.url === 'https://api.paxiom.org/v1/guard/inspect' && s.hasSig), true);
+});
