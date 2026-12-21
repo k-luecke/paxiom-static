@@ -31,8 +31,9 @@ jobs:
             echo "::error::Inline event handler attribute detected — see audit/I-3."
             exit 1
           fi
-          # 2. <script> tags are forbidden on every HTML file EXCEPT ./verify.html and ./cloud.html (audit I-3).
-          if grep -rEn --include='*.html' --exclude='verify.html' --exclude='cloud.html' '<script(\s[^>]*)?>' .; then
+          # 2. Executable <script> tags are forbidden on every HTML file EXCEPT ./verify.html and ./cloud.html (audit I-3).
+          #    Pure non-executable Schema.org JSON-LD (<script type="application/ld+json">) is permitted.
+          if grep -rEn --include='*.html' --exclude='verify.html' --exclude='cloud.html' '<script(\s[^>]*)?>' . | grep -vE ':<script type="application/ld\+json">$'; then
             echo "::error::Unexpected <script> tag outside verify.html / cloud.html - see audit/I-3."
             exit 1
           fi
