@@ -598,7 +598,59 @@ async function runGuardSandboxDemo() {
   }
 }
 
+function initCloudTabs() {
+  const tabBtns = Array.from(document.querySelectorAll('[data-cloud-tab]'));
+  const panels = Array.from(document.querySelectorAll('[data-cloud-panel]'));
+  if (!tabBtns.length || !panels.length) return;
+
+  const hashToTab = {
+    credits: 'credits',
+    guard: 'guard',
+    'guard-sandbox': 'guard',
+    enterprise: 'guard',
+    institutional: 'institutional',
+    quickstart: 'quickstart',
+    endpoints: 'quickstart',
+    terms: 'quickstart'
+  };
+
+  function activateTab(tabId, { updateHash = false, scrollTarget = null } = {}) {
+    const validTab = panels.some((p) => p.getAttribute('data-cloud-panel') === tabId) ? tabId : 'credits';
+    tabBtns.forEach((btn) => {
+      btn.setAttribute('aria-selected', btn.getAttribute('data-cloud-tab') === validTab ? 'true' : 'false');
+    });
+    panels.forEach((panel) => {
+      panel.hidden = panel.getAttribute('data-cloud-panel') !== validTab;
+    });
+    if (updateHash && globalThis.history?.replaceState) {
+      try {
+        globalThis.history.replaceState(null, '', `#${validTab}`);
+      } catch {}
+    }
+    if (scrollTarget) {
+      const el = document.getElementById(scrollTarget);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activateTab(btn.getAttribute('data-cloud-tab'), { updateHash: true });
+    });
+  });
+
+  function syncFromHash({ scroll = false } = {}) {
+    const rawHash = String(globalThis.location?.hash || '').replace(/^#/, '').trim();
+    const mapped = hashToTab[rawHash] || 'credits';
+    activateTab(mapped, { updateHash: false, scrollTarget: scroll && rawHash ? rawHash : null });
+  }
+
+  globalThis.addEventListener('hashchange', () => syncFromHash({ scroll: true }));
+  syncFromHash({ scroll: false });
+}
+
 function initWalletCheckout() {
+  initCloudTabs();
   const connectBtn = byId('connect-wallet-btn');
   if (connectBtn) {
     connectBtn.addEventListener('click', async () => {

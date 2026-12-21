@@ -156,6 +156,38 @@ code {
   margin-bottom: 20px;
 }
 
+.cloud-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cloud-tab-btn {
+  appearance: none;
+  background: var(--card-bg);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 8px 14px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cloud-tab-btn:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.cloud-tab-btn[aria-selected="true"] {
+  background: var(--ink);
+  color: #FFFFFF;
+  border-color: var(--ink);
+}
+.cloud-panel[hidden] {
+  display: none;
+}
+
 .wallet-bar {
   background: var(--card-bg);
   border: 1px solid var(--line);
@@ -554,7 +586,27 @@ footer a { color: var(--muted); }
     </div>
   </section>
 
-  <section class="sec" id="credits">
+  <nav class="cloud-tabs" role="tablist" aria-label="Paxiom Cloud sections">
+    <button type="button" class="cloud-tab-btn" role="tab" aria-selected="true" data-cloud-tab="credits">1. Credit Packs &amp; Keys</button>
+    <button type="button" class="cloud-tab-btn" role="tab" aria-selected="false" data-cloud-tab="guard">2. Firewall &amp; Audit Vaults</button>
+    <button type="button" class="cloud-tab-btn" role="tab" aria-selected="false" data-cloud-tab="institutional">3. Institutional &amp; Clearing</button>
+    <button type="button" class="cloud-tab-btn" role="tab" aria-selected="false" data-cloud-tab="quickstart">4. Free Trial &amp; Endpoints</button>
+  </nav>
+
+  <div id="wallet-status-banner" class="status-banner" style="margin-top:16px;" hidden></div>
+
+  <div id="minted-key-panel" class="minted-panel" style="margin-top:16px;" hidden>
+    <div class="tier-tag" style="color:#065F46;font-weight:700;">Provisioned Bearer Credit Key (Drop-In OPENAI_API_KEY)</div>
+    <p id="minted-key-summary" style="font-size:14.5px;color:var(--ink);margin-bottom:8px;"></p>
+    <div id="minted-api-key-value" class="minted-key-box"></div>
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+      <button type="button" id="copy-minted-key-btn" class="subscribe-btn" style="width:auto;background:#065F46;">Copy OPENAI_API_KEY</button>
+      <a id="minted-tx-link" href="https://basescan.org" target="_blank" rel="noopener noreferrer" style="font-size:13.5px;" hidden>View BaseScan Settlement Tx</a>
+    </div>
+    <pre id="minted-sdk-snippet"></pre>
+  </div>
+
+  <section class="sec cloud-panel" id="credits" data-cloud-panel="credits">
     <h2>1. Universal Pay-As-You-Go Credit Packs (Card, Apple Pay, or Base USDC)</h2>
     <p>One prepaid bearer key works across <strong><code>paxiom/monad-1</code> verified inference</strong> ($0.28 / $0.85 per 1M exact tokens), <strong>Enclave BYOK</strong> ($0.0005/call), and the <strong>Pre-Execution Tool-Call Firewall</strong> ($0.0005/scan, or $0.005/call headlessly over x402 without a key).</p>
 
@@ -582,18 +634,6 @@ footer a { color: var(--muted); }
         <button type="button" id="check-balance-btn" class="secondary-btn">Check Balance</button>
       </div>
       <div id="balance-check-result" style="font-size:13.5px;color:#1E3A8A;font-family:'JetBrains Mono',monospace;" hidden></div>
-      <div id="wallet-status-banner" class="status-banner" hidden></div>
-    </div>
-
-    <div id="minted-key-panel" class="minted-panel" hidden>
-      <div class="tier-tag" style="color:#065F46;font-weight:700;">Provisioned Bearer Credit Key (Drop-In OPENAI_API_KEY)</div>
-      <p id="minted-key-summary" style="font-size:14.5px;color:var(--ink);margin-bottom:8px;"></p>
-      <div id="minted-api-key-value" class="minted-key-box"></div>
-      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
-        <button type="button" id="copy-minted-key-btn" class="subscribe-btn" style="width:auto;background:#065F46;">Copy OPENAI_API_KEY</button>
-        <a id="minted-tx-link" href="https://basescan.org" target="_blank" rel="noopener noreferrer" style="font-size:13.5px;" hidden>View BaseScan Settlement Tx</a>
-      </div>
-      <pre id="minted-sdk-snippet"></pre>
     </div>
 
     <div class="tier-grid">
@@ -659,7 +699,7 @@ footer a { color: var(--muted); }
     </div>
   </section>
 
-  <section class="sec" id="guard">
+  <section class="sec cloud-panel" id="guard" data-cloud-panel="guard">
     <h2>2. Pre-Execution Tool-Call Firewall &amp; Cloud Audit Vaults</h2>
     <p>Keeping direct connections to Anthropic, OpenAI, Bedrock, or Vertex? Inspect <code>(trustedIntent, untrustedContext, proposedToolCalls)</code> inside AMD SEV-SNP encrypted RAM (1.00 ms median enclave CPU, zero payload retention) before executing privileged MCP, shell, browser, or payment tools (<a href="/confinement.html">read the confinement paper</a>). Pay per call ($0.005 over x402 or $0.0005 from any credit pack above), or add a <strong>Cloud Audit Vault</strong> plan below when you need hosted 90-to-365 day SHA-256 compliance retention and real-time hijack alerts.</p>
 
@@ -804,7 +844,7 @@ app.add_middleware(
     </details>
   </section>
 
-  <section class="sec" id="institutional">
+  <section class="sec cloud-panel" id="institutional" data-cloud-panel="institutional">
     <h2>3. Institutional Risk Audits, Actuarial Feeds &amp; Bonded DvP Clearing</h2>
     <p>Open-core posture: developer SDKs, offline receipt &amp; enclave verification, single-seller lookups (<code>/v1/ratings/seller</code>), and the public Top-25 leaderboard remain <code>$0.00</code> under MIT. Institutions, underwriters, and payment rails license bulk freshness, compliance audits, and bonded settlement recourse below.</p>
 
@@ -848,6 +888,7 @@ app.add_middleware(
     </div>
   </section>
 
+  <div class="cloud-panel" data-cloud-panel="quickstart">
   <section class="sec" id="quickstart">
     <h2>4. Free GitHub Developer Trial, Enclave BYOK &amp; Local x402 Proxy</h2>
     <p>Developers with a GitHub account at least 180 days old can claim a one-time starter <code>OPENAI_API_KEY</code> for $0.00 to test verified inference, Enclave BYOK ($0.0005/call), or pre-execution confinement before buying a pack.</p>
@@ -963,6 +1004,7 @@ npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference<
       </div>
     </div>
   </section>
+  </div>
 
   <footer>
     <div class="footer-brand"><svg class="footer-seal" viewBox="0 0 100 100" fill="none" aria-hidden="true"><circle cx="50" cy="50" r="40" stroke="currentColor" stroke-width="6"/><path d="M14.8 31 H22 A8 8 0 0 1 30 39 V84.64" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><path d="M85.2 69 H78 A8 8 0 0 1 70 61 V15.36" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="36" x2="62.75" y2="36" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="50" x2="62.75" y2="50" stroke="#234E43" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="64" x2="62.75" y2="64" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><circle cx="20.2" cy="56.5" r="4.5" fill="#234E43"/><circle cx="79.8" cy="43.5" r="4.5" fill="#234E43"/></svg><span>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></span></div>
