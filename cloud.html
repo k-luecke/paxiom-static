@@ -514,6 +514,8 @@ footer {
   gap: 10px 24px;
 }
 footer a { color: var(--muted); }
+.footer-brand { display: inline-flex; align-items: center; gap: 8px; }
+.footer-seal { width: 17px; height: 17px; display: block; flex: 0 0 auto; }
 
 @media (max-width: 860px) {
   .tier-grid, .tier-grid-3, .two-col { grid-template-columns: 1fr; }
@@ -757,7 +759,7 @@ curl -sX POST https://api.paxiom.org/v1/guard/inspect \
 
       <div class="col-block">
         <h3>Claude Code, Cursor, SDK &amp; Remote MCP Hooks</h3>
-<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.0)</span>
+<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.1)</span>
 export PAXIOM_API_KEY="pxm_live_..."
 npx -y @paxiom/x402-guard install-claude-hook
 npx -y @paxiom/x402-guard install-cursor-hook
@@ -802,8 +804,52 @@ app.add_middleware(
     </details>
   </section>
 
+  <section class="sec" id="institutional">
+    <h2>3. Institutional Risk Audits, Actuarial Feeds &amp; Bonded DvP Clearing</h2>
+    <p>Open-core posture: developer SDKs, offline receipt &amp; enclave verification, single-seller lookups (<code>/v1/ratings/seller</code>), and the public Top-25 leaderboard remain <code>$0.00</code> under MIT. Institutions, underwriters, and payment rails license bulk freshness, compliance audits, and bonded settlement recourse below.</p>
+
+    <div class="tier-grid-3">
+      <div class="tier-card">
+        <div class="tier-tag">Fixed-Fee Entry &middot; 30-Day Pilot</div>
+        <div class="tier-title">Risk Audit &amp; Policy Padlock Pilot</div>
+        <div class="tier-price">$5k&ndash;$15k <span>one-time</span></div>
+        <ul>
+          <li>Custom counterparty exposure audit across your agent tool list</li>
+          <li><code>@paxiom/x402-guard</code> Retraction-Manifold padlock rollout</li>
+          <li>Underwriting-ready brief for cyber / affirmative AI carriers</li>
+        </ul>
+        <a class="subscribe-btn" style="text-align:center;text-decoration:none;" href="mailto:kyle@paxiom.org?subject=Paxiom%20Risk%20Audit%20%26%20Policy%20Padlock%20Pilot">Request Pilot Scope</a>
+      </div>
+
+      <div class="tier-card popular">
+        <div class="popular-pill">3,925 Domains &middot; Live Webhooks</div>
+        <div class="tier-tag">Recurring Institutional &middot; Annual</div>
+        <div class="tier-title">Actuarial Seller Hazard Feed</div>
+        <div class="tier-price">$2.5k&ndash;$7.5k <span>/ month</span></div>
+        <ul>
+          <li>Full <code>3,925</code>-domain real-time bulk sync &amp; Dark-B2B wallet closure</li>
+          <li>Wire-drift, <code>payTo</code> mutation &amp; decimal quote-bomb webhooks</li>
+          <li>Live canary <code>MTTD</code> / <code>TTM</code> / <code>MPL</code> loss-severity curves</li>
+        </ul>
+        <a class="subscribe-btn" style="text-align:center;text-decoration:none;" href="mailto:kyle@paxiom.org?subject=Paxiom%20Institutional%20Actuarial%20Hazard%20Feed">License Actuarial Feed</a>
+      </div>
+
+      <div class="tier-card">
+        <div class="tier-tag">Clearinghouse &middot; Volume Fee</div>
+        <div class="tier-title">Bonded DvP Clearinghouse</div>
+        <div class="tier-price">15&ndash;25 bps <span>settled &middot; $0 upfront</span></div>
+        <ul>
+          <li>Slashable seller bond vaults backing Grade&nbsp;A counterparties</li>
+          <li>Automated <code>EIP-712</code> <code>RefundVoucher</code> recourse on delivery failure</li>
+          <li>Multilateral binary Merkle epoch netting for burst compute</li>
+        </ul>
+        <a class="subscribe-btn" style="text-align:center;text-decoration:none;" href="mailto:kyle@paxiom.org?subject=Paxiom%20Bonded%20DvP%20Clearinghouse%20Onboarding">Discuss Clearinghouse</a>
+      </div>
+    </div>
+  </section>
+
   <section class="sec" id="quickstart">
-    <h2>3. Free GitHub Developer Trial, Enclave BYOK &amp; Local x402 Proxy</h2>
+    <h2>4. Free GitHub Developer Trial, Enclave BYOK &amp; Local x402 Proxy</h2>
     <p>Developers with a GitHub account at least 180 days old can claim a one-time starter <code>OPENAI_API_KEY</code> for $0.00 to test verified inference, Enclave BYOK ($0.0005/call), or pre-execution confinement before buying a pack.</p>
 
     <div class="wallet-bar" style="border-left-color:#065F46;">
@@ -846,7 +892,7 @@ npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference<
   </section>
 
   <section class="sec" id="endpoints" style="border-bottom:0;padding-bottom:16px;">
-    <h2>4. Live Endpoint Reference &amp; Settlement Terms</h2>
+    <h2>5. Live Endpoint Reference &amp; Settlement Terms</h2>
     <div class="table-wrap">
       <table>
         <thead>
@@ -913,13 +959,13 @@ npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference<
       </div>
       <div class="col-block">
         <h3>Zero-Retention Compute &amp; BYOK Privacy</h3>
-        <p style="font-size:14px;color:var(--muted);line-height:1.6;">Prompts, completions, tool-inspection payloads, and <code>X-Paxiom-BYOK-Key</code> headers are processed ephemerally inside hardware-encrypted enclave memory and are never logged to disk, hashed into public receipts, sold, or used for training.</p>
+        <p style="font-size:14px;color:var(--muted);line-height:1.6;">Prompts, completions, tool-inspection payloads, and <code>X-Paxiom-BYOK-Key</code> headers are processed ephemerally inside hardware-encrypted enclave memory and are never logged to disk, hashed into public receipts, sold, or used for training. <strong>Explicit BYOK boundary:</strong> Enclave BYOK guarantees zero-operator host blindness, Retraction-Manifold Confinement, and signed receipts; once bytes leave the enclave over TLS to Anthropic or OpenAI, your upstream vendor ZDR terms govern upstream handling. For zero closed-vendor exposure, route to <code>paxiom/monad-1</code> on allied bare-metal SEV-SNP compute.</p>
       </div>
     </div>
   </section>
 
   <footer>
-    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div class="footer-brand"><svg class="footer-seal" viewBox="0 0 100 100" fill="none" aria-hidden="true"><circle cx="50" cy="50" r="40" stroke="currentColor" stroke-width="6"/><path d="M14.8 31 H22 A8 8 0 0 1 30 39 V84.64" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><path d="M85.2 69 H78 A8 8 0 0 1 70 61 V15.36" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="36" x2="62.75" y2="36" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="50" x2="62.75" y2="50" stroke="#234E43" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="64" x2="62.75" y2="64" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><circle cx="20.2" cy="56.5" r="4.5" fill="#234E43"/><circle cx="79.8" cy="43.5" r="4.5" fill="#234E43"/></svg><span>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></span></div>
     <div>
       <a href="/cloud.html">Cloud</a> &middot;
       <a href="/benchmarks.html">Benchmarks</a> &middot;

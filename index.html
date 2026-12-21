@@ -224,6 +224,47 @@ code {
   white-space: nowrap;
   overflow-x: auto;
 }
+.ladder-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-top: 20px;
+}
+.ladder-card {
+  background: var(--card-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.ladder-card h3 {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 6px;
+  letter-spacing: -0.01em;
+}
+.ladder-card p {
+  font-size: 13.8px;
+  line-height: 1.52;
+  color: var(--muted);
+  margin-bottom: 0;
+}
+.ladder-price {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--ink);
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
 .sec-kicker {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 11.5px;
@@ -387,6 +428,7 @@ footer a { color: var(--muted); }
 @media (max-width: 900px) {
   .hero-grid { grid-template-columns: 1fr; gap: 22px; }
   .install-bar { grid-template-columns: 1fr; }
+  .ladder-grid { grid-template-columns: 1fr; }
   .two-col { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
@@ -488,6 +530,50 @@ footer a { color: var(--muted); }
     </div>
   </section>
 
+  <section class="sec" id="products">
+    <div class="sec-kicker">Open-Core Product Ladder &middot; One Shared SEV-SNP Enclave</div>
+    <h2>Three Ways to Deploy Paxiom</h2>
+    <p>Start with the free MIT standard and local hooks, add prepaid universal keys or Art.&nbsp;12 Audit Vaults as volume grows, or deploy institutional actuarial feeds and bonded DvP clearing.</p>
+
+    <div class="ladder-grid">
+      <div class="ladder-card">
+        <div>
+          <div class="col-tag">01 &middot; Keep Claude / OpenAI</div>
+          <h3>Guard, Enclave BYOK &amp; Audit Vaults</h3>
+          <p>Keep your existing Anthropic or OpenAI keys while adding <code>12.2 &micro;s</code>&ndash;<code>1 ms</code> Retraction-Manifold Confinement (<code>0.0%</code> AgentDojo breach), zero-operator SEV-SNP key custody, and SHA-256 hash-chained EU AI Act Art.&nbsp;12 retention.</p>
+        </div>
+        <div class="ladder-price">
+          <span>$0.0005/call &middot; $49&ndash;$499/mo</span>
+          <a href="/cloud.html#guard">Guard &amp; Vaults &rarr;</a>
+        </div>
+      </div>
+
+      <div class="ladder-card">
+        <div>
+          <div class="col-tag">02 &middot; Zero Closed-Vendor Exposure</div>
+          <h3>Sovereign Clearing (<code>paxiom/monad-1</code>)</h3>
+          <p>Everything in Guard, plus no closed third-party API sees plaintext: OpenAI-compatible and <code>x402</code> inference cleared on allied bare-metal SEV-SNP GPUs (<code>88.3%</code> AIME, <code>87.5%</code> BFCL v4, <code>0.313 Wh/solve</code>).</p>
+        </div>
+        <div class="ladder-price">
+          <span>$0.28 / $0.85 &middot; $1&ndash;$250 packs</span>
+          <a href="/cloud.html#credits">Get Key / x402 &rarr;</a>
+        </div>
+      </div>
+
+      <div class="ladder-card">
+        <div>
+          <div class="col-tag">03 &middot; Rails, Insurers &amp; Desks</div>
+          <h3>Receipts, Actuarial Feeds &amp; DvP Clearing</h3>
+          <p>Free MIT <code>paxiom.receipt.v0</code> &amp; single-seller ratings (<code>$0</code>), plus 30-day Risk-Audit Pilots, real-time <code>3,925</code>-domain hazard feeds, and slashable-bond multilateral Merkle epoch netting.</p>
+        </div>
+        <div class="ladder-price">
+          <span>$5k pilot &middot; $2.5k/mo &middot; 15&ndash;25 bps</span>
+          <a href="/cloud.html#institutional">Institutional &rarr;</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="sec" id="quickstart">
     <div class="sec-kicker">01 / Quickstart</div>
     <h2>Start in 10 Seconds: Per-Call x402 or Drop-In OpenAI Key</h2>
@@ -557,6 +643,24 @@ node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl \
 
     <div class="note-box" style="margin-bottom:14px;">
       <strong>Mechanism &amp; Explicit Claim Boundaries:</strong> <code>paxiom/monad-1</code> combines deterministic, bit-exact lossless context compaction (structural schema/key deduplication, not lossy summarization) with compound verification routing inside measured-boot SEV-SNP enclaves. Compound verification trades higher wall-clock latency on hard reasoning tasks for accuracy and token reduction; receipts prove exact byte delivery and enclave identity, not ground-truth semantic correctness. Full per-split latency, methodology, and negative gates are published on <a href="/benchmarks.html">Benchmarks</a> and <a href="/trust-states.html">Trust States</a>.
+    </div>
+
+    <div class="table-wrap" style="margin-bottom:18px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Security Property</th>
+            <th>Guard / Enclave BYOK (Claude / OpenAI)</th>
+            <th>Paxiom Clearing (<code>paxiom/monad-1</code>)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Multi-turn injection &amp; tool confinement (R<sub>M</sub>)</strong></td><td class="sec-win">Solved (0.0% ASR, 12.2 &micro;s&ndash;1 ms)</td><td class="sec-win">Solved (0.0% ASR)</td></tr>
+          <tr><td><strong>Zero-operator proxy &amp; host blindness</strong></td><td class="sec-win">Solved (AMD SEV-SNP VMPL0)</td><td class="sec-win">Solved (AMD SEV-SNP VMPL0)</td></tr>
+          <tr><td><strong>Tamper-evident Ed25519 delivery receipts</strong></td><td class="sec-win">Solved (<code>paxiom.receipt.v0</code>)</td><td class="sec-win">Solved (<code>paxiom.receipt.v0</code>)</td></tr>
+          <tr><td><strong>Zero closed-vendor plaintext exposure</strong></td><td>Governed by upstream vendor ZDR terms</td><td class="sec-win">Solved (allied bare-metal GPUs)</td></tr>
+        </tbody>
+      </table>
     </div>
 
     <div class="table-wrap">
