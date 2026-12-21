@@ -1658,20 +1658,24 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     }
 
     if (stripeInferenceAuth && Number(upRes.status) === 200) {
-      const meteredAtomicRaw = Number(upRes.headers && upRes.headers.get('x-paxiom-metered-atomic'));
+      const rawMeterHdr = upRes.headers && upRes.headers.get('x-paxiom-metered-atomic');
+      const hasExplicitMeter = rawMeterHdr !== null && rawMeterHdr !== undefined && rawMeterHdr !== '';
+      const meteredAtomicRaw = hasExplicitMeter ? Number(rawMeterHdr) : NaN;
       const meteredAtomic =
-        Number.isFinite(meteredAtomicRaw) && meteredAtomicRaw > 0
+        Number.isFinite(meteredAtomicRaw) && meteredAtomicRaw >= 0
           ? meteredAtomicRaw
           : minCreditsRequired * 1000;
       const creditsToConsume =
         isGuardInspectRoute && !stripeInferenceAuth.keyRecord.isPrepaid
           ? 1
           : Math.round(meteredAtomic) / 1000;
-      const newRemaining = keyStore.consumeKeyQuota(
-        stripeInferenceAuth.keyRecord.keyDigest,
-        creditsToConsume
-      );
-      outHeaders['x-quota-remaining'] = String(newRemaining);
+      if (creditsToConsume > 0) {
+        const newRemaining = keyStore.consumeKeyQuota(
+          stripeInferenceAuth.keyRecord.keyDigest,
+          creditsToConsume
+        );
+        outHeaders['x-quota-remaining'] = String(newRemaining);
+      }
       outHeaders['x-paxiom-credits-debited'] = String(creditsToConsume);
     }
 
