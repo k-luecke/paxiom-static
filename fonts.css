@@ -1,4 +1,18 @@
-/* Paxiom shared typography & color tokens (DM Sans + JetBrains Mono). */
+/* Paxiom self-hosted SIL OFL typography (DM Sans + JetBrains Mono) & shared color tokens. */
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/dm-sans-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-latin.woff2') format('woff2');
+}
 :root {
   --paper: #FAFAF8;
   --paper-dark: #F4F4F1;

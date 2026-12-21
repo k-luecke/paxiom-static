@@ -3,19 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom | AMD SEV-SNP Blind Clearing, Verified Inference &amp; Ed25519 Delivery Receipts</title>
-<meta name="description" content="Hardware-encrypted AMD SEV-SNP inference clearing (paxiom/monad-1 at $0.28 / $0.85 per 1M tokens, 88.3% AIME, 87.5% BFCL v4, 0.0% AgentDojo breach rate), 1 ms pre-execution tool confinement, and open MIT Ed25519 paxiom.receipt.v0 delivery proofs.">
-<meta property="og:title" content="Paxiom | Verified Bare-Metal Inference &amp; AMD SEV-SNP Blind Clearing">
-<meta property="og:description" content="paxiom/monad-1 ($0.28/$0.85 per 1M tokens, 88.3% AIME, 87.5% BFCL v4, 0.0% AgentDojo breach rate), pre-execution tool confinement, and Ed25519 delivery receipts.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Paxiom | Cryptographic Verification, Hardware Confinement &amp; Agentic Clearing</title>
+<meta name="description" content="Independent cryptographic verification (paxiom.receipt.v0), 1 ms AMD SEV-SNP pre-execution tool confinement (@paxiom/x402-guard), 247.8M-tx x402 risk underwriting, and live hardware-attested inference clearing (paxiom/monad-1).">
+<meta property="og:title" content="Paxiom | Cryptographic Verification &amp; Hardware Confinement for Autonomous Agents">
+<meta property="og:description" content="Open MIT Ed25519 delivery receipts, 1 ms pre-execution tool confinement (0.0% AgentDojo breach rate), 247.8M-tx x402 risk baseline, and AMD SEV-SNP cleared inference.">
 <meta property="og:url" content="https://paxiom.org/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/fonts.css">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root {
   --bg: #FAFAF8;
@@ -62,14 +60,14 @@ code {
 }
 
 .wrap {
-  max-width: 960px;
+  max-width: 1060px;
   margin: 0 auto;
   padding: 0 24px;
 }
 
 .topbar { border-bottom: 1px solid var(--line); }
 .topbar-inner {
-  max-width: 960px;
+  max-width: 1060px;
   margin: 0 auto;
   padding: 18px 24px;
   display: flex;
@@ -100,57 +98,67 @@ code {
 .topnav a:hover { color: var(--ink); text-decoration: underline; }
 
 .intro {
-  padding: 48px 0 38px;
+  padding: 44px 0 34px;
   border-bottom: 1px solid var(--line);
 }
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(320px, 0.88fr);
+  gap: 28px 36px;
+  align-items: start;
+}
+.hero-copy { min-width: 0; }
 .eyebrow {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 12px;
+  font-size: 11.5px;
   text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--faint);
+  letter-spacing: 0.08em;
+  color: var(--link);
   margin-bottom: 10px;
 }
 .intro h1 {
-  font-size: clamp(27px, 3.7vw, 38px);
+  font-size: clamp(27px, 3.4vw, 37px);
   font-weight: 700;
-  line-height: 1.18;
-  letter-spacing: -0.02em;
-  margin-bottom: 16px;
-  max-width: 34ch;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  margin-bottom: 14px;
+  max-width: 24ch;
 }
 .intro p {
-  font-size: 17px;
-  line-height: 1.64;
+  font-size: 15.8px;
+  line-height: 1.62;
   color: var(--muted);
-  max-width: 70ch;
-  margin-bottom: 14px;
+  max-width: 60ch;
+  margin-bottom: 12px;
 }
-
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
-  margin: 24px 0 22px;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  margin-top: 4px;
 }
 .kpi-card {
   background: var(--card-bg);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 15px 16px;
+  padding: 16px 16px 15px;
 }
 .kpi-val {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 18px;
+  font-size: 16.5px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
-  margin-bottom: 4px;
+  margin-bottom: 5px;
+  white-space: nowrap;
 }
 .kpi-val.blue { color: var(--link); }
 .kpi-val.green { color: var(--ok); }
 .kpi-label {
-  font-size: 13px;
-  line-height: 1.46;
+  font-size: 12.8px;
+  line-height: 1.44;
   color: var(--muted);
 }
 
@@ -185,16 +193,60 @@ code {
 .btn-outline:hover { background: var(--code-bg); color: var(--ink); }
 
 .install-bar {
-  margin-top: 18px;
-  padding: 11px 16px;
-  background: var(--code-bg);
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 1fr;
+  gap: 10px;
+}
+.install-chip {
+  background: var(--card-bg);
+  border: 1px solid var(--line);
   border-left: 3px solid var(--ink);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 12.5px;
+  border-radius: 4px;
+  padding: 9px 12px;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.install-chip-lbl {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.install-chip code {
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow-x: auto;
+}
+.sec-kicker {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--link);
+  margin-bottom: 6px;
+}
+.scorecard td:nth-child(n+2),
+.scorecard th:nth-child(n+2) {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.footer-brand {
+  display: inline-flex;
   align-items: center;
+  gap: 8px;
+}
+.footer-seal {
+  width: 17px;
+  height: 17px;
+  display: block;
+  flex: 0 0 auto;
 }
 
 .sec {
@@ -251,9 +303,9 @@ code {
 pre {
   background: var(--pre-bg);
   color: var(--pre-ink);
-  padding: 15px 16px;
+  padding: 13px 15px;
   border-radius: 5px;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.56;
   overflow-x: auto;
 }
@@ -332,8 +384,9 @@ footer {
 }
 footer a { color: var(--muted); }
 
-@media (max-width: 860px) {
-  .kpi-grid { grid-template-columns: 1fr 1fr; }
+@media (max-width: 900px) {
+  .hero-grid { grid-template-columns: 1fr; gap: 22px; }
+  .install-bar { grid-template-columns: 1fr; }
   .two-col { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
@@ -343,6 +396,25 @@ footer a { color: var(--muted); }
   .wrap, .topbar-inner { padding-left: 18px; padding-right: 18px; }
 }
 </style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Paxiom",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Linux, macOS, Windows",
+  "url": "https://paxiom.org/",
+  "image": "https://paxiom.org/og-card.png",
+  "description": "Independent cryptographic verification (paxiom.receipt.v0), 1 ms AMD SEV-SNP pre-execution tool confinement (@paxiom/x402-guard), 247.8M-tx x402 risk baseline, and live hardware-attested inference clearing (paxiom/monad-1).",
+  "softwareVersion": "0.9.0",
+  "license": "https://opensource.org/licenses/MIT",
+  "publisher": {
+    "@type": "ResearchOrganization",
+    "name": "Driftbound Labs LLC",
+    "url": "https://driftboundlabs.com/"
+  }
+}
+</script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="paxiom-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square"><circle cx="50" cy="50" r="40"/><path d="M50 14 L76 64 L24 64 Z"/><line x1="50" y1="30" x2="50" y2="80"/><line x1="38" y1="80" x2="62" y2="80"/><circle cx="50" cy="30" r="3.5" fill="currentColor" stroke="none"/></symbol></svg>
@@ -367,45 +439,58 @@ footer a { color: var(--muted); }
 <main class="wrap">
 
   <section class="intro">
-    <div class="eyebrow">AMD SEV-SNP Blind Clearing &middot; Verified Inference &middot; Open MIT Receipt Standard</div>
-    <h1>Frontier-grade inference on bare-metal GPUs, verified in silicon.</h1>
-    <p><strong>Paxiom</strong> clears OpenAI-compatible and HTTP 402 (x402) workloads inside hardware-encrypted AMD SEV-SNP memory across vetted bare-metal GPUs. Prompts, source code, and API keys never touch host userspace in plaintext, and every completion returns an offline-verifiable Ed25519 delivery proof (<a href="/receipts.html"><code>paxiom.receipt.v0</code></a>).</p>
-    <p><strong><code>paxiom/monad-1</code></strong> pairs verified reasoning with 3.33x lossless prompt compaction and 1 ms pre-execution tool and spend confinement on <code>https://api.paxiom.org/v1</code>, cutting energy per verified solve to 0.313 Wh while holding a 0.0% prompt-injection breach rate.</p>
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <div class="eyebrow">Cryptographic Verification &middot; Hardware Confinement &middot; Agentic Clearing</div>
+        <h1>Cryptographic verification and hardware confinement for autonomous agents.</h1>
+        <p><strong>Paxiom</strong> is an independent verification, pre-execution confinement, and DvP clearing layer for machine-to-machine commerce. Open MIT delivery proofs (<a href="/receipts.html"><code>paxiom.receipt.v0</code></a>), 1 ms tool-call and spend confinement (<code>@paxiom/x402-guard</code>), and a 247.8M-transaction empirical risk baseline make agent execution auditable across <code>x402</code>, <code>MPP</code>, and enterprise runtimes.</p>
+        <p>Proven live in hardware-encrypted <code>AMD SEV-SNP</code> (<code>VMPL0</code>) + <code>AWS NitroTPM</code> silicon via <strong><code>paxiom/monad-1</code></strong> ($0.28 / $0.85 per 1M tokens) with 1,566 offline-verifiable Ed25519 receipts and a 0.0% prompt-injection breach rate.</p>
+        <div class="cta-row">
+          <a class="btn-primary" href="/verify.html">Inspect Live Receipts ($0.00)</a>
+          <a class="btn-outline" href="/cloud.html">Get API Key / x402</a>
+          <a class="btn-outline" href="/research.html">Underwriting &amp; Research</a>
+        </div>
+      </div>
 
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-val blue">$0.28 / $0.85</div>
-        <div class="kpi-label">Per 1M input / output tokens &middot; 0% unused max-token overcharge</div>
+      <div class="kpi-grid" aria-label="Verified Paxiom metrics">
+        <div class="kpi-card">
+          <div class="kpi-val green">0.0% Breach</div>
+          <div class="kpi-label">ETH Zurich AgentDojo v1.2 hijack rate (1 ms confinement vs 43.8%-62.5%)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val blue">1,566 Proofs</div>
+          <div class="kpi-label">Offline-verifiable Ed25519 receipts + AMD SEV-SNP VMPL0 attestation</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val">247.8M Txs</div>
+          <div class="kpi-label">Empirical x402 risk baseline across 3,925 domains (1 external Grade A)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val blue">$0.28 / $0.85</div>
+          <div class="kpi-label">Live <code>paxiom/monad-1</code> clearing &middot; <strong>88.3%</strong> AIME &middot; <strong>87.5%</strong> BFCL v4</div>
+        </div>
       </div>
-      <div class="kpi-card">
-        <div class="kpi-val blue">88.3% / 87.5%</div>
-        <div class="kpi-label">AIME 24+25 &amp; BFCL v4 &middot; <strong>83.3%</strong> 7-benchmark average</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-val green">0.0% Breach</div>
-        <div class="kpi-label">ETH Zurich AgentDojo v1.2 prompt-injection hijack rate (vs 43.8%-62.5%)</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-val">SEV-SNP VMPL0</div>
-        <div class="kpi-label">1,184-byte AMD silicon attestation + $0.0005/call Enclave BYOK</div>
-      </div>
-    </div>
-
-    <div class="cta-row">
-      <a class="btn-primary" href="/cloud.html">Get API Key or Pay Per Call</a>
-      <a class="btn-outline" href="#verify-zero-trust">Verify Silicon &amp; 1,566 Receipts ($0.00)</a>
-      <a class="btn-outline" href="/research.html">Research &amp; Compute Underwriting</a>
     </div>
 
     <div class="install-bar">
-      <span>npx -y @paxiom/x402-guard proxy --port 4020</span>
-      <span>pip install paxiom-x402-guard</span>
-      <span>npm install @paxiom/receipts</span>
+      <div class="install-chip">
+        <span class="install-chip-lbl">Local OpenAI-to-x402 Proxy</span>
+        <code>npx -y @paxiom/x402-guard proxy --port 4020</code>
+      </div>
+      <div class="install-chip">
+        <span class="install-chip-lbl">Python Guard SDK</span>
+        <code>pip install paxiom-x402-guard</code>
+      </div>
+      <div class="install-chip">
+        <span class="install-chip-lbl">Node Receipts SDK</span>
+        <code>npm install @paxiom/receipts</code>
+      </div>
     </div>
   </section>
 
   <section class="sec" id="quickstart">
-    <h2>1. Start in 10 Seconds: Per-Call x402 or Drop-In OpenAI Key</h2>
+    <div class="sec-kicker">01 / Quickstart</div>
+    <h2>Start in 10 Seconds: Per-Call x402 or Drop-In OpenAI Key</h2>
     <p>Point any OpenAI-compatible SDK, coding IDE, or autonomous agent harness at Paxiom without opening an account: pay per request in Base USDC or provision an instant prepaid <code>OPENAI_API_KEY</code> with Apple Pay, card, or MetaMask.</p>
 
     <div class="two-col">
@@ -413,30 +498,38 @@ footer a { color: var(--muted); }
         <div class="col-tag">Option A &middot; Per-Call x402 Base USDC &middot; Zero Account</div>
         <h3>1-Command Local OpenAI-to-x402 Proxy</h3>
         <p>Connects <strong>OpenClaw, Cline, Roo Code, Cursor, Continue, Claude Code, and LangChain</strong> to <code>127.0.0.1:4020/v1</code> with pre-sign quote-bomb protection, optional X25519+AES-256-GCM enclave prompt sealing, and offline Ed25519 receipt verification.</p>
-<pre><span class="c"># Auto-creates ~/.paxiom/agent-wallet.json [0600] if unset</span>
-npx -y @paxiom/x402-guard proxy --port 4020 --model paxiom/monad-1
+<pre><span class="c"># Auto-creates ~/.paxiom/agent-wallet.json [0600]</span>
+npx -y @paxiom/x402-guard proxy \
+  --port 4020 --model paxiom/monad-1
 
-<span class="c"># Optional: seal prompts end-to-end to AMD SEV-SNP silicon RAM</span>
-npx -y @paxiom/x402-guard proxy --port 4020 --confidential
+<span class="c"># Seal prompts end-to-end to SEV-SNP silicon RAM</span>
+npx -y @paxiom/x402-guard proxy \
+  --port 4020 --confidential
 
-<span class="c"># Print drop-in provider config (openclaw | cline | continue | env)</span>
-npx -y @paxiom/x402-guard print-config --target openclaw</pre>
+<span class="c"># Drop-in config (openclaw|cline|continue|env)</span>
+npx -y @paxiom/x402-guard print-config \
+  --target openclaw</pre>
       </div>
 
       <div class="col-block">
         <div class="col-tag">Option B &middot; Prepaid Card, Apple Pay, or Gasless USDC Key</div>
         <h3>Drop-In <code>OPENAI_API_KEY</code></h3>
         <p>Provision an instant bearer key ($5, $25, or $100 one-time via <strong>Card / Apple Pay</strong>, or $1-$100 via gasless <strong>Base USDC</strong>) on <a href="/cloud.html#credits">Cloud</a>, or claim a $0.00 GitHub-verified developer starter key.</p>
-<pre><span class="c"># Standard OpenAI Python / TypeScript SDK (up to 16,384 output tokens)</span>
+<pre><span class="c"># Standard OpenAI SDK (up to 16,384 output tokens)</span>
 from openai import OpenAI
 
 client = OpenAI(
-    api_key="pxm_live_...",  <span class="c"># One-time pack at paxiom.org/cloud.html</span>
+    api_key="pxm_live_...",  <span class="c"># paxiom.org/cloud.html</span>
     base_url="https://api.paxiom.org/v1",
 )
 res = client.chat.completions.create(
     model="paxiom/monad-1",
-    messages=[{"role": "user", "content": "Prove sqrt(2) is irrational."}],
+    messages=[
+        {
+            "role": "user",
+            "content": "Prove sqrt(2) is irrational.",
+        }
+    ],
 )</pre>
       </div>
     </div>
@@ -447,7 +540,8 @@ res = client.chat.completions.create(
   </section>
 
   <section class="sec" id="verify-zero-trust">
-    <h2>2. Zero-Trust Silicon Verification ($0.00) &amp; 4-Model Empirical Scorecard</h2>
+    <div class="sec-kicker">02 / Silicon Verification &amp; Empirical Scorecard</div>
+    <h2>Zero-Trust Silicon Verification ($0.00) &amp; 4-Model Scorecard</h2>
     <p>Do not take benchmark tables on faith. Verify Paxiom's live Dual-Silicon AMD EPYC Milan SEV-SNP (VMPL0, DEBUG=0) + AWS NitroTPM v2.0 PCR4 Unified Kernel Image measured-boot attestation directly against AMD and AWS Nitro hardware roots, then verify all 1,566 Ed25519-signed benchmark receipts offline for $0.00.</p>
 
 <pre><code><span class="c"># 1. Verify live Dual-Silicon AMD SEV-SNP + AWS NitroTPM PCR4 measured-boot UKI ($0.00)</span>
@@ -455,12 +549,18 @@ npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
 npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference
 snpguest verify certs ./snp-bundle &amp;&amp; snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin
 
-<span class="c"># 2. Verify all 1,566 Ed25519 benchmark receipts &amp; 3.33x bit-exact lossless compaction offline ($0.00)</span>
+<span class="c"># 2. Verify all 1,566 Ed25519 benchmark receipts &amp; 3.33x lossless compaction offline ($0.00)</span>
 git clone https://github.com/k-luecke/monad-1-verifiable-benchmarks &amp;&amp; cd monad-1-verifiable-benchmarks
-node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node verify_lossless_compaction.mjs &amp;&amp; node verify_energy_efficiency_metrics.mjs</code></pre>
+node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl \
+  &amp;&amp; node verify_lossless_compaction.mjs \
+  &amp;&amp; node verify_energy_efficiency_metrics.mjs</code></pre>
+
+    <div class="note-box" style="margin-bottom:14px;">
+      <strong>Mechanism &amp; Explicit Claim Boundaries:</strong> <code>paxiom/monad-1</code> combines deterministic, bit-exact lossless context compaction (structural schema/key deduplication, not lossy summarization) with compound verification routing inside measured-boot SEV-SNP enclaves. Compound verification trades higher wall-clock latency on hard reasoning tasks for accuracy and token reduction; receipts prove exact byte delivery and enclave identity, not ground-truth semantic correctness. Full per-split latency, methodology, and negative gates are published on <a href="/benchmarks.html">Benchmarks</a> and <a href="/trust-states.html">Trust States</a>.
+    </div>
 
     <div class="table-wrap">
-      <table>
+      <table class="scorecard">
         <thead>
           <tr>
             <th>Public Benchmark Split (temp = 0.0)</th>
@@ -486,7 +586,8 @@ node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node ve
   </section>
 
   <section class="sec">
-    <h2>3. Actual-Token Enclave Clearing vs. Stateless x402 Wrappers</h2>
+    <div class="sec-kicker">03 / Architecture</div>
+    <h2>Actual-Token Enclave Clearing vs. Stateless x402 Wrappers</h2>
     <p>Stateless HTTP 402 wrappers settle payment before running inference, forcing them to pre-charge 100% of requested max output tokens upfront with no refund for unused budget. That silently overcharges reasoning and coding agents 3x to 5x while exposing plaintext prompts to host operators.</p>
 
     <div class="table-wrap">
@@ -530,7 +631,8 @@ node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node ve
   </section>
 
   <section class="sec">
-    <h2>4. Open Protocol Foundation &amp; Public Verification APIs</h2>
+    <div class="sec-kicker">04 / Open Protocol &amp; Public APIs</div>
+    <h2>Open Protocol Foundation &amp; Public Verification APIs</h2>
     <p>Every Paxiom endpoint is built on the open MIT-licensed <a href="/receipts.html"><code>paxiom.receipt.v0</code></a> receipt standard, zero-dependency TypeScript and Python packages, and public Base Mainnet verifiers (<a href="/trust-states.html">16 deterministic trust states</a>).</p>
 
     <div class="table-wrap">
@@ -569,7 +671,8 @@ node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node ve
   </section>
 
   <section class="sec" style="border-bottom:0;padding-bottom:16px;">
-    <h2>5. Technical Research &amp; Independent Audits</h2>
+    <div class="sec-kicker">05 / Research &amp; Audits</div>
+    <h2>Technical Research &amp; Independent Audits</h2>
     <p>Empirical studies on compute credit underwriting, hardware-enforced tool confinement, inference energy yield, and live third-party settlement verification (<a href="/research.html">view all publications</a>).</p>
 
     <div class="two-col">
@@ -600,7 +703,7 @@ node verify_all_receipts.mjs ./verified_paxiom_receipts.jsonl &amp;&amp; node ve
   </section>
 
   <footer>
-    <div>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></div>
+    <div class="footer-brand"><svg class="footer-seal" viewBox="0 0 100 100" fill="none" aria-hidden="true"><circle cx="50" cy="50" r="40" stroke="currentColor" stroke-width="6"/><path d="M14.8 31 H22 A8 8 0 0 1 30 39 V84.64" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><path d="M85.2 69 H78 A8 8 0 0 1 70 61 V15.36" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="36" x2="62.75" y2="36" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="50" x2="62.75" y2="50" stroke="#234E43" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="64" x2="62.75" y2="64" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><circle cx="20.2" cy="56.5" r="4.5" fill="#234E43"/><circle cx="79.8" cy="43.5" r="4.5" fill="#234E43"/></svg><span>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></span></div>
     <div>
       <a href="/cloud.html">Cloud</a> &middot;
       <a href="/benchmarks.html">Benchmarks</a> &middot;
