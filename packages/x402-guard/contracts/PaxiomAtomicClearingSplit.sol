@@ -63,7 +63,21 @@ contract PaxiomAtomicClearingSplit {
     }
 
     /**
+     * @notice Deterministically binds `sellerPayTo`, `expectedSchemaHash`, and caller `salt` into the EIP-3009 nonce
+     *         so no observer/relayer can substitute `sellerPayTo` without invalidating the payer's signature.
+     */
+    function computeBoundNonce(
+        address sellerPayTo,
+        bytes32 expectedSchemaHash,
+        bytes32 salt
+    ) public pure returns (bytes32) {
+        return keccak256(abi.encode(sellerPayTo, expectedSchemaHash, salt));
+    }
+
+    /**
      * @notice Atomically settles an EIP-3009 buyer authorization and splits net proceeds + verification bps.
+     * @dev The payer MUST sign `nonce = computeBoundNonce(sellerPayTo, expectedSchemaHash, salt)` so that
+     *      `sellerPayTo` and `expectedSchemaHash` are cryptographically committed inside the EIP-3009 signature.
      */
     function settleAndSplitWithAuthorization(
         address payer,
@@ -71,7 +85,7 @@ contract PaxiomAtomicClearingSplit {
         uint256 grossAmount,
         uint256 validAfter,
         uint256 validBefore,
-        bytes32 nonce,
+        bytes32 salt,
         bytes32 expectedSchemaHash,
         uint8 v,
         bytes32 r,
@@ -80,16 +94,19 @@ contract PaxiomAtomicClearingSplit {
         if (sellerPayTo == address(0)) revert InvalidAddress();
         if (grossAmount == 0) revert ZeroAmount();
 
+        // Cryptographically bind `sellerPayTo` and `expectedSchemaHash` into the EIP-3009 nonce
+        bytes32 boundNonce = keccak256(abi.encode(sellerPayTo, expectedSchemaHash, salt));
+
         uint256 preBal = usdc.balanceOf(address(this));
 
-        // 1. Pull exact EIP-3009 authorization signed by `payer` to `address(this)`
+        // 1. Pull exact EIP-3009 authorization signed by `payer` to `address(this)` with `boundNonce`
         usdc.receiveWithAuthorization(
             payer,
             address(this),
             grossAmount,
             validAfter,
             validBefore,
-            nonce,
+            boundNonce,
             v,
             r,
             s
@@ -111,7 +128,7 @@ contract PaxiomAtomicClearingSplit {
         emit PaxiomAtomicSettlement(
             payer,
             sellerPayTo,
-            nonce,
+            boundNonce,
             grossAmount,
             sellerNet,
             feeAmount,

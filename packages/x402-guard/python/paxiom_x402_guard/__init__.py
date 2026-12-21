@@ -10,12 +10,14 @@ import hmac
 import inspect
 import json
 import os
+import pathlib
 import re
 import struct
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
-GUARD_VERSION = "0.9.0"
+GUARD_VERSION = "0.9.2"
 DEFAULT_PAXIOM_API_URL = "https://api.paxiom.org"
 CANONICAL_BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000
@@ -508,6 +510,29 @@ def verify_amd_sev_snp_attestation_offline(
     }
 
 
+def _validate_paxiom_api_base(paxiom_api_url: str) -> str:
+    base = str(paxiom_api_url or DEFAULT_PAXIOM_API_URL).strip().rstrip("/")
+    parsed_api = urllib.parse.urlparse(base)
+    if parsed_api.scheme not in ("https", "http") or not parsed_api.hostname:
+        raise ValueError(f"Invalid paxiom_api_url: {base!r}")
+    if parsed_api.scheme == "http" and parsed_api.hostname.lower() not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError("Refusing plain HTTP for non-loopback paxiom_api_url; use https://.")
+    return base
+
+
+def _safe_write_contained_file(root_dir: pathlib.Path, rel_name: str, data: Union[bytes, str], *, binary: bool = False) -> pathlib.Path:
+    root_real = root_dir.resolve()
+    dest = (root_real / rel_name).resolve()
+    if not dest.is_relative_to(root_real):
+        raise ValueError(f"Refusing to write outside bundle root: {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if binary:
+        dest.write_bytes(data if isinstance(data, (bytes, bytearray)) else bytes(data))
+    else:
+        dest.write_text(str(data), encoding="utf-8")
+    return dest
+
+
 def fetch_and_verify_enclave_attestation(
     paxiom_api_url: str = DEFAULT_PAXIOM_API_URL,
     expected_guest_code_sha256: Optional[str] = None,
@@ -518,7 +543,7 @@ def fetch_and_verify_enclave_attestation(
     expected_pcr12_hex: Optional[str] = None,
     require_measured_boot: bool = False,
 ) -> Dict[str, Any]:
-    base = paxiom_api_url.rstrip("/")
+    base = _validate_paxiom_api_base(paxiom_api_url)
     req = urllib.request.Request(
         f"{base}/v1/x402/enclave/public-key",
         headers={"User-Agent": f"paxiom-x402-guard-py/{GUARD_VERSION}", "Accept": "application/json"},
@@ -551,7 +576,7 @@ def export_snpguest_bundle(out_dir: str = "./snp-bundle", paxiom_api_url: str = 
         out_dir, paxiom_api_url = paxiom_api_url, out_dir
     elif re.match(r"^https?://", str(out_dir or ""), re.IGNORECASE) and paxiom_api_url == DEFAULT_PAXIOM_API_URL:
         paxiom_api_url, out_dir = out_dir, "./snp-bundle"
-    base = paxiom_api_url.rstrip("/")
+    base = _validate_paxiom_api_base(paxiom_api_url)
     req = urllib.request.Request(
         f"{base}/v1/x402/enclave/public-key",
         headers={"User-Agent": f"paxiom-x402-guard-py/{GUARD_VERSION}", "Accept": "application/json"},
@@ -559,45 +584,114 @@ def export_snpguest_bundle(out_dir: str = "./snp-bundle", paxiom_api_url: str = 
     with urllib.request.urlopen(req, timeout=15) as resp:
         desc = json.loads(resp.read().decode("utf-8"))
     hw = desc.get("hardwareAttestation") or {}
-    certs_dir = os.path.join(out_dir, "certs")
-    os.makedirs(certs_dir, exist_ok=True)
-    report_path = os.path.join(out_dir, "report.bin")
-    with open(report_path, "wb") as f:
-        f.write(base64.b64decode(hw["reportBase64"]))
+    out_root = pathlib.Path(out_dir).resolve()
+    certs_root = (out_root / "certs").resolve()
+    if not certs_root.is_relative_to(out_root):
+        raise ValueError("Invalid bundle certs directory path.")
+    certs_root.mkdir(parents=True, exist_ok=True)
+    report_path = _safe_write_contained_file(out_root, "report.bin", base64.b64decode(hw["reportBase64"]), binary=True)
     nt = hw.get("nitroTpmAttestation")
     if isinstance(nt, dict) and nt.get("documentBase64"):
-        with open(os.path.join(out_dir, "nitrotpm-attestation.cose"), "wb") as f:
-            f.write(base64.b64decode(nt["documentBase64"]))
+        _safe_write_contained_file(out_root, "nitrotpm-attestation.cose", base64.b64decode(nt["documentBase64"]), binary=True)
     blocks = re.findall(r"-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----", str(hw.get("certChainPem", "")))
-    for target_dir in (out_dir, certs_dir):
+    for target_root in (out_root, certs_root):
         if hw.get("vlekPem"):
-            with open(os.path.join(target_dir, "vlek.pem"), "w", encoding="utf-8") as f:
-                f.write(str(hw.get("vlekPem", "")).strip() + "\n")
+            _safe_write_contained_file(target_root, "vlek.pem", str(hw.get("vlekPem", "")).strip() + "\n")
             if blocks:
-                with open(os.path.join(target_dir, "asvk.pem"), "w", encoding="utf-8") as f:
-                    f.write(blocks[0] + "\n")
+                _safe_write_contained_file(target_root, "asvk.pem", blocks[0] + "\n")
         if hw.get("vcekPem"):
-            with open(os.path.join(target_dir, "vcek.pem"), "w", encoding="utf-8") as f:
-                f.write(str(hw.get("vcekPem", "")).strip() + "\n")
+            _safe_write_contained_file(target_root, "vcek.pem", str(hw.get("vcekPem", "")).strip() + "\n")
             if blocks:
-                with open(os.path.join(target_dir, "ask.pem"), "w", encoding="utf-8") as f:
-                    f.write(blocks[0] + "\n")
+                _safe_write_contained_file(target_root, "ask.pem", blocks[0] + "\n")
         if not hw.get("vlekPem") and not hw.get("vcekPem") and blocks:
-            with open(os.path.join(target_dir, "ask.pem"), "w", encoding="utf-8") as f:
-                f.write(blocks[0] + "\n")
+            _safe_write_contained_file(target_root, "ask.pem", blocks[0] + "\n")
         if blocks:
-            with open(os.path.join(target_dir, "ark.pem"), "w", encoding="utf-8") as f:
-                f.write(blocks[-1] + "\n")
-    abs_out = os.path.abspath(out_dir)
+            _safe_write_contained_file(target_root, "ark.pem", blocks[-1] + "\n")
+    abs_out = str(out_root)
     return {
         "ok": True,
         "outDir": abs_out,
         "enclaveKeyId": desc.get("enclaveKeyId"),
         "independentVirTeeCommands": [
             f"snpguest verify certs {abs_out}",
-            f"snpguest verify attestation {abs_out} {os.path.abspath(report_path)}",
+            f"snpguest verify attestation {abs_out} {report_path}",
         ],
     }
+
+
+_KECCAK_RC = (
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
+    0x000000000000808B, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+    0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+    0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003,
+    0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
+    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+)
+_KECCAK_ROTC = (1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14, 27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44)
+_KECCAK_PILN = (10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, 15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1)
+_MASK64 = 0xFFFFFFFFFFFFFFFF
+
+
+def _keccak_f1600(s: List[int]) -> None:
+    for rnd in range(24):
+        c = [s[x] ^ s[x + 5] ^ s[x + 10] ^ s[x + 15] ^ s[x + 20] for x in range(5)]
+        for x in range(5):
+            c1 = c[(x + 1) % 5]
+            d = c[(x + 4) % 5] ^ (((c1 << 1) | (c1 >> 63)) & _MASK64)
+            for y in range(0, 25, 5):
+                s[y + x] ^= d
+        cur = s[1]
+        for t in range(24):
+            r = _KECCAK_ROTC[t]
+            pi = _KECCAK_PILN[t]
+            s[pi], cur = ((cur << r) | (cur >> (64 - r))) & _MASK64, s[pi]
+        for row in range(0, 25, 5):
+            t_row = s[row : row + 5]
+            for x in range(5):
+                s[row + x] = t_row[x] ^ ((~t_row[(x + 1) % 5] & _MASK64) & t_row[(x + 2) % 5])
+        s[0] ^= _KECCAK_RC[rnd]
+
+
+def keccak256_hex(data: Union[bytes, bytearray, str]) -> str:
+    raw = data.encode("utf-8") if isinstance(data, str) else bytes(data)
+    state = [0] * 25
+    rate = 136
+    offset = 0
+    while offset + rate <= len(raw):
+        for i in range(17):
+            state[i] ^= int.from_bytes(raw[offset + i * 8 : offset + (i + 1) * 8], "little")
+        _keccak_f1600(state)
+        offset += rate
+    tail = bytearray(rate)
+    rem = len(raw) - offset
+    if rem > 0:
+        tail[:rem] = raw[offset:]
+    tail[rem] ^= 0x01
+    tail[rate - 1] ^= 0x80
+    for i in range(17):
+        state[i] ^= int.from_bytes(tail[i * 8 : (i + 1) * 8], "little")
+    _keccak_f1600(state)
+    return "0x" + b"".join(state[i].to_bytes(8, "little") for i in range(4)).hex()
+
+
+def compute_bound_nonce(seller_pay_to: str, expected_schema_hash: str, salt: str) -> str:
+    addr_hex = str(seller_pay_to or "").strip().lower()
+    if addr_hex.startswith("0x"):
+        addr_hex = addr_hex[2:]
+    if not re.fullmatch(r"[0-9a-f]{40}", addr_hex) or addr_hex == "0" * 40:
+        raise ValueError(f"Invalid non-zero seller_pay_to Ethereum address: {seller_pay_to!r}")
+    schema_hex = str(expected_schema_hash or "").strip().lower()
+    if schema_hex.startswith("0x"):
+        schema_hex = schema_hex[2:]
+    if not re.fullmatch(r"[0-9a-f]{64}", schema_hex):
+        raise ValueError(f"Invalid 32-byte expected_schema_hash hex: {expected_schema_hash!r}")
+    salt_hex = str(salt or "").strip().lower()
+    if salt_hex.startswith("0x"):
+        salt_hex = salt_hex[2:]
+    if not re.fullmatch(r"[0-9a-f]{64}", salt_hex):
+        raise ValueError(f"Invalid 32-byte salt hex: {salt!r}")
+    encoded = (b"\x00" * 12) + bytes.fromhex(addr_hex) + bytes.fromhex(schema_hex) + bytes.fromhex(salt_hex)
+    return keccak256_hex(encoded)
 
 
 def compute_atomic_clearing_split(gross_amount_atomic: int, fee_bps: int = 10) -> Dict[str, Any]:
@@ -639,7 +733,7 @@ def inspect_prompt_injection(
 ) -> Dict[str, Any]:
     clean_key = (api_key if api_key is not None else os.environ.get("PAXIOM_API_KEY", "")).strip()
     use_demo = bool(demo_preview or not clean_key)
-    base = paxiom_api_url.rstrip("/")
+    base = _validate_paxiom_api_base(paxiom_api_url)
     url = f"{base}{'/v1/guard/demo-preview' if use_demo else '/v1/guard/inspect'}"
     payload: Dict[str, Any] = {}
     if trusted_intent is not None:

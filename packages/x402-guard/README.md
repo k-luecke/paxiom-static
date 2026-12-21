@@ -57,7 +57,7 @@ const clearance = await assertToolCallsConfined({
 
 Zero-dependency Node.js (`>= 20`) `AMD SEV-SNP` prompt-injection firewall, `Claude Code` & `Cursor` pre-execution security hooks, Vercel AI SDK tool middleware, pre-sign `x402` wire firewall, offline silicon enclave attestation verifier, client-side `X25519 + HKDF-SHA256 + AES-256-GCM` confidential prompt sealer, offline Ed25519 `paxiom.receipt.v0` verifier, and stdio MCP server.
 
-> **Python SDK Available (`v0.9.0`):** `pip install paxiom-x402-guard` provides `@paxiom_guard_tool` (sync + async for OpenAI Agents SDK, FastAPI, PydanticAI), `guard_langchain_tools` (LangChain / LangGraph), `Claude Code` & `Cursor` hook installers, dual-silicon `AMD SEV-SNP` + `AWS NitroTPM` offline measured-boot verification, `paxiom.enclave-seal.v2` destination-bound sealing, and `x402` wire preflight for Python (`>= 3.10`) with zero required dependencies.
+> **Python SDK Available (`v0.9.2`):** `pip install paxiom-x402-guard` provides `@paxiom_guard_tool` (sync + async for OpenAI Agents SDK, FastAPI, PydanticAI), `guard_langchain_tools` (LangChain / LangGraph), `Claude Code` & `Cursor` hook installers, dual-silicon `AMD SEV-SNP` + `AWS NitroTPM` offline measured-boot verification, `paxiom.enclave-seal.v2` destination-bound sealing, and `x402` wire preflight for Python (`>= 3.10`) with zero required dependencies.
 
 ## Core Capabilities
 

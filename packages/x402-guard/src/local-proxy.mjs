@@ -309,13 +309,33 @@ export async function startLocalOpenAiX402Proxy({
     res.end(body);
   }
 
+  function isAllowedLoopbackOrigin(originHeader) {
+    const raw = String(originHeader || '').trim();
+    if (!raw) return true; // Non-browser local CLI/SDK callers omit Origin
+    try {
+      const parsed = new URL(raw);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && isLoopbackHost(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  function loopbackCorsHeaders(req) {
+    const rawOrigin = String(req.headers.origin || '').trim();
+    if (rawOrigin && isAllowedLoopbackOrigin(rawOrigin)) {
+      return { 'access-control-allow-origin': rawOrigin, vary: 'Origin' };
+    }
+    return {};
+  }
+
   function checkLocalProxyAuth(req) {
     const required = String(proxyToken || '').trim();
     if (!required) return true;
     const auth = String(req.headers.authorization || '').trim();
     const tok = auth.replace(/^Bearer\s+/i, '').trim();
-    if (tok.length !== required.length) return false;
-    return crypto.timingSafeEqual(Buffer.from(tok, 'utf8'), Buffer.from(required, 'utf8'));
+    const d1 = crypto.createHash('sha256').update(tok, 'utf8').digest();
+    const d2 = crypto.createHash('sha256').update(required, 'utf8').digest();
+    return crypto.timingSafeEqual(d1, d2);
   }
 
   const server = http.createServer(async (req, res) => {
@@ -323,9 +343,21 @@ export async function startLocalOpenAiX402Proxy({
     const pathname = urlObj.pathname;
     const method = String(req.method || 'GET').toUpperCase();
 
+    // Block cross-site browser requests from non-loopback origins against the local signing wallet
+    if (!isAllowedLoopbackOrigin(req.headers.origin)) {
+      sendJson(res, 403, {
+        error: {
+          message: 'Cross-origin browser requests to the local x402 signing proxy are forbidden.',
+          type: 'invalid_request_error',
+          code: 'cross_origin_blocked'
+        }
+      });
+      return;
+    }
+
     if (method === 'OPTIONS') {
       res.writeHead(204, {
-        'access-control-allow-origin': '*',
+        ...loopbackCorsHeaders(req),
         'access-control-allow-methods': 'GET, POST, OPTIONS',
         'access-control-allow-headers': 'content-type, authorization, x-paxiom-byok, x-paxiom-geo-policy'
       });
@@ -363,7 +395,7 @@ export async function startLocalOpenAiX402Proxy({
         const txt = await up.text();
         res.writeHead(up.status, {
           'content-type': 'application/json; charset=utf-8',
-          'access-control-allow-origin': '*'
+          ...loopbackCorsHeaders(req)
         });
         res.end(method === 'HEAD' ? '' : txt);
       } catch (err) {
@@ -429,7 +461,7 @@ export async function startLocalOpenAiX402Proxy({
           stats.lastSettlementTxHash = confOut.receiptVerification?.settlementTxHash || stats.lastSettlementTxHash;
           stats.lastReceiptId = confOut.receiptVerification?.receiptId || stats.lastReceiptId;
           sendJson(res, 200, confOut.completion, {
-            'access-control-allow-origin': '*',
+            ...loopbackCorsHeaders(req),
             'x-paxiom-proxy-receipt-verified': 'true',
             'x-paxiom-proxy-enclave-verified': 'true',
             ...(confOut.receiptVerification?.settlementTxHash
@@ -562,7 +594,7 @@ export async function startLocalOpenAiX402Proxy({
             'content-type': 'text/event-stream; charset=utf-8',
             'cache-control': 'no-cache',
             connection: 'keep-alive',
-            'access-control-allow-origin': '*',
+            ...loopbackCorsHeaders(req),
             ...(rcptHdr ? { 'payment-receipt': rcptHdr } : {}),
             'x-paxiom-proxy-receipt-verified': String(streamReceiptOk)
           });
@@ -608,7 +640,7 @@ export async function startLocalOpenAiX402Proxy({
         res.writeHead(finalRes.status, {
           'content-type': 'application/json; charset=utf-8',
           'cache-control': 'no-store',
-          'access-control-allow-origin': '*',
+          ...loopbackCorsHeaders(req),
           ...(rcptHdr ? { 'payment-receipt': rcptHdr } : {}),
           'x-paxiom-proxy-receipt-verified': String(receiptVerified),
           ...(settlementTxHash ? { 'x-paxiom-settlement-tx': settlementTxHash } : {})

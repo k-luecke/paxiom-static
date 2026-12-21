@@ -1,11 +1,12 @@
 // Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
-// @paxiom/x402-guard v0.7.0: AMD SEV-SNP Prompt-Injection Firewall, Claude Code & Cursor Pre-Tool Hooks,
+// @paxiom/x402-guard v0.9.2: AMD SEV-SNP Prompt-Injection Firewall, Claude Code & Cursor Pre-Tool Hooks,
 // Vercel AI SDK Tool Middleware, Pre-Sign Wire Firewall, Offline Silicon Verifier & Ed25519 Receipt Verifier.
 
 import crypto from 'node:crypto';
 import {
   CANONICAL_BASE_USDC,
   checksumAddress,
+  keccak256Hex,
   privateKeyToAddress,
   signX402Eip3009PaymentHeader
 } from './eip3009-signer.mjs';
@@ -20,12 +21,13 @@ export {
   AWS_NITRO_ROOT_CA_FINGERPRINT_SHA256,
   CANONICAL_BASE_USDC,
   checksumAddress,
+  keccak256Hex,
   privateKeyToAddress,
   signX402Eip3009PaymentHeader,
   verifyNitroTpmAttestationOffline
 };
 
-export const GUARD_VERSION = '0.9.1';
+export const GUARD_VERSION = '0.9.2';
 export const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 export const BASE_USDC_CHECKSUM = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000n;
@@ -668,6 +670,7 @@ export function sealConfidentialPrompt(plaintextRequestObj, {
  */
 export function verifyPaxiomReceiptOffline(receiptHeaderOrObj, rawResponseBodyText, {
   trustedPublicKeysBase64 = [],
+  allowUnpinnedSelfSigned = false,
   expectedEncryptedInputSha256 = null,
   expectedEncryptedOutputSha256 = null
 } = {}) {
@@ -686,11 +689,12 @@ export function verifyPaxiomReceiptOffline(receiptHeaderOrObj, rawResponseBodyTe
   if (!sig || sig.algorithm !== 'ed25519' || !sig.publicKey || !sig.value) {
     return { valid: false, reason: 'missing_ed25519_signature_fields' };
   }
-  if (
-    Array.isArray(trustedPublicKeysBase64) &&
-    trustedPublicKeysBase64.length > 0 &&
-    !trustedPublicKeysBase64.includes(sig.publicKey)
-  ) {
+  const pinnedList = Array.isArray(trustedPublicKeysBase64) ? trustedPublicKeysBase64.filter(Boolean) : [];
+  if (pinnedList.length === 0) {
+    if (!allowUnpinnedSelfSigned) {
+      return { valid: false, reason: 'missing_trusted_public_keys' };
+    }
+  } else if (!pinnedList.includes(sig.publicKey)) {
     return { valid: false, reason: 'untrusted_signer_public_key' };
   }
 
@@ -1071,6 +1075,31 @@ export function computeAtomicClearingSplit(grossAmountAtomic, feeBps = 10) {
   };
 }
 
+/**
+ * Deterministically computes `keccak256(abi.encode(sellerPayTo, expectedSchemaHash, salt))`
+ * matching `PaxiomAtomicClearingSplit.computeBoundNonce(...)` so payers bind `sellerPayTo`
+ * and `expectedSchemaHash` directly into their EIP-3009 authorization nonce.
+ */
+export function computeBoundNonce(sellerPayTo, expectedSchemaHash, salt) {
+  const addrHex = String(sellerPayTo || '').trim().toLowerCase().replace(/^0x/, '');
+  if (!/^[0-9a-f]{40}$/.test(addrHex) || /^0{40}$/.test(addrHex)) {
+    throw new TypeError(`Invalid non-zero sellerPayTo Ethereum address: ${sellerPayTo}`);
+  }
+  const schemaHex = String(expectedSchemaHash || '').trim().toLowerCase().replace(/^0x/, '');
+  if (!/^[0-9a-f]{64}$/.test(schemaHex)) {
+    throw new TypeError(`Invalid 32-byte expectedSchemaHash hex: ${expectedSchemaHash}`);
+  }
+  const saltHex = String(salt || '').trim().toLowerCase().replace(/^0x/, '');
+  if (!/^[0-9a-f]{64}$/.test(saltHex)) {
+    throw new TypeError(`Invalid 32-byte salt hex: ${salt}`);
+  }
+  const encoded = Buffer.alloc(96);
+  Buffer.from(addrHex, 'hex').copy(encoded, 12);
+  Buffer.from(schemaHex, 'hex').copy(encoded, 32);
+  Buffer.from(saltHex, 'hex').copy(encoded, 64);
+  return keccak256Hex(encoded);
+}
+
 export async function buyPaxiomCreditPack({
   privateKeyHex,
   packUsd = 1,
@@ -1174,6 +1203,7 @@ export async function inspectPromptInjection({
   maxSpendAtomic = 5000n,
   paxiomApiUrl = DEFAULT_PAXIOM_API_URL,
   verifyReceipt = true,
+  trustedPublicKeysBase64 = [],
   fetchImpl = globalThis.fetch
 } = {}) {
   const base = String(paxiomApiUrl || DEFAULT_PAXIOM_API_URL).replace(/\/+$/, '');
@@ -1181,6 +1211,29 @@ export async function inspectPromptInjection({
   const cleanPk = String(privateKeyHex || process.env.X402_PRIVATE_KEY || '').trim();
   const useDemo = Boolean(demoPreview || (!cleanApiKey && !cleanPk));
   const endpoint = `${base}${useDemo ? '/v1/guard/demo-preview' : '/v1/guard/inspect'}`;
+
+  async function resolveTrustedKeys() {
+    if (Array.isArray(trustedPublicKeysBase64) && trustedPublicKeysBase64.length > 0) {
+      return trustedPublicKeysBase64;
+    }
+    for (const wellKnownPath of ['/.well-known/x402-keys.json', '/.well-known/paxiom-keys.json']) {
+      try {
+        const kr = await fetchImpl(`${base}${wellKnownPath}`, {
+          headers: { accept: 'application/json', 'user-agent': `paxiom-x402-guard/${GUARD_VERSION}` }
+        });
+        if (kr.ok) {
+          const kj = await kr.json();
+          const extracted = Array.isArray(kj?.keys)
+            ? kj.keys.map((k) => k.publicKeyBase64 || k.publicKey).filter(Boolean)
+            : [];
+          if (extracted.length > 0) return extracted;
+        }
+      } catch {
+        // Fail closed in verifyPaxiomReceiptOffline when trusted keys cannot be resolved
+      }
+    }
+    return [];
+  }
 
   const payloadObj = {
     ...(trustedIntent !== undefined ? { trustedIntent } : {}),
@@ -1211,7 +1264,10 @@ export async function inspectPromptInjection({
     const receiptHdr = res.headers.get('payment-receipt') || res.headers.get('x-paxiom-receipt') || null;
     let receiptVerification = null;
     if (!useDemo && verifyReceipt && receiptHdr) {
-      receiptVerification = verifyPaxiomReceiptOffline(receiptHdr, rawText);
+      const pinnedKeys = await resolveTrustedKeys();
+      receiptVerification = verifyPaxiomReceiptOffline(receiptHdr, rawText, {
+        trustedPublicKeysBase64: pinnedKeys
+      });
     }
     return {
       ...body,
@@ -1260,7 +1316,9 @@ export async function inspectPromptInjection({
   const body = JSON.parse(paidText);
   const receiptHdr = paidRes.headers.get('payment-receipt') || paidRes.headers.get('x-paxiom-receipt') || null;
   const receiptVerification = verifyReceipt && receiptHdr
-    ? verifyPaxiomReceiptOffline(receiptHdr, paidText)
+    ? verifyPaxiomReceiptOffline(receiptHdr, paidText, {
+        trustedPublicKeysBase64: await resolveTrustedKeys()
+      })
     : null;
   return {
     ...body,

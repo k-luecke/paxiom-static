@@ -19,6 +19,7 @@ export const PAXIOM_CLAIM_BOUNDARY: Readonly<{
 }>;
 
 export function checksumAddress(address: string): string;
+export function keccak256Hex(input: string | Uint8Array): string;
 export function privateKeyToAddress(privateKeyHex: string): string;
 export function signX402Eip3009PaymentHeader(options: {
   privateKeyHex: string;
@@ -57,7 +58,6 @@ export function evaluatePreSignChallenge(
 
 export const AWS_NITRO_ROOT_CA_FINGERPRINT_SHA256: string;
 export const AWS_EC2_MILAN_OVMF_LAUNCH_MEASUREMENT_HEX: string;
-export const ENCLAVE_SEAL_VERSION: string;
 
 export function verifyNitroTpmAttestationOffline(
   nitroTpmAttestation: Record<string, unknown>,
@@ -177,16 +177,21 @@ export function sealConfidentialPrompt(
 
 export function verifyPaxiomReceiptOffline(
   receiptHeaderOrObj: string | Record<string, unknown>,
-  rawResponseBodyText: string,
+  rawResponseBodyText: string | null,
   options?: {
     trustedPublicKeysBase64?: string[];
-    expectedPayTo?: string;
+    allowUnpinnedSelfSigned?: boolean;
+    expectedEncryptedInputSha256?: string | null;
+    expectedEncryptedOutputSha256?: string | null;
   }
 ): {
   valid: boolean;
   reason?: string;
   receiptId?: string;
+  settlementTxHash?: string | null;
+  outputHashVerified?: boolean;
   receipt?: Record<string, unknown>;
+  claimBoundary?: typeof PAXIOM_CLAIM_BOUNDARY;
 };
 
 export function preflightX402Endpoint(
@@ -226,11 +231,18 @@ export function computeAtomicClearingSplit(
   grossAmountAtomic: bigint | number | string,
   feeBps?: number
 ): {
-  grossAmountAtomic: bigint;
-  clearingFeeAtomic: bigint;
-  sellerNetAtomic: bigint;
+  grossAmountAtomic: string;
+  paxiomFeeAtomic: string;
+  sellerNetAtomic: string;
   feeBps: number;
+  residualContractBalanceAtomic: string;
 };
+
+export function computeBoundNonce(
+  sellerPayTo: string,
+  expectedSchemaHash: string,
+  salt: string
+): string;
 
 export function buyPaxiomCreditPack(options: {
   privateKeyHex: string;
@@ -342,6 +354,7 @@ export function inspectPromptInjection(options: {
   maxSpendAtomic?: bigint | number;
   paxiomApiUrl?: string;
   verifyReceipt?: boolean;
+  trustedPublicKeysBase64?: string[];
   fetchImpl?: typeof fetch;
 }): Promise<PaxiomGuardInspectionResult>;
 

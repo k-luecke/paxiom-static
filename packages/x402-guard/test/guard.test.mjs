@@ -8,6 +8,7 @@ import {
   PAXIOM_CLAIM_BOUNDARY,
   canonicalizeJcs,
   computeAtomicClearingSplit,
+  computeBoundNonce,
   evaluatePreSignChallenge,
   executePaxiomAgentHandshake,
   sealConfidentialPrompt,
@@ -74,6 +75,14 @@ test('2. verifyPaxiomReceiptOffline validates Ed25519 JCS receipts (both payload
   const tampered = verifyPaxiomReceiptOffline(hdr, JSON.stringify({ ok: false }), { trustedPublicKeysBase64: [pubB64] });
   assert.equal(tampered.valid, false);
   assert.equal(tampered.reason, 'output_body_hash_mismatch');
+
+  // Fail closed when trustedPublicKeysBase64 is omitted or empty unless explicitly opted in
+  const unpinned = verifyPaxiomReceiptOffline(hdr, bodyStr);
+  assert.equal(unpinned.valid, false);
+  assert.equal(unpinned.reason, 'missing_trusted_public_keys');
+
+  const explicitSelfSigned = verifyPaxiomReceiptOffline(hdr, bodyStr, { allowUnpinnedSelfSigned: true });
+  assert.equal(explicitSelfSigned.valid, true);
 });
 
 test('3. executePaxiomAgentHandshake signs $0.001 EIP-3009 handshake and verifies returned Ed25519 receipt', async () => {
@@ -160,12 +169,23 @@ test('5. verifyAmdSevSnpAttestationOffline pins official AMD ARK-Milan/Genoa fin
   assert.equal(missing.reason, 'missing_amd_sev_snp_hardware_attestation');
 });
 
-test('6. PaxiomAtomicClearingSplit invariant math enforces <=50 bps cap and zero residual balance', () => {
+test('6. PaxiomAtomicClearingSplit invariant math enforces <=50 bps cap, zero residual balance, and computeBoundNonce ABI parity', () => {
   const split = computeAtomicClearingSplit(1_000_000n, 10);
   assert.equal(split.sellerNetAtomic, '999000');
   assert.equal(split.paxiomFeeAtomic, '1000');
   assert.equal(split.residualContractBalanceAtomic, '0');
   assert.throws(() => computeAtomicClearingSplit(1_000_000n, 51), /exceeds immutable 50 bps/);
+
+  const sellerA = '0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3';
+  const sellerB = '0x1111111111111111111111111111111111111111';
+  const schemaHash = '0x' + 'ab'.repeat(32);
+  const salt = '0x' + 'cd'.repeat(32);
+  const bound = computeBoundNonce(sellerA, schemaHash, salt);
+  assert.equal(bound, '0x01e12145a64b4696ba6f2340ea378cffe09482a08ee07d798cc4440216cb7fa6');
+  assert.equal(computeBoundNonce(sellerA.toLowerCase(), schemaHash.toUpperCase().replace(/^0X/, '0x'), salt), bound);
+  assert.notEqual(computeBoundNonce(sellerB, schemaHash, salt), bound);
+  assert.notEqual(computeBoundNonce(sellerA, '0x' + 'ef'.repeat(32), salt), bound);
+  assert.throws(() => computeBoundNonce('0x0000000000000000000000000000000000000000', schemaHash, salt), /Invalid non-zero sellerPayTo/);
 });
 
 test('7. verifyAmdSevSnpAttestationOffline enforces v2 Sigstore/SLSA guestCodeSha256 and zero-ssh-zero-ssm operator policy', () => {
@@ -391,8 +411,31 @@ test('8. Local OpenAI-to-x402 Verified Proxy (startLocalOpenAiX402Proxy) creates
       // A) GET /v1/models
       const modelsRes = await fetch(`${proxy.openAiBaseUrl}/models`);
       assert.equal(modelsRes.status, 200);
+      assert.equal(modelsRes.headers.get('access-control-allow-origin'), null);
       const modelsJson = await modelsRes.json();
       assert.equal(modelsJson.data[0].id, 'paxiom/monad-1');
+
+      // A2) Cross-site browser Origin is strictly rejected with 403 (prevents browser-to-localhost wallet drain)
+      const crossOriginRes = await fetch(`${proxy.openAiBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: 'https://untrusted.example'
+        },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'cross-site check' }] })
+      });
+      assert.equal(crossOriginRes.status, 403);
+      assert.equal(crossOriginRes.headers.get('access-control-allow-origin'), null);
+      const crossJson = await crossOriginRes.json();
+      assert.equal(crossJson.error.code, 'cross_origin_blocked');
+
+      // A3) Explicit loopback Origin echoes strict loopback CORS header
+      const loopbackPreflight = await fetch(`${proxy.openAiBaseUrl}/chat/completions`, {
+        method: 'OPTIONS',
+        headers: { origin: 'http://localhost:3000' }
+      });
+      assert.equal(loopbackPreflight.status, 204);
+      assert.equal(loopbackPreflight.headers.get('access-control-allow-origin'), 'http://localhost:3000');
 
       // B) POST /v1/chat/completions with placeholder key 'x402-local' and omitted model -> auto-routes paxiom/monad-1 over x402 + verifies receipt!
       const chatRes = await fetch(`${proxy.openAiBaseUrl}/chat/completions`, {

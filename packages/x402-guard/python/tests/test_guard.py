@@ -15,12 +15,17 @@ from paxiom_x402_guard import (
     CANONICAL_BASE_USDC,
     GUARD_VERSION,
     PaxiomToolConfinementError,
+    _safe_write_contained_file,
     compute_atomic_clearing_split,
+    compute_bound_nonce,
     evaluate_agent_pre_tool_hook,
     evaluate_pre_sign_challenge,
+    export_snpguest_bundle,
+    fetch_and_verify_enclave_attestation,
     guard_langchain_tools,
     install_claude_code_hook,
     install_cursor_hook,
+    keccak256_hex,
     paxiom_guard_context,
     paxiom_guard_tool,
     uninstall_claude_code_hook,
@@ -71,8 +76,8 @@ class _MockBaseToolSubclass:
 
 
 class TestPaxiomX402Guard(unittest.TestCase):
-    def test_version_is_070(self) -> None:
-        self.assertEqual(GUARD_VERSION, "0.9.0")
+    def test_version_is_092(self) -> None:
+        self.assertEqual(GUARD_VERSION, "0.9.2")
 
     def test_blocks_decimal_scale_bomb_and_permit2(self) -> None:
         bomb = {
@@ -130,12 +135,36 @@ class TestPaxiomX402Guard(unittest.TestCase):
         self.assertFalse(missing["valid"])
         self.assertEqual(missing["reason"], "missing_amd_sev_snp_hardware_attestation")
 
-    def test_atomic_split_cap(self) -> None:
+    def test_atomic_split_cap_and_bound_nonce_parity(self) -> None:
         s = compute_atomic_clearing_split(1_000_000, 10)
         self.assertEqual(s["sellerNetAtomic"], "999000")
         self.assertEqual(s["paxiomFeeAtomic"], "1000")
         with self.assertRaises(ValueError):
             compute_atomic_clearing_split(1_000_000, 51)
+
+        self.assertEqual(keccak256_hex(b""), "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470")
+        self.assertEqual(keccak256_hex(b"abc"), "0x4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45")
+        seller_a = "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3"
+        schema_hash = "0x" + ("ab" * 32)
+        salt = "0x" + ("cd" * 32)
+        bound = compute_bound_nonce(seller_a, schema_hash, salt)
+        self.assertEqual(bound, "0x01e12145a64b4696ba6f2340ea378cffe09482a08ee07d798cc4440216cb7fa6")
+        with self.assertRaises(ValueError):
+            compute_bound_nonce("0x" + ("00" * 20), schema_hash, salt)
+
+    def test_bundle_containment_and_https_enforcement(self) -> None:
+        import pathlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            ok_dest = _safe_write_contained_file(root, "certs/vlek.pem", "CERT\n")
+            self.assertTrue(ok_dest.exists())
+            with self.assertRaises(ValueError):
+                _safe_write_contained_file(root, "../escape.pem", "BAD\n")
+            with self.assertRaises(ValueError):
+                export_snpguest_bundle(tmp, "http://api.paxiom.org")
+            with self.assertRaises(ValueError):
+                fetch_and_verify_enclave_attestation("http://api.paxiom.org")
 
     def test_sync_and_async_paxiom_guard_tool_decorator_and_contextvars(self) -> None:
         seen: List[Dict[str, Any]] = []
