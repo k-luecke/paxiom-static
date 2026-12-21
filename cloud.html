@@ -690,7 +690,7 @@ footer a { color: var(--muted); }
           <strong>Deploy signed Ed25519 clearance receipts:</strong>
           <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5" style="display:inline;margin:0;"><button type="submit" style="background:none;border:none;padding:0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;">Buy $5 Pay-As-You-Go Pack (10,000 Scans)</button></form>
           <span>&middot;</span>
-          <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter" style="display:inline;margin:0;"><button type="submit" style="background:none;border:none;padding:0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;">Or Add 90-Day Audit Vault ($29/mo)</button></form>
+          <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter" style="display:inline;margin:0;"><button type="submit" style="background:none;border:none;padding:0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;">Or Add 90-Day Audit Vault ($49/mo)</button></form>
         </div>
       </div>
     </div>
@@ -699,46 +699,46 @@ footer a { color: var(--muted); }
       <div class="tier-card">
         <div class="tier-tag">90-Day Retention &middot; Starter</div>
         <div class="tier-title">Audit Vault Starter</div>
-        <div class="tier-price">$29 <span>/ month</span></div>
+        <div class="tier-price">$49 <span>/ month</span></div>
         <ul>
-          <li><strong>100,000</strong> Firewall scans &amp; Audit Vault receipt ingests / mo</li>
+          <li><strong>10,000</strong> Firewall scans &amp; Audit Vault receipt ingests / mo</li>
           <li><strong>90-day</strong> SHA-256 hash-chained Cloud Audit Vault retention</li>
           <li>1-click CSV &amp; signed JSON compliance exports</li>
         </ul>
-        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $29 / mo</button></form>
+        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $49 / mo</button></form>
       </div>
 
       <div class="tier-card popular">
         <div class="popular-pill">365-Day Retention + Alerts</div>
         <div class="tier-tag">365-Day Retention &middot; Pro</div>
         <div class="tier-title">Audit Vault Pro</div>
-        <div class="tier-price">$99 <span>/ month</span></div>
+        <div class="tier-price">$199 <span>/ month</span></div>
         <ul>
-          <li><strong>500,000</strong> Firewall scans &amp; Audit Vault receipt ingests / mo</li>
-          <li><strong>365-day</strong> retention + automatic Base USDC RPC counter-attestation</li>
+          <li><strong>100,000</strong> Firewall scans &amp; Audit Vault receipt ingests / mo</li>
+          <li><strong>365-day</strong> Art. 12 retention + automatic Base USDC RPC counter-attestation</li>
           <li>Real-time Slack / HTTPS hijack, mismatch &amp; VOID webhooks</li>
         </ul>
-        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_pro" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $99 / mo</button></form>
+        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_pro" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $199 / mo</button></form>
       </div>
 
       <div class="tier-card">
         <div class="tier-tag">Multi-Project Fleet &middot; Scale</div>
         <div class="tier-title">Audit Vault Scale</div>
-        <div class="tier-price">$199 <span>/ month</span></div>
+        <div class="tier-price">$499 <span>/ month</span></div>
         <ul>
-          <li><strong>2,000,000</strong> Firewall scans &amp; Audit Vault receipt ingests / mo</li>
+          <li><strong>500,000</strong> Firewall scans &amp; Audit Vault receipt ingests / mo</li>
           <li><strong>365-day</strong> SOC2 / CFO audit retention + Base RPC counter-attestation</li>
           <li>Multi-project exports + real-time Slack / HTTPS alerts</li>
         </ul>
-        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_scale" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $199 / mo</button></form>
+        <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_scale" style="margin:0;width:100%;"><button type="submit" class="subscribe-btn">Subscribe - $499 / mo</button></form>
       </div>
     </div>
 
     <div class="two-col">
       <div class="col-block">
         <h3>HTTP or Headless x402 (<code>POST /v1/guard/inspect</code>)</h3>
-<pre><span class="c"># Pay per call via x402 ($0.005/scan), $5-$100 Credit Packs ($0.0005/scan),</span>
-<span class="c"># or $29-$199 Audit Vault keys</span>
+<pre><span class="c"># Pay per call via x402 ($0.005/scan), $5-$250 Credit Packs ($0.0005/scan),</span>
+<span class="c"># or $49-$499 Audit Vault keys (Enterprise pilots: kyle@paxiom.org)</span>
 curl -sX POST https://api.paxiom.org/v1/guard/inspect \
   -H "Authorization: Bearer $PAXIOM_API_KEY" \
   -H "Content-Type: application/json" \

@@ -12,13 +12,13 @@ export const STRIPE_PLANS = Object.freeze({
     id: 'guard_starter',
     product: 'guard_firewall',
     name: 'Paxiom Guard & Cloud Audit Vault - Starter',
-    priceUsdMonthly: 29,
-    unitAmountCents: 2900,
-    monthlyQuota: 100_000,
+    priceUsdMonthly: 49,
+    unitAmountCents: 4900,
+    monthlyQuota: 10_000,
     retentionDays: 90,
     autoSettleCheck: false,
     features: [
-      '100,000 AMD SEV-SNP Firewall scans & Cloud Audit Vault receipt ingests / month',
+      '10,000 AMD SEV-SNP Firewall scans & Cloud Audit Vault receipt ingests / month',
       'Zero LLM API key handover required (works alongside direct Anthropic / OpenAI SDKs)',
       '90-day hash-chained Cloud Audit Vault + 1-click CSV & Ed25519-signed JSON export'
     ]
@@ -27,14 +27,14 @@ export const STRIPE_PLANS = Object.freeze({
     id: 'guard_pro',
     product: 'guard_firewall',
     name: 'Paxiom Guard & Cloud Audit Vault - Pro',
-    priceUsdMonthly: 99,
-    unitAmountCents: 9900,
-    monthlyQuota: 500_000,
+    priceUsdMonthly: 199,
+    unitAmountCents: 19900,
+    monthlyQuota: 100_000,
     retentionDays: 365,
     autoSettleCheck: true,
     features: [
-      '500,000 AMD SEV-SNP Firewall scans & Cloud Audit Vault receipt ingests / month',
-      '365-day compliance retention + automatic Base Mainnet USDC RPC counter-attestation',
+      '100,000 AMD SEV-SNP Firewall scans & Cloud Audit Vault receipt ingests / month',
+      '365-day Art. 12 compliance retention + automatic Base Mainnet USDC RPC counter-attestation',
       'Real-time Slack/HTTPS prompt-injection hijack, mismatch & VOID alerts'
     ]
   }),
@@ -42,13 +42,13 @@ export const STRIPE_PLANS = Object.freeze({
     id: 'guard_scale',
     product: 'guard_firewall',
     name: 'Paxiom Guard & Cloud Audit Vault - Scale',
-    priceUsdMonthly: 199,
-    unitAmountCents: 19900,
-    monthlyQuota: 2_000_000,
+    priceUsdMonthly: 499,
+    unitAmountCents: 49900,
+    monthlyQuota: 500_000,
     retentionDays: 365,
     autoSettleCheck: true,
     features: [
-      '2,000,000 AMD SEV-SNP Firewall scans & Cloud Audit Vault receipt ingests / month',
+      '500,000 AMD SEV-SNP Firewall scans & Cloud Audit Vault receipt ingests / month',
       '365-day SOC2/CFO compliance retention + Base Mainnet USDC RPC counter-attestation',
       'Multi-project audit export + real-time Slack/HTTPS hijack, mismatch & VOID alerts'
     ]

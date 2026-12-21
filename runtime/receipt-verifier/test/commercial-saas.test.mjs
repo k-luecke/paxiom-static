@@ -1534,7 +1534,7 @@ test('Dual Card/Apple Pay + Base USDC checkout parity: 1:1 margin-safe packs, Mo
 });
 
 
-test('Standalone Prompt-Injection Firewall (/v1/guard/inspect & MCP inspect_prompt_injection): guard_starter $29/mo scope isolation, universal 0.5-credit metering, and Audit Vault cross-compatibility', async () => {
+test('Standalone Prompt-Injection Firewall (/v1/guard/inspect & MCP inspect_prompt_injection): guard_starter $49/mo scope isolation, universal 0.5-credit metering, and Audit Vault cross-compatibility', async () => {
   const meterSecret = 'paxiom-static-guard-hmac-bridge-0123456789abcdef';
   let upstreamGuardCalls = 0;
 
@@ -1598,12 +1598,12 @@ test('Standalone Prompt-Injection Firewall (/v1/guard/inspect & MCP inspect_prom
   });
 
   try {
-    // 1. Claim $29/mo guard_starter key (100,000 monthly scan quota)
+    // 1. Claim $49/mo guard_starter key (10,000 monthly scan quota)
     const welcomeHtml = await (await fetch(`${baseUrl}/v1/billing/welcome?session_id=cs_test_guard29`)).text();
     assert.ok(welcomeHtml.includes('/v1/guard/inspect'));
     const guardKey = welcomeHtml.match(/pxm_live_[0-9a-f]{48}/)[0];
 
-    // 2. guard_starter key succeeds on POST /v1/guard/inspect (debits 1 unit -> 99,999 remaining)
+    // 2. guard_starter key succeeds on POST /v1/guard/inspect (debits 1 unit -> 9,999 remaining)
     const gRes = await fetch(`${baseUrl}/v1/guard/inspect`, {
       method: 'POST',
       headers: { authorization: `Bearer ${guardKey}`, 'content-type': 'application/json' },
@@ -1611,9 +1611,9 @@ test('Standalone Prompt-Injection Firewall (/v1/guard/inspect & MCP inspect_prom
     });
     assert.equal(gRes.status, 200);
     assert.equal(gRes.headers.get('x-paxiom-credits-debited'), '1');
-    assert.equal(gRes.headers.get('x-quota-remaining'), '99999');
+    assert.equal(gRes.headers.get('x-quota-remaining'), '9999');
 
-    // 3. CRITICAL CAPITAL GUARD: guard_starter ($29/mo) is strictly blocked (403) from GPU /v1/chat/completions!
+    // 3. CRITICAL CAPITAL GUARD: guard_starter ($49/mo) is strictly blocked (403) from GPU /v1/chat/completions!
     const chatAttempt = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: { authorization: `Bearer ${guardKey}`, 'content-type': 'application/json' },

@@ -25,7 +25,7 @@ export {
   verifyNitroTpmAttestationOffline
 };
 
-export const GUARD_VERSION = '0.9.0';
+export const GUARD_VERSION = '0.9.1';
 export const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 export const BASE_USDC_CHECKSUM = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000n;
