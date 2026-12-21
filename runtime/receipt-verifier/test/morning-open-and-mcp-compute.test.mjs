@@ -54,6 +54,23 @@ test('Gateway enforces PAXIOM_PUBLIC_OPEN_AT pre-open embargo, allows X-Paxiom-O
         }
       );
     }
+    if (u.endsWith('/v1/infer/credits/buy')) {
+      return new Response(
+        JSON.stringify({
+          x402Version: 2,
+          accepts: [
+            {
+              scheme: 'exact',
+              network: 'eip155:8453',
+              amount: '1000000',
+              payTo: '0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3',
+              asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
+            }
+          ]
+        }),
+        { status: 402, headers: { 'content-type': 'application/json', 'payment-required': 'mock-b64-402' } }
+      );
+    }
     if (u.endsWith('/v1/x402/manifest.json')) {
       return new Response('upstream manifest fallback test', { status: 404 });
     }
@@ -94,6 +111,14 @@ test('Gateway enforces PAXIOM_PUBLIC_OPEN_AT pre-open embargo, allows X-Paxiom-O
     assert.equal((await fetch(`${base}/.well-known/x402.json`)).status, 404);
     assert.equal((await fetch(`${base}/v1/chat/completions`, { method: 'POST', body: '{}' })).status, 404);
     assert.equal((await fetch(`${base}/v1/infer/credits/buy`, { method: 'POST', body: '{}' })).status, 404);
+    assert.equal(
+      (await fetch(`${base}/v1/infer/credits/buy`, {
+        method: 'GET',
+        headers: { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+        redirect: 'manual'
+      })).status,
+      404
+    );
 
     const lockedOpenApi = await (await fetch(`${base}/openapi.json`)).json();
     assert.equal(lockedOpenApi.paths['/v1/chat/completions'], undefined);
@@ -181,6 +206,58 @@ test('Gateway enforces PAXIOM_PUBLIC_OPEN_AT pre-open embargo, allows X-Paxiom-O
     assert.equal(callChat200.result.isError, false);
     assert.equal(callChat200.result.structuredContent.status, 200);
     assert.equal(callChat200.result.structuredContent.quotaRemainingAtomic, '4996000');
+
+    // 4. GET /v1/infer/credits/buy browser HTML redirect vs programmatic 402 preservation
+    const browserCreditsRes = await fetch(`${base}/v1/infer/credits/buy`, {
+      method: 'GET',
+      headers: {
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        ...opHeaders
+      },
+      redirect: 'manual'
+    });
+    assert.equal(browserCreditsRes.status, 303);
+    assert.equal(browserCreditsRes.headers.get('location'), 'https://paxiom.org/cloud.html#credits');
+    assert.equal(browserCreditsRes.headers.get('vary'), 'Accept');
+    assert.equal(browserCreditsRes.headers.get('cache-control'), 'no-store');
+
+    const agentStarCreditsRes = await fetch(`${base}/v1/infer/credits/buy`, {
+      method: 'GET',
+      headers: { accept: '*/*', ...opHeaders },
+      redirect: 'manual'
+    });
+    assert.equal(agentStarCreditsRes.status, 402);
+    assert.equal(agentStarCreditsRes.headers.get('payment-required'), 'mock-b64-402');
+
+    const agentJsonCreditsRes = await fetch(`${base}/v1/infer/credits/buy`, {
+      method: 'GET',
+      headers: { accept: 'application/json', ...opHeaders },
+      redirect: 'manual'
+    });
+    assert.equal(agentJsonCreditsRes.status, 402);
+
+    const htmlWithPaymentHdrRes = await fetch(`${base}/v1/infer/credits/buy`, {
+      method: 'GET',
+      headers: {
+        accept: 'text/html,application/xhtml+xml',
+        'payment-signature': 'sig-probe',
+        ...opHeaders
+      },
+      redirect: 'manual'
+    });
+    assert.equal(htmlWithPaymentHdrRes.status, 402);
+
+    const postHtmlCreditsRes = await fetch(`${base}/v1/infer/credits/buy`, {
+      method: 'POST',
+      headers: {
+        accept: 'text/html,application/xhtml+xml',
+        'content-type': 'application/json',
+        ...opHeaders
+      },
+      body: JSON.stringify({ packUsd: 5 }),
+      redirect: 'manual'
+    });
+    assert.equal(postHtmlCreditsRes.status, 402);
   } finally {
     await new Promise((resolve) => srv.close(resolve));
   }

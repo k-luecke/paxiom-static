@@ -3543,6 +3543,23 @@ export function createHandler({
     if (isPhase2EmbargoedGatewayPath && !isPublicOpenAtSatisfied(env, req.headers || {})) {
       return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
     }
+    if (method === 'GET' && path === '/v1/infer/credits/buy') {
+      const acceptHdr = String((req.headers && req.headers.accept) || '').toLowerCase();
+      const wantsHtml = acceptHdr.includes('text/html') && !acceptHdr.includes('application/json');
+      const hasPayOrAuth = Boolean(
+        req.headers && (req.headers['payment-signature'] || req.headers['x-payment'] || req.headers.authorization)
+      );
+      if (wantsHtml && !hasPayOrAuth) {
+        res.writeHead(303, {
+          location: 'https://paxiom.org/cloud.html#credits',
+          vary: 'Accept',
+          'cache-control': 'no-store',
+          'x-robots-tag': 'noindex, nofollow',
+          'x-content-type-options': 'nosniff'
+        });
+        return res.end();
+      }
+    }
     const authorityUpstreamBase = resolveSafeAuthorityUpstreamBase(env.PAXIOM_AUTHORITY_UPSTREAM_URL);
     if (method === 'POST' && path === '/v1/guard/demo-preview') {
       const ip = resolveClientIp(req, env);
