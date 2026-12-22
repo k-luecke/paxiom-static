@@ -113,7 +113,8 @@ const AUTHORITY_PROXY_GET_PATHS = new Set([
   '/v1/directory/feed',
   '/v1/badge.svg',
   '/v1/clearing/epoch/proof',
-  '/v1/models'
+  '/v1/models',
+  '/v1/partner/rollup'
 ]);
 
 function resolveSafeAuthorityUpstreamBase(rawUrl) {
@@ -1581,6 +1582,8 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
         tenantId: stripeInferenceAuth.keyRecord.tenantId,
         keyPrefix: stripeInferenceAuth.keyRecord.keyPrefix,
         plan: stripeInferenceAuth.keyRecord.plan,
+        ...(stripeInferenceAuth.keyRecord.brokerId ? { brokerId: stripeInferenceAuth.keyRecord.brokerId } : {}),
+        ...(stripeInferenceAuth.keyRecord.leaseId ? { leaseId: stripeInferenceAuth.keyRecord.leaseId } : {}),
         availableAtomic,
         tsMs: Date.now()
       }),
@@ -1642,6 +1645,7 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
         'payment-response',
         'retry-after',
         'x-paxiom-attestation',
+        'x-paxiom-byok-warning',
         'x-paxiom-receipt',
         'x-payment-response',
         'x-paxiom-metered-atomic',

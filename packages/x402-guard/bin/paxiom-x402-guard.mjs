@@ -19,6 +19,7 @@ import {
   generateClientConfigSnippet,
   preflightX402Endpoint,
   startLocalOpenAiX402Proxy,
+  startNeocloudX402Sidecar,
   uninstallClaudeCodeHook,
   uninstallCursorHook,
   verifyAmdSevSnpAttestationOffline,
@@ -191,6 +192,7 @@ Usage:
   npx @paxiom/x402-guard hook-run [--agent auto|claude|cursor] [--demo] [--fail-open]
   npx @paxiom/x402-guard inspect [--demo] [--intent "..."] [--untrusted "..."] [--tool-calls '[...]']
   npx @paxiom/x402-guard proxy [--port 4020] [--model paxiom/monad-1] [--max-usd 0.05] [--confidential]
+  npx @paxiom/x402-guard neocloud-sidecar --pay-to 0x... [--upstream http://127.0.0.1:8000/v1/chat/completions] [--port 8402]
   npx @paxiom/x402-guard print-config [--target openclaw|cline|continue|env] [--port 4020]
   npx @paxiom/x402-guard init-wallet [--wallet ~/.paxiom/agent-wallet.json]
   npx @paxiom/x402-guard buy-credits [--usd 1|5|25|100] [--top-up <existingToken>]
@@ -292,6 +294,88 @@ Usage:
     const port = pIdx >= 0 && args[pIdx + 1] ? Number(args[pIdx + 1]) : 4020;
     const defaultModel = mIdx >= 0 && args[mIdx + 1] ? args[mIdx + 1] : 'paxiom/monad-1';
     console.log(generateClientConfigSnippet({ target, port, defaultModel }));
+    return;
+  }
+
+  if (cmd === 'neocloud-sidecar') {
+    let host = String(process.env.HOST || '127.0.0.1').trim();
+    let port = Number(process.env.PORT || 8402);
+    let upstreamUrl = String(process.env.UPSTREAM_VLLM_URL || 'http://127.0.0.1:8000/v1/chat/completions').trim();
+    let payTo = String(process.env.PAY_TO || '').trim();
+    let operatorEntity = String(process.env.OPERATOR_ENTITY || 'neocloud-partner').trim();
+    let regionZone = String(process.env.REGION_ZONE || process.env.GRID_ZONE || 'us-central').trim();
+    let country = String(process.env.COUNTRY || 'US').trim();
+    let supportedModels = String(process.env.SUPPORTED_MODELS || 'Qwen/Qwen3-32B')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    let pricePerCallAtomic = BigInt(String(process.env.PRICE_ATOMIC || '5000'));
+    let facilitatorUrl = process.env.FACILITATOR_URL ? String(process.env.FACILITATOR_URL).trim() : null;
+    let gpuTeeAttested = process.env.GPU_TEE_ATTESTED === 'true';
+    let hardwareMode = process.env.HARDWARE_MODE ? String(process.env.HARDWARE_MODE).trim() : null;
+    const leaseBearerKeys = String(process.env.LEASE_BEARER_KEYS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const upstreamBearerKey = String(process.env.UPSTREAM_BEARER_KEY || '').trim();
+
+    for (let i = 1; i < args.length; i += 1) {
+      const a = args[i];
+      if (a === '--host' && args[i + 1]) { host = args[i + 1]; i += 1; }
+      else if (a === '--port' && args[i + 1]) { port = Number(args[i + 1]); i += 1; }
+      else if (a === '--upstream' && args[i + 1]) { upstreamUrl = args[i + 1]; i += 1; }
+      else if (a === '--pay-to' && args[i + 1]) { payTo = args[i + 1]; i += 1; }
+      else if (a === '--operator' && args[i + 1]) { operatorEntity = args[i + 1]; i += 1; }
+      else if ((a === '--region' || a === '--zone') && args[i + 1]) { regionZone = args[i + 1]; i += 1; }
+      else if (a === '--country' && args[i + 1]) { country = args[i + 1]; i += 1; }
+      else if (a === '--models' && args[i + 1]) {
+        supportedModels = args[i + 1].split(',').map((s) => s.trim()).filter(Boolean);
+        i += 1;
+      }
+      else if (a === '--price-atomic' && args[i + 1]) { pricePerCallAtomic = BigInt(args[i + 1]); i += 1; }
+      else if (a === '--facilitator' && args[i + 1]) { facilitatorUrl = args[i + 1]; i += 1; }
+      else if (a === '--hardware-mode' && args[i + 1]) { hardwareMode = args[i + 1]; i += 1; }
+      else if (a === '--gpu-tee') { gpuTeeAttested = true; }
+    }
+
+    if (!payTo) {
+      console.error('Error: pass --pay-to 0xYourBaseUsdcAddress (or set PAY_TO in environment).');
+      process.exit(1);
+    }
+
+    const started = await startNeocloudX402Sidecar({
+      host,
+      port,
+      upstreamUrl,
+      upstreamBearerKey,
+      operatorEntity,
+      regionZone,
+      country,
+      gpuTeeAttested,
+      hardwareMode,
+      supportedModels,
+      payTo,
+      pricePerCallAtomic,
+      leaseBearerKeys,
+      facilitatorUrl
+    });
+
+    const manifest = started.buildManifest();
+    console.log(JSON.stringify({
+      ok: true,
+      event: 'neocloud_x402_sidecar_listening',
+      sidecarVersion: GUARD_VERSION,
+      listen: `http://${started.host}:${started.port}`,
+      openAiBaseUrl: started.openAiBaseUrl,
+      manifestUrl: started.manifestUrl,
+      keysUrl: started.keysUrl,
+      operatorEntity: manifest.operatorEntity,
+      regionZone: manifest.regionZone,
+      hardwareMode: manifest.hardwareMode,
+      payTo: manifest.payment.payTo,
+      pricePerCallAtomic: manifest.payment.pricePerCallAtomic,
+      leaseBearerKeysConfigured: leaseBearerKeys.length
+    }, null, 2));
     return;
   }
 

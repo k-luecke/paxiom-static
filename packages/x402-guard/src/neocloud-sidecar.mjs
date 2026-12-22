@@ -1,0 +1,774 @@
+// Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
+//
+// Zero-dependency Turnkey Neocloud & GPU Broker x402 Seller Sidecar:
+// Wraps any OpenAI-compatible vLLM or SGLang GPU node into a dual-mode Paxiom & x402 v2 endpoint:
+//   1. Committed broker/enterprise leases (Authorization: Bearer <LEASE_KEY>) pass through at $0 x402 overhead.
+//   2. Idle/spot capacity serves EIP-3009 Base USDC x402 v2 agent traffic with secp256k1 ecrecover verification,
+//      replay protection, optional facilitator settlement, SSE streaming passthrough, honest hardwareMode labels,
+//      zero model spoofing, and Ed25519 paxiom.receipt.v0 Payment-Receipt proofs.
+
+import crypto from 'node:crypto';
+import http from 'node:http';
+import net from 'node:net';
+import { Readable } from 'node:stream';
+
+import {
+  BASE_MAINNET_CHAIN_ID,
+  CANONICAL_BASE_USDC,
+  checksumAddress,
+  computeTransferWithAuthorizationDigest,
+  ecrecoverAddress
+} from './eip3009-signer.mjs';
+import {
+  BASE_USDC_CHECKSUM,
+  GUARD_VERSION,
+  canonicalizeJcs,
+  decodeBase64FlexibleJson,
+  sha256HexPrefixed
+} from './index.mjs';
+
+export const SUPPORTED_NEOCLOUD_HARDWARE_MODES = Object.freeze([
+  'gateway_tee_only',
+  'gpu_tee_verified'
+]);
+
+const MAX_REPLAY_CACHE_ENTRIES = 100_000;
+
+function isBlockedMetadataHost(rawHost) {
+  const host = String(rawHost || '').replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host) return true;
+  if (
+    host === '169.254.169.254' ||
+    host === 'metadata.google.internal' ||
+    host === 'metadata' ||
+    host === '100.100.100.200'
+  ) {
+    return true;
+  }
+  const ipVer = net.isIP(host);
+  if (ipVer === 4) {
+    const parts = host.split('.').map(Number);
+    if (parts[0] === 169 && parts[1] === 254) return true;
+    if (parts[0] === 0) return true;
+  } else if (ipVer === 6) {
+    if (host.startsWith('fe80:') || host.startsWith('::ffff:169.254.')) return true;
+  }
+  return false;
+}
+
+function assertSafeUpstreamUrl(rawUrl, label = 'upstreamUrl', { requireHttpsNonLoopback = false } = {}) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw new Error(`neocloud_sidecar_invalid: malformed ${label}`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`neocloud_sidecar_invalid: ${label} must use http:// or https://`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`neocloud_sidecar_invalid: ${label} must not embed credentials`);
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (isBlockedMetadataHost(host)) {
+    throw new Error(`neocloud_sidecar_invalid: ${label} targets blocked metadata address`);
+  }
+  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+  if (requireHttpsNonLoopback && parsed.protocol !== 'https:' && !isLoopback) {
+    throw new Error(`neocloud_sidecar_invalid: non-loopback ${label} must use https://`);
+  }
+  return parsed.toString();
+}
+
+function constantTimeBearerMatch(candidate, allowedTokens) {
+  const candDigest = crypto.createHash('sha256').update(String(candidate || ''), 'utf8').digest();
+  let matched = false;
+  for (const tok of allowedTokens) {
+    const tokDigest = crypto.createHash('sha256').update(String(tok || ''), 'utf8').digest();
+    if (crypto.timingSafeEqual(candDigest, tokDigest)) {
+      matched = true;
+    }
+  }
+  return matched;
+}
+
+export function inspectX402Eip3009Header(rawHeader) {
+  const trimmed = String(rawHeader || '').trim();
+  if (!trimmed) return { present: false, malformed: false };
+  let decoded;
+  try {
+    decoded = decodeBase64FlexibleJson(trimmed);
+  } catch {
+    return { present: true, malformed: true };
+  }
+  if (!decoded || typeof decoded !== 'object') {
+    return { present: true, malformed: true };
+  }
+  const x402Version = Number(decoded.x402Version || 2);
+  const auth = decoded?.payload?.authorization || decoded?.authorization || null;
+  const signature = decoded?.payload?.signature || decoded?.signature || null;
+  const network = String(
+    decoded?.accepted?.network || decoded?.network || 'eip155:8453'
+  ).trim();
+  const asset = String(
+    decoded?.accepted?.asset || decoded?.asset || CANONICAL_BASE_USDC
+  ).trim();
+  const payToAddress = auth?.to ? String(auth.to).trim().toLowerCase() : '';
+  const amountAtomic = auth?.value !== undefined ? String(auth.value) : null;
+  const validAfter = auth?.validAfter !== undefined ? Number(auth.validAfter) : NaN;
+  const validBefore = auth?.validBefore !== undefined ? Number(auth.validBefore) : NaN;
+
+  return {
+    present: true,
+    malformed: !auth || !signature,
+    x402Version,
+    network,
+    asset,
+    payToAddress,
+    amountAtomic,
+    validAfter,
+    validBefore,
+    authorization: auth,
+    signature,
+    decodedPayload: decoded
+  };
+}
+
+export function createNeocloudX402Sidecar({
+  upstreamUrl = 'http://127.0.0.1:8000/v1/chat/completions',
+  upstreamBearerKey = '',
+  operatorEntity = 'neocloud-partner',
+  regionZone = 'us-central',
+  gridZone = '',
+  country = 'US',
+  gpuTeeAttested = false,
+  hardwareMode = null,
+  supportedModels = ['Qwen/Qwen3-32B'],
+  payTo,
+  pricePerCallAtomic = 5000n,
+  leaseBearerKeys = [],
+  facilitatorUrl = null,
+  facilitatorHeaders = {},
+  receiptPrivateKeyPem = null,
+  receiptKeyId = null,
+  fetchImpl = globalThis.fetch,
+  maxBodyBytes = 2 * 1024 * 1024,
+  upstreamTimeoutMs = 90_000
+} = {}) {
+  const cleanUpstreamUrl = assertSafeUpstreamUrl(upstreamUrl, 'upstreamUrl');
+  const cleanFacilitatorUrl = facilitatorUrl
+    ? assertSafeUpstreamUrl(facilitatorUrl, 'facilitatorUrl', { requireHttpsNonLoopback: true }).replace(/\/+$/, '')
+    : null;
+
+  const rawPayTo = String(payTo || '').trim();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(rawPayTo) || /^0x0{40}$/i.test(rawPayTo)) {
+    throw new Error('neocloud_sidecar_invalid: valid non-zero Base payTo 0x address is required');
+  }
+  const cleanPayToLower = rawPayTo.toLowerCase();
+  const cleanPayToChecksum = checksumAddress(rawPayTo);
+
+  const priceAtomicBig = BigInt(String(pricePerCallAtomic));
+  if (priceAtomicBig <= 0n) {
+    throw new Error('neocloud_sidecar_invalid: pricePerCallAtomic must be > 0');
+  }
+
+  const resolvedZone = String(gridZone || regionZone || 'us-central').trim();
+  const resolvedCountry = String(country || 'US').trim().toUpperCase();
+  const resolvedHwMode = hardwareMode
+    ? String(hardwareMode).trim()
+    : (gpuTeeAttested ? 'gpu_tee_verified' : 'gateway_tee_only');
+  if (!SUPPORTED_NEOCLOUD_HARDWARE_MODES.includes(resolvedHwMode)) {
+    throw new Error(`neocloud_sidecar_invalid: unsupported hardwareMode "${resolvedHwMode}"`);
+  }
+  if (resolvedHwMode === 'gpu_tee_verified' && !gpuTeeAttested) {
+    throw new Error('neocloud_sidecar_honesty_violation: gpu_tee_verified requires gpuTeeAttested=true');
+  }
+
+  let privateKeyObj;
+  let publicKeyObj;
+  if (receiptPrivateKeyPem) {
+    privateKeyObj = crypto.createPrivateKey(receiptPrivateKeyPem);
+    publicKeyObj = crypto.createPublicKey(privateKeyObj);
+  } else {
+    const kp = crypto.generateKeyPairSync('ed25519');
+    privateKeyObj = kp.privateKey;
+    publicKeyObj = kp.publicKey;
+  }
+  const publicKeyPem = publicKeyObj.export({ type: 'spki', format: 'pem' }).toString();
+  const publicKeyBase64 = Buffer.from(publicKeyObj.export({ format: 'jwk' }).x, 'base64url').toString('base64');
+  const resolvedKeyId = receiptKeyId || `neocloud-${crypto.createHash('sha256').update(publicKeyBase64, 'utf8').digest('hex').slice(0, 12)}`;
+
+  const normalizedLeaseKeys = Array.isArray(leaseBearerKeys)
+    ? leaseBearerKeys.map((k) => String(k || '').trim()).filter(Boolean)
+    : [];
+  const normalizedModels = Array.isArray(supportedModels) && supportedModels.length > 0
+    ? supportedModels.map((m) => String(m || '').trim()).filter(Boolean)
+    : ['Qwen/Qwen3-32B'];
+
+  const usedNonces = new Set();
+  const stats = {
+    totalSettledX402Calls: 0,
+    totalLeaseBearerCalls: 0,
+    totalChallengesIssued: 0,
+    totalReplayBlocks: 0,
+    totalInvalidSigBlocks: 0,
+    totalSettledAtomic: 0n
+  };
+
+  function rememberUsedNonce(nonceKey) {
+    if (usedNonces.size >= MAX_REPLAY_CACHE_ENTRIES) {
+      const oldest = usedNonces.values().next().value;
+      if (oldest !== undefined) usedNonces.delete(oldest);
+    }
+    usedNonces.add(nonceKey);
+  }
+
+  function signLegacySidecarReceipt(claims) {
+    const payloadB64 = Buffer.from(JSON.stringify(claims), 'utf8').toString('base64url');
+    const sigB64 = crypto.sign(null, Buffer.from(payloadB64, 'utf8'), privateKeyObj).toString('base64url');
+    return `${payloadB64}.${sigB64}`;
+  }
+
+  function signPaxiomReceiptV0({
+    resourceUrl,
+    outputObj = null,
+    statusCode = 200,
+    settlementInfo,
+    modelExecuted
+  }) {
+    const issuedAt = new Date().toISOString();
+    const receiptId = `rcpt_nc_${crypto.randomBytes(8).toString('hex')}`;
+    const delivery = {
+      statusCode,
+      contentType: outputObj ? 'application/json' : 'text/event-stream',
+      ...(outputObj ? { outputHash: sha256HexPrefixed(Buffer.from(canonicalizeJcs(outputObj), 'utf8')) } : {})
+    };
+    const unsigned = {
+      receiptVersion: 'paxiom.receipt.v0',
+      payload: {
+        receiptId,
+        issuedAt,
+        issuer: {
+          name: operatorEntity,
+          uri: resourceUrl,
+          keyId: resolvedKeyId
+        },
+        payment: {
+          scheme: settlementInfo.mode === 'x402_eip3009' ? 'exact' : 'lease_bearer',
+          network: 'eip155:8453',
+          asset: BASE_USDC_CHECKSUM,
+          payTo: cleanPayToChecksum,
+          amountAtomic: settlementInfo.amountAtomic.toString(),
+          ...(settlementInfo.payer ? { payer: settlementInfo.payer } : {}),
+          ...(settlementInfo.txHash ? { settlement: { transactionHash: settlementInfo.txHash } } : {})
+        },
+        delivery,
+        computeAttestation: {
+          operatorEntity,
+          regionZone: resolvedZone,
+          gridZone: resolvedZone,
+          country: resolvedCountry,
+          hardwareMode: resolvedHwMode,
+          gpuTeeAttested: Boolean(gpuTeeAttested),
+          modelExecuted
+        }
+      }
+    };
+    const sigValue = crypto.sign(
+      null,
+      Buffer.from(canonicalizeJcs(unsigned), 'utf8'),
+      privateKeyObj
+    ).toString('base64');
+    const signedReceipt = {
+      ...unsigned,
+      signature: {
+        algorithm: 'ed25519',
+        keyId: resolvedKeyId,
+        publicKey: publicKeyBase64,
+        value: sigValue
+      }
+    };
+    return Buffer.from(JSON.stringify(signedReceipt), 'utf8').toString('base64');
+  }
+
+  function build402Challenge(resourceUrl) {
+    return {
+      x402Version: 2,
+      error: 'Payment required',
+      resource: {
+        url: resourceUrl,
+        description: `Paxiom-compatible neocloud inference (${operatorEntity}, ${resolvedZone}, ${resolvedHwMode})`,
+        mimeType: 'application/json'
+      },
+      accepts: [
+        {
+          scheme: 'exact',
+          network: 'eip155:8453',
+          asset: BASE_USDC_CHECKSUM,
+          payTo: cleanPayToChecksum,
+          amount: priceAtomicBig.toString(),
+          maxTimeoutSeconds: 180,
+          extra: {
+            name: 'USD Coin',
+            version: '2',
+            assetTransferMethod: 'eip3009',
+            operatorEntity,
+            regionZone: resolvedZone,
+            gridZone: resolvedZone,
+            hardwareMode: resolvedHwMode
+          }
+        }
+      ]
+    };
+  }
+
+  function buildManifest() {
+    return {
+      ok: true,
+      schemaVersion: 'paxiom.neocloud.manifest.v1',
+      sidecarVersion: GUARD_VERSION,
+      operatorEntity,
+      regionZone: resolvedZone,
+      gridZone: resolvedZone,
+      country: resolvedCountry,
+      gpuTeeAttested: Boolean(gpuTeeAttested),
+      hardwareMode: resolvedHwMode,
+      supportedModels: [...normalizedModels],
+      wireFormat: 'x402_openai',
+      payment: {
+        x402Version: 2,
+        network: 'eip155:8453',
+        asset: BASE_USDC_CHECKSUM,
+        assetTransferMethod: 'eip3009',
+        payTo: cleanPayToChecksum,
+        pricePerCallAtomic: priceAtomicBig.toString()
+      },
+      receiptKeyId: resolvedKeyId,
+      receiptPublicKeyBase64: publicKeyBase64,
+      receiptPublicKeyPem: publicKeyPem
+    };
+  }
+
+  function buildWellKnownKeys() {
+    return {
+      keys: [
+        {
+          keyId: resolvedKeyId,
+          algorithm: 'ed25519',
+          publicKeyBase64,
+          publicKey: publicKeyBase64
+        }
+      ]
+    };
+  }
+
+  async function verifyAndSettleX402Payment(rawPaymentHeader, nowSec = Math.floor(Date.now() / 1000)) {
+    const inspected = inspectX402Eip3009Header(rawPaymentHeader);
+    if (!inspected.present || inspected.malformed) {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: 'malformed_x402_payment_header' };
+    }
+    const netLower = inspected.network.toLowerCase();
+    if (netLower !== 'eip155:8453' && netLower !== 'base') {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: `unsupported_network:${inspected.network}` };
+    }
+    if (inspected.asset.toLowerCase() !== CANONICAL_BASE_USDC) {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: 'non_canonical_base_usdc' };
+    }
+    if (inspected.payToAddress !== cleanPayToLower) {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: 'payto_mismatch' };
+    }
+    let amountBig;
+    try {
+      amountBig = BigInt(String(inspected.amountAtomic || '0'));
+    } catch {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: 'invalid_amount_atomic' };
+    }
+    if (amountBig < priceAtomicBig) {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: `underpaid:${amountBig}<${priceAtomicBig}` };
+    }
+    if (Number.isFinite(inspected.validAfter) && nowSec < inspected.validAfter) {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: 'authorization_not_yet_valid' };
+    }
+    if (Number.isFinite(inspected.validBefore) && nowSec >= inspected.validBefore) {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: 'authorization_expired' };
+    }
+
+    const auth = inspected.authorization;
+    const sig = inspected.signature;
+    if (!auth?.from || !auth?.to || !auth?.nonce) {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: 'missing_eip3009_fields' };
+    }
+
+    let recovered;
+    try {
+      const digest = computeTransferWithAuthorizationDigest({
+        from: auth.from,
+        to: auth.to,
+        value: auth.value,
+        validAfter: auth.validAfter,
+        validBefore: auth.validBefore,
+        nonce: auth.nonce,
+        chainId: BASE_MAINNET_CHAIN_ID,
+        verifyingContract: CANONICAL_BASE_USDC
+      });
+      recovered = ecrecoverAddress(digest, sig).toLowerCase();
+    } catch {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: 'eip3009_signature_recovery_failed' };
+    }
+    if (recovered !== String(auth.from).toLowerCase()) {
+      stats.totalInvalidSigBlocks += 1;
+      return { ok: false, status: 402, reason: 'eip3009_signer_mismatch' };
+    }
+
+    const nonceKey = `${recovered}:${String(auth.nonce).toLowerCase()}`;
+    if (usedNonces.has(nonceKey)) {
+      stats.totalReplayBlocks += 1;
+      return { ok: false, status: 409, reason: 'eip3009_nonce_replay' };
+    }
+
+    let settleTxHash = null;
+    if (cleanFacilitatorUrl) {
+      const fRes = await fetchImpl(`${cleanFacilitatorUrl}/settle`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...facilitatorHeaders
+        },
+        redirect: 'error',
+        body: JSON.stringify({
+          x402Version: inspected.x402Version,
+          paymentPayload: inspected.decodedPayload,
+          paymentRequirements: build402Challenge(cleanUpstreamUrl).accepts[0]
+        })
+      });
+      const fJson = await fRes.json().catch(() => null);
+      if (!fRes.ok || !fJson || (fJson.success === false && !fJson.transaction)) {
+        return { ok: false, status: 402, reason: fJson?.error || `facilitator_http_${fRes.status}` };
+      }
+      settleTxHash = fJson.transaction || fJson.txHash || null;
+    }
+
+    rememberUsedNonce(nonceKey);
+    stats.totalSettledX402Calls += 1;
+    stats.totalSettledAtomic += amountBig;
+    return {
+      ok: true,
+      payer: checksumAddress(recovered),
+      amountAtomic: amountBig,
+      nonce: String(auth.nonce).toLowerCase(),
+      txHash: settleTxHash
+    };
+  }
+
+  function readBoundedBody(req) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let total = 0;
+      req.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > maxBodyBytes) {
+          reject(new Error('body_too_large'));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      req.on('error', reject);
+    });
+  }
+
+  async function handleHttp(req, res) {
+    const urlObj = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+    const pathname = urlObj.pathname;
+    const method = String(req.method || 'GET').toUpperCase();
+
+    if ((method === 'GET' || method === 'HEAD') && pathname === '/health') {
+      const body = JSON.stringify({
+        ok: true,
+        sidecarVersion: GUARD_VERSION,
+        operatorEntity,
+        regionZone: resolvedZone,
+        gridZone: resolvedZone,
+        hardwareMode: resolvedHwMode,
+        stats: {
+          ...stats,
+          totalSettledAtomic: stats.totalSettledAtomic.toString()
+        }
+      });
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(method === 'HEAD' ? '' : body);
+    }
+
+    if ((method === 'GET' || method === 'HEAD') && pathname === '/.well-known/paxiom-neocloud.json') {
+      const body = JSON.stringify(buildManifest());
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(method === 'HEAD' ? '' : body);
+    }
+
+    if (
+      (method === 'GET' || method === 'HEAD') &&
+      (pathname === '/.well-known/x402-keys.json' || pathname === '/.well-known/paxiom-keys.json')
+    ) {
+      const body = JSON.stringify(buildWellKnownKeys());
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(method === 'HEAD' ? '' : body);
+    }
+
+    if ((method === 'GET' || method === 'HEAD') && (pathname === '/v1/models' || pathname === '/models')) {
+      const body = JSON.stringify({
+        object: 'list',
+        data: normalizedModels.map((id) => ({
+          id,
+          object: 'model',
+          owned_by: operatorEntity,
+          hardware_mode: resolvedHwMode
+        }))
+      });
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(method === 'HEAD' ? '' : body);
+    }
+
+    if (method !== 'POST' || (pathname !== '/v1/chat/completions' && pathname !== '/chat/completions')) {
+      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: false, error: 'not_found' }));
+    }
+
+    let rawBody;
+    try {
+      rawBody = await readBoundedBody(req);
+    } catch (err) {
+      res.writeHead(err?.message === 'body_too_large' ? 413 : 400, { 'content-type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: false, error: err?.message || 'body_read_error' }));
+    }
+
+    let parsedBody;
+    try {
+      parsedBody = JSON.parse(rawBody || '{}');
+    } catch {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: false, error: 'invalid_json' }));
+    }
+
+    const rawAuth = String(req.headers.authorization || '').trim();
+    const bearerCandidate = /^Bearer\s+/i.test(rawAuth) ? rawAuth.replace(/^Bearer\s+/i, '').trim() : '';
+    const isLeaseAuthed =
+      Boolean(bearerCandidate) &&
+      normalizedLeaseKeys.length > 0 &&
+      constantTimeBearerMatch(bearerCandidate, normalizedLeaseKeys);
+
+    let settlementInfo;
+    if (isLeaseAuthed) {
+      stats.totalLeaseBearerCalls += 1;
+      settlementInfo = { mode: 'lease_bearer', payer: null, amountAtomic: 0n, nonce: null, txHash: null };
+    } else {
+      const rawPay = String(req.headers['payment-signature'] || req.headers['x-payment'] || '').trim();
+      if (!rawPay) {
+        stats.totalChallengesIssued += 1;
+        const challenge = build402Challenge(urlObj.toString());
+        const b64 = Buffer.from(JSON.stringify(challenge), 'utf8').toString('base64');
+        res.writeHead(402, {
+          'content-type': 'application/json; charset=utf-8',
+          'payment-required': b64,
+          'cache-control': 'no-store'
+        });
+        return res.end(JSON.stringify(challenge));
+      }
+      const verified = await verifyAndSettleX402Payment(rawPay);
+      if (!verified.ok) {
+        res.writeHead(verified.status || 402, { 'content-type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({
+          ok: false,
+          code: verified.reason,
+          error: `x402 payment rejected: ${verified.reason}`
+        }));
+      }
+      settlementInfo = { mode: 'x402_eip3009', ...verified };
+    }
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), upstreamTimeoutMs);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+
+    try {
+      const upHeaders = {
+        'content-type': 'application/json',
+        accept: parsedBody.stream ? 'text/event-stream, application/json' : 'application/json',
+        'user-agent': `paxiom-neocloud-x402-sidecar/${GUARD_VERSION}`
+      };
+      if (upstreamBearerKey) upHeaders.authorization = `Bearer ${upstreamBearerKey}`;
+
+      const upRes = await fetchImpl(cleanUpstreamUrl, {
+        method: 'POST',
+        headers: upHeaders,
+        redirect: 'error',
+        body: JSON.stringify(parsedBody),
+        signal: ctrl.signal
+      });
+      const upContentType = String(upRes.headers?.get?.('content-type') || 'application/json');
+      const isSse =
+        Boolean(parsedBody.stream) &&
+        upContentType.toLowerCase().includes('text/event-stream') &&
+        Boolean(upRes.body);
+
+      const paymentRespHeader = settlementInfo.mode === 'x402_eip3009'
+        ? Buffer.from(JSON.stringify({
+            success: true,
+            network: 'eip155:8453',
+            payer: settlementInfo.payer,
+            payTo: cleanPayToChecksum,
+            amountAtomic: settlementInfo.amountAtomic.toString(),
+            transaction: settlementInfo.txHash
+          }), 'utf8').toString('base64')
+        : null;
+
+      if (isSse && upRes.status === 200) {
+        const requestedModel = String(parsedBody.model || normalizedModels[0] || 'unknown');
+        const ncReceipt = signLegacySidecarReceipt({
+          schema: 'paxiom.neocloud.receipt.v1',
+          tsIso: new Date().toISOString(),
+          operatorEntity,
+          regionZone: resolvedZone,
+          gridZone: resolvedZone,
+          hardwareMode: resolvedHwMode,
+          modelRequested: requestedModel,
+          settlementMode: settlementInfo.mode,
+          amountAtomic: settlementInfo.amountAtomic.toString()
+        });
+        const paxiomReceiptHdr = signPaxiomReceiptV0({
+          resourceUrl: urlObj.toString(),
+          outputObj: null,
+          statusCode: 200,
+          settlementInfo,
+          modelExecuted: requestedModel
+        });
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-store',
+          'payment-receipt': paxiomReceiptHdr,
+          'x-paxiom-neocloud-receipt': ncReceipt,
+          'x-paxiom-hardware-mode': resolvedHwMode,
+          'x-paxiom-grid-zone': resolvedZone,
+          ...(paymentRespHeader ? { 'payment-response': paymentRespHeader } : {})
+        });
+        const nodeStream = typeof upRes.body.getReader === 'function'
+          ? Readable.fromWeb(upRes.body)
+          : upRes.body;
+        nodeStream.pipe(res);
+        return;
+      }
+
+      const upText = await upRes.text();
+      if (upRes.status !== 200) {
+        res.writeHead(upRes.status || 502, { 'content-type': 'application/json; charset=utf-8' });
+        return res.end(upText || JSON.stringify({ ok: false, error: `upstream_http_${upRes.status}` }));
+      }
+
+      let upJson;
+      try {
+        upJson = JSON.parse(upText);
+      } catch {
+        res.writeHead(502, { 'content-type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: 'upstream_invalid_json' }));
+      }
+
+      // Zero model spoofing: preserve exact upstream model identifier verbatim
+      const exactModel = String(upJson.model || parsedBody.model || normalizedModels[0] || 'unknown');
+      const finalBodyObj = { ...upJson, model: exactModel };
+      const finalBodyText = JSON.stringify(finalBodyObj);
+
+      const ncReceipt = signLegacySidecarReceipt({
+        schema: 'paxiom.neocloud.receipt.v1',
+        tsIso: new Date().toISOString(),
+        operatorEntity,
+        regionZone: resolvedZone,
+        gridZone: resolvedZone,
+        hardwareMode: resolvedHwMode,
+        modelExecuted: exactModel,
+        settlementMode: settlementInfo.mode,
+        amountAtomic: settlementInfo.amountAtomic.toString()
+      });
+      const paxiomReceiptHdr = signPaxiomReceiptV0({
+        resourceUrl: urlObj.toString(),
+        outputObj: finalBodyObj,
+        statusCode: 200,
+        settlementInfo,
+        modelExecuted: exactModel
+      });
+
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'payment-receipt': paxiomReceiptHdr,
+        'x-paxiom-neocloud-receipt': ncReceipt,
+        'x-paxiom-hardware-mode': resolvedHwMode,
+        'x-paxiom-grid-zone': resolvedZone,
+        ...(paymentRespHeader ? { 'payment-response': paymentRespHeader } : {})
+      });
+      return res.end(finalBodyText);
+    } catch (err) {
+      res.writeHead(504, { 'content-type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: false, error: `upstream_error:${String(err?.message || err)}` }));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const server = http.createServer((req, res) => {
+    handleHttp(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || 'internal_sidecar_error') }));
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    });
+  });
+
+  return {
+    server,
+    handleHttp,
+    buildManifest,
+    buildWellKnownKeys,
+    receiptKeyId: resolvedKeyId,
+    receiptPublicKeyBase64: publicKeyBase64,
+    getPublicKeyPem: () => publicKeyPem,
+    getStats: () => ({ ...stats, totalSettledAtomic: stats.totalSettledAtomic.toString() })
+  };
+}
+
+export async function startNeocloudX402Sidecar({
+  host = '127.0.0.1',
+  port = 8402,
+  ...sidecarOptions
+} = {}) {
+  const sidecar = createNeocloudX402Sidecar(sidecarOptions);
+  await new Promise((resolve, reject) => {
+    sidecar.server.once('error', reject);
+    sidecar.server.listen(Number(port), host, resolve);
+  });
+  const addr = sidecar.server.address();
+  const actualPort = typeof addr === 'object' && addr ? addr.port : Number(port);
+  const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  const baseUrl = `http://${displayHost}:${actualPort}`;
+  return {
+    ...sidecar,
+    host,
+    port: actualPort,
+    baseUrl,
+    manifestUrl: `${baseUrl}/.well-known/paxiom-neocloud.json`,
+    keysUrl: `${baseUrl}/.well-known/x402-keys.json`,
+    openAiBaseUrl: `${baseUrl}/v1`,
+    close: () => new Promise((resolve) => sidecar.server.close(() => resolve()))
+  };
+}

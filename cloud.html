@@ -589,7 +589,7 @@ footer a { color: var(--muted); }
   <nav class="cloud-tabs" role="tablist" aria-label="Paxiom Cloud sections">
     <button type="button" class="cloud-tab-btn" role="tab" aria-selected="true" data-cloud-tab="credits">1. Credit Packs &amp; Keys</button>
     <button type="button" class="cloud-tab-btn" role="tab" aria-selected="false" data-cloud-tab="guard">2. Firewall &amp; Audit Vaults</button>
-    <button type="button" class="cloud-tab-btn" role="tab" aria-selected="false" data-cloud-tab="institutional">3. Institutional &amp; Clearing</button>
+    <button type="button" class="cloud-tab-btn" role="tab" aria-selected="false" data-cloud-tab="institutional">3. Brokers, Underwriting &amp; Clearing</button>
     <button type="button" class="cloud-tab-btn" role="tab" aria-selected="false" data-cloud-tab="quickstart">4. Free Trial &amp; Endpoints</button>
   </nav>
 
@@ -799,7 +799,7 @@ curl -sX POST https://api.paxiom.org/v1/guard/inspect \
 
       <div class="col-block">
         <h3>Claude Code, Cursor, SDK &amp; Remote MCP Hooks</h3>
-<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.2)</span>
+<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.3)</span>
 export PAXIOM_API_KEY="pxm_live_..."
 npx -y @paxiom/x402-guard install-claude-hook
 npx -y @paxiom/x402-guard install-cursor-hook
@@ -845,31 +845,31 @@ app.add_middleware(
   </section>
 
   <section class="sec cloud-panel" id="institutional" data-cloud-panel="institutional">
-    <h2>3. Institutional Risk Audits, Actuarial Feeds &amp; Bonded DvP Clearing</h2>
-    <p>Open-core posture: developer SDKs, offline receipt &amp; enclave verification, single-seller lookups (<code>/v1/ratings/seller</code>), and the public Top-25 leaderboard remain <code>$0.00</code> under MIT. Institutions, underwriters, and payment rails license bulk freshness, compliance audits, and bonded settlement recourse below.</p>
+    <h2>3. GPU Broker &amp; Neocloud Clearing, Actuarial Underwriting Feeds &amp; Bonded DvP</h2>
+    <p>Open-core posture: developer SDKs, the 60-second <code>vLLM</code>/<code>SGLang</code> <code>x402</code> sidecar, offline receipt &amp; enclave verification, single-seller lookups (<code>/v1/ratings/seller</code>), and the public Top-25 leaderboard remain <code>$0.00</code>. GPU brokers, neoclouds, SPV debt/RVI underwriters, and liability carriers onboard onto the live clearing rail below (<a href="/underwriting.html">read the infrastructure credit &amp; RVI thesis</a>).</p>
 
     <div class="tier-grid-3">
       <div class="tier-card">
-        <div class="tier-tag">Fixed-Fee Entry &middot; 30-Day Pilot</div>
-        <div class="tier-title">Risk Audit &amp; Policy Padlock Pilot</div>
-        <div class="tier-price">$5k&ndash;$15k <span>one-time</span></div>
+        <div class="tier-tag">GPU Brokers &amp; Neoclouds &middot; $0 Upfront</div>
+        <div class="tier-title">Broker &amp; Neocloud Clearing Rail</div>
+        <div class="tier-price">15-25 bps <span>spot &middot; $250-$1k/mo lease</span></div>
         <ul>
-          <li>Custom counterparty exposure audit across your agent tool list</li>
-          <li><code>@paxiom/x402-guard</code> Retraction-Manifold padlock rollout</li>
-          <li>Underwriting-ready brief for cyber / affirmative AI carriers</li>
+          <li>Tenant-isolated <code>SEV-SNP + NitroTPM PCR4</code> lease passthrough ($0 credit debit, KV-prefix affinity &amp; streaming loop cutoff)</li>
+          <li>60-sec <code>vLLM</code>/<code>SGLang</code> sidecar monetizing idle racks over Base USDC <code>x402</code></li>
+          <li>Signed <code>O(k)</code> <code>GET /v1/partner/rollup</code> CSV &amp; Merkle witness proofs for SPV lenders &amp; RVI insurers</li>
         </ul>
-        <a class="subscribe-btn" style="text-align:center;text-decoration:none;" href="mailto:kyle@paxiom.org?subject=Paxiom%20Risk%20Audit%20%26%20Policy%20Padlock%20Pilot">Request Pilot Scope</a>
+        <a class="subscribe-btn" style="text-align:center;text-decoration:none;" href="mailto:kyle@paxiom.org?subject=Paxiom%20GPU%20Broker%20%26%20Neocloud%20Clearing%20Onboarding">Onboard Cluster or Broker Pool</a>
       </div>
 
       <div class="tier-card popular">
         <div class="popular-pill">3,925 Domains &middot; Live Webhooks</div>
-        <div class="tier-tag">Recurring Institutional &middot; Annual</div>
+        <div class="tier-tag">Carriers, RVI &amp; Credit Desks &middot; Annual</div>
         <div class="tier-title">Actuarial Seller Hazard Feed</div>
-        <div class="tier-price">$2.5k&ndash;$7.5k <span>/ month</span></div>
+        <div class="tier-price">$2.5k-$7.5k <span>/ month</span></div>
         <ul>
           <li>Full <code>3,925</code>-domain real-time bulk sync &amp; Dark-B2B wallet closure</li>
           <li>Wire-drift, <code>payTo</code> mutation &amp; decimal quote-bomb webhooks</li>
-          <li>Live canary <code>MTTD</code> / <code>TTM</code> / <code>MPL</code> loss-severity curves</li>
+          <li>Wash-free <code>Wh/Verified-Solve</code> &amp; canary <code>MTTD</code>/<code>MPL</code> severity curves</li>
         </ul>
         <a class="subscribe-btn" style="text-align:center;text-decoration:none;" href="mailto:kyle@paxiom.org?subject=Paxiom%20Institutional%20Actuarial%20Hazard%20Feed">License Actuarial Feed</a>
       </div>
@@ -877,7 +877,7 @@ app.add_middleware(
       <div class="tier-card">
         <div class="tier-tag">Clearinghouse &middot; Volume Fee</div>
         <div class="tier-title">Bonded DvP Clearinghouse</div>
-        <div class="tier-price">15&ndash;25 bps <span>settled &middot; $0 upfront</span></div>
+        <div class="tier-price">15-25 bps <span>settled &middot; $0 upfront</span></div>
         <ul>
           <li>Slashable seller bond vaults backing Grade&nbsp;A counterparties</li>
           <li>Automated <code>EIP-712</code> <code>RefundVoucher</code> recourse on delivery failure</li>
@@ -886,6 +886,34 @@ app.add_middleware(
         <a class="subscribe-btn" style="text-align:center;text-decoration:none;" href="mailto:kyle@paxiom.org?subject=Paxiom%20Bonded%20DvP%20Clearinghouse%20Onboarding">Discuss Clearinghouse</a>
       </div>
     </div>
+
+    <details class="fold" style="margin-top:18px;">
+      <summary>Show 60-Second vLLM / SGLang x402 Sidecar Self-Onboarding &amp; Lender / RVI Rollup Commands</summary>
+      <div class="two-col" style="margin-top:12px;">
+        <div class="col-block">
+          <h3>1. Wrap Any vLLM / SGLang Node (<code>$0</code> Lease + Spot <code>x402</code>)</h3>
+<pre><span class="c"># Dual-mode: LEASE_BEARER_KEYS pass at $0 overhead; idle capacity clears Base USDC x402</span>
+LEASE_BEARER_KEYS="lease_key_1" \
+npx -y @paxiom/x402-guard neocloud-sidecar \
+  --upstream http://127.0.0.1:8000/v1/chat/completions \
+  --pay-to 0xYourBaseUsdcTreasury \
+  --operator your-broker-or-neocloud \
+  --region us-central \
+  --models "Qwen/Qwen3-32B" \
+  --price-atomic 5000 \
+  --port 8402</pre>
+        </div>
+        <div class="col-block">
+          <h3>2. Export Signed Lender &amp; RVI Witness Rollups</h3>
+<pre><span class="c"># Verify self-describing neocloud manifest</span>
+curl -s http://127.0.0.1:8402/.well-known/paxiom-neocloud.json | jq .
+
+<span class="c"># Pull wash-free CSV + O(k) Merkle interval witness rollup for SPV lenders / RVI</span>
+curl -s "https://api.paxiom.org/v1/partner/rollup?brokerId=your-id&amp;format=csv&amp;includeWitness=true" \
+  -H "Authorization: Bearer $PAXIOM_ROLLUP_KEY"</pre>
+        </div>
+      </div>
+    </details>
   </section>
 
   <div class="cloud-panel" data-cloud-panel="quickstart">
@@ -988,6 +1016,11 @@ npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference<
             <td><code>POST /v1/billing/dev-trial</code></td>
             <td>GitHub Token ($0.00)</td>
             <td>Claims a one-time developer starter <code>OPENAI_API_KEY</code> (requires &ge;180-day GitHub User account).</td>
+          </tr>
+          <tr>
+            <td><code>GET /v1/partner/rollup</code></td>
+            <td>Partner Bearer ($0.00)</td>
+            <td>Exports tenant-isolated GPU broker &amp; neocloud clearing metrics (<code>format=json|csv</code>, KV compaction &amp; loop-cutoff token savings, hijacks blocked, and offline-verifiable <code>O(k)</code> Merkle interval witness roots for SPV lenders and RVI underwriters).</td>
           </tr>
         </tbody>
       </table>

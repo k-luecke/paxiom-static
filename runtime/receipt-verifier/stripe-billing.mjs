@@ -1819,10 +1819,10 @@ export function buildBillingPlansCatalog(env = process.env, { portalLoginUrl = '
       recommendedProductionPackUsd: 25,
       institutionalOffers: [
         {
-          id: 'risk_audit_pilot',
-          name: 'Agentic Runtime Risk Audit & Policy Padlock Pilot',
-          pricingDisplay: '$5,000 - $15,000 one-time (30-day pilot)',
-          includes: 'Custom counterparty exposure audit across your agent tool list, @paxiom/x402-guard padlock rollout, and underwriting-ready brief.',
+          id: 'broker_neocloud_clearing',
+          name: 'GPU Broker & Neocloud Clearing Rail (Lease Passthrough + x402 Spot Sidecar)',
+          pricingDisplay: '$0 upfront: 15 - 25 bps on x402 spot burst + $250 - $1,000 / month per-cluster lease passthrough & O(k) witness rollups',
+          includes: 'Tenant-isolated SEV-SNP + NitroTPM PCR4 lease passthrough ($0 credit debit, KV-prefix affinity, streaming loop cutoff), 60-second vLLM/SGLang x402 idle-rack sidecar, and signed GET /v1/partner/rollup CSV + Merkle witness exports for SPV lenders & RVI insurers.',
           contact: 'kyle@paxiom.org'
         },
         {

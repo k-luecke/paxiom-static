@@ -495,3 +495,52 @@ export function guardVercelTools<TTools extends Record<string, any>>(
   toolsMap: TTools,
   options?: PaxiomToolGuardMiddlewareOptions
 ): TTools;
+
+export const SUPPORTED_NEOCLOUD_HARDWARE_MODES: readonly ['gateway_tee_only', 'gpu_tee_verified'];
+
+export interface NeocloudX402SidecarOptions {
+  upstreamUrl?: string;
+  upstreamBearerKey?: string;
+  operatorEntity?: string;
+  regionZone?: string;
+  gridZone?: string;
+  country?: string;
+  gpuTeeAttested?: boolean;
+  hardwareMode?: 'gateway_tee_only' | 'gpu_tee_verified' | null;
+  supportedModels?: string[];
+  payTo: string;
+  pricePerCallAtomic?: bigint | number | string;
+  leaseBearerKeys?: string[];
+  facilitatorUrl?: string | null;
+  facilitatorHeaders?: Record<string, string>;
+  receiptPrivateKeyPem?: string | null;
+  receiptKeyId?: string | null;
+  fetchImpl?: typeof fetch;
+  maxBodyBytes?: number;
+  upstreamTimeoutMs?: number;
+}
+
+export function createNeocloudX402Sidecar(options: NeocloudX402SidecarOptions): {
+  server: import('node:http').Server;
+  handleHttp: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>;
+  buildManifest: () => Record<string, unknown>;
+  buildWellKnownKeys: () => { keys: Array<{ keyId: string; algorithm: 'ed25519'; publicKeyBase64: string; publicKey: string }> };
+  receiptKeyId: string;
+  receiptPublicKeyBase64: string;
+  getPublicKeyPem: () => string;
+  getStats: () => Record<string, unknown>;
+};
+
+export function startNeocloudX402Sidecar(
+  options: NeocloudX402SidecarOptions & { host?: string; port?: number }
+): Promise<
+  ReturnType<typeof createNeocloudX402Sidecar> & {
+    host: string;
+    port: number;
+    baseUrl: string;
+    manifestUrl: string;
+    keysUrl: string;
+    openAiBaseUrl: string;
+    close: () => Promise<void>;
+  }
+>;
