@@ -121,12 +121,13 @@ function startMcpStdioServer() {
             },
             {
               name: 'paxiom_verify_broker_rollup',
-              description: 'Fetch and cryptographically verify a GPU broker or SPV O(k) Merkle interval witness rollup (paxiom.partner.rollup.v1 / paxiom.interval-witness.v1, DOI: 10.5281/zenodo.25503228) offline with zero plaintext prompts.',
+              description: 'Fetch and cryptographically verify a GPU broker or SPV O(k) Merkle interval witness rollup (paxiom.interval-witness.v2 selective disclosure & v1, DOI: 10.5281/zenodo.25503228) offline with zero plaintext prompts.',
               inputSchema: {
                 type: 'object',
                 properties: {
                   rollupUrl: { type: 'string', default: 'https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true' },
-                  rollupKey: { type: 'string', default: 'pxr_demo_rvi_witness_2027_public_verify' }
+                  rollupKey: { type: 'string', default: 'pxr_demo_rvi_witness_2027_public_verify' },
+                  disclosure: { type: 'string', enum: ['zero_topology', 'facility_only', 'full'], default: 'zero_topology' }
                 }
               }
             }
@@ -184,7 +185,10 @@ function startMcpStdioServer() {
         if (params?.name === 'paxiom_verify_broker_rollup') {
           const out = await fetchAndVerifyBrokerRollup(
             params.arguments?.rollupUrl || 'https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true',
-            { rollupKey: params.arguments?.rollupKey || process.env.PAXIOM_ROLLUP_KEY || 'pxr_demo_rvi_witness_2027_public_verify' }
+            {
+              rollupKey: params.arguments?.rollupKey || process.env.PAXIOM_ROLLUP_KEY || 'pxr_demo_rvi_witness_2027_public_verify',
+              disclosure: params.arguments?.disclosure || ''
+            }
           );
           const compact = { ...out };
           delete compact.rollup;
@@ -328,8 +332,10 @@ Usage:
     }
     const kIdx = args.indexOf('--rollup-key');
     const rollupKey = kIdx >= 0 && args[kIdx + 1] ? args[kIdx + 1] : (process.env.PAXIOM_ROLLUP_KEY || '');
+    const dIdx = args.indexOf('--disclosure');
+    const disclosure = dIdx >= 0 && args[dIdx + 1] ? args[dIdx + 1] : '';
     if (/^https?:\/\//i.test(target)) {
-      const res = await fetchAndVerifyBrokerRollup(target, { rollupKey });
+      const res = await fetchAndVerifyBrokerRollup(target, { rollupKey, disclosure });
       const { rollup: _omitFullRollup, ...summary } = res;
       console.log(JSON.stringify(args.includes('--full') ? res : summary, null, 2));
       process.exit(res.valid ? 0 : 2);
@@ -356,6 +362,7 @@ Usage:
     let facilitatorUrl = process.env.FACILITATOR_URL ? String(process.env.FACILITATOR_URL).trim() : null;
     let gpuTeeAttested = process.env.GPU_TEE_ATTESTED === 'true';
     let hardwareMode = process.env.HARDWARE_MODE ? String(process.env.HARDWARE_MODE).trim() : null;
+    let disclosureMode = String(process.env.DISCLOSURE_MODE || 'full').trim();
     const leaseBearerKeys = String(process.env.LEASE_BEARER_KEYS || '')
       .split(',')
       .map((s) => s.trim())
@@ -378,6 +385,7 @@ Usage:
       else if (a === '--price-atomic' && args[i + 1]) { pricePerCallAtomic = BigInt(args[i + 1]); i += 1; }
       else if (a === '--facilitator' && args[i + 1]) { facilitatorUrl = args[i + 1]; i += 1; }
       else if (a === '--hardware-mode' && args[i + 1]) { hardwareMode = args[i + 1]; i += 1; }
+      else if ((a === '--disclosure' || a === '--disclosure-mode') && args[i + 1]) { disclosureMode = args[i + 1]; i += 1; }
       else if (a === '--gpu-tee') { gpuTeeAttested = true; }
     }
 
@@ -400,8 +408,14 @@ Usage:
       payTo,
       pricePerCallAtomic,
       leaseBearerKeys,
-      facilitatorUrl
+      facilitatorUrl,
+      disclosureMode
     });
+    const haltSidecar = () => {
+      started.close().then(() => process.exit(0));
+    };
+    process.on('SIGINT', haltSidecar);
+    process.on('SIGTERM', haltSidecar);
 
     const manifest = started.buildManifest();
     console.log(JSON.stringify({
@@ -432,6 +446,10 @@ Usage:
     let proxyToken = process.env.PAXIOM_PROXY_TOKEN || '';
     let walletPath;
     let apiUrl = process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL;
+    let privacyProfile = process.env.PAXIOM_PRIVACY_PROFILE || '';
+    let executionPosture = process.env.PAXIOM_EXECUTION_POSTURE || '';
+    let persistenceMode = process.env.PAXIOM_PERSISTENCE_MODE || '';
+    let disclosureMode = process.env.PAXIOM_DISCLOSURE_MODE || '';
 
     for (let i = 1; i < args.length; i += 1) {
       const a = args[i];
@@ -442,6 +460,10 @@ Usage:
       else if (a === '--wallet' && args[i + 1]) { walletPath = args[i + 1]; i += 1; }
       else if (a === '--proxy-token' && args[i + 1]) { proxyToken = args[i + 1]; i += 1; }
       else if (a === '--api-url' && args[i + 1]) { apiUrl = args[i + 1]; i += 1; }
+      else if (a === '--privacy-profile' && args[i + 1]) { privacyProfile = args[i + 1]; i += 1; }
+      else if (a === '--execution-posture' && args[i + 1]) { executionPosture = args[i + 1]; i += 1; }
+      else if (a === '--persistence-mode' && args[i + 1]) { persistenceMode = args[i + 1]; i += 1; }
+      else if (a === '--disclosure-mode' && args[i + 1]) { disclosureMode = args[i + 1]; i += 1; }
       else if (a === '--confidential') { confidential = true; }
       else if (a === '--allow-lan') { allowLan = true; }
     }
@@ -455,7 +477,11 @@ Usage:
       maxPerCallUsd,
       confidential,
       proxyToken,
-      allowLan
+      allowLan,
+      privacyProfile,
+      executionPosture,
+      persistenceMode,
+      disclosureMode
     });
 
     console.log(JSON.stringify({

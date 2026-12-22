@@ -78,7 +78,7 @@ class _MockBaseToolSubclass:
 
 class TestPaxiomX402Guard(unittest.TestCase):
     def test_version_is_093(self) -> None:
-        self.assertEqual(GUARD_VERSION, "0.9.4")
+        self.assertEqual(GUARD_VERSION, "0.9.5")
 
     def test_blocks_decimal_scale_bomb_and_permit2(self) -> None:
         bomb = {
@@ -169,6 +169,49 @@ class TestPaxiomX402Guard(unittest.TestCase):
 
         missing_entries = verify_broker_interval_witness_offline({"checkpointWitness": {"startRoot": "a" * 64}})
         self.assertFalse(missing_entries["valid"])
+
+        # Verify v2 4-leaf salted selective-disclosure witness in zero_topology mode
+        import hashlib
+        sha = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()
+        start_root = sha("paxiom.broker.usage.genesis.v1")
+        cov = {
+            "seq": 1,
+            "tsIso": "2026-12-21T22:00:00.000Z",
+            "brokerId": "demo-rvi-witness",
+            "leaseId": "lease_h100_spv_tranche_01",
+            "tenantBlindTag": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "rawPromptTokEst": 500,
+            "compactedPromptTok": 350,
+            "completionTok": 60,
+            "loopCutoffSavedTokEst": 0,
+            "hijacksBlocked": 1,
+            "failovers": 0,
+            "latencyMs": 420,
+            "receiptSha256": sha("rcpt_py_v2"),
+        }
+        lh = {
+            "covenant": sha("paxiom.leaf.covenant.v2:" + json.dumps(cov, separators=(",", ":"))),
+            "tenant": sha("blind_t"),
+            "facility": sha("blind_f"),
+            "routing": sha("blind_r"),
+        }
+        from paxiom_x402_guard import compute_broker_binary_merkle_root
+        eh = compute_broker_binary_merkle_root([lh["covenant"], lh["tenant"], lh["facility"], lh["routing"]])
+        sr = sha(f"{start_root}:{eh}")
+        v2_res = verify_broker_interval_witness_offline({
+            "brokerId": "demo-rvi-witness",
+            "disclosureMode": "zero_topology",
+            "checkpointWitness": {
+                "scheme": "paxiom.interval-witness.v2",
+                "startRoot": start_root,
+                "endRoot": sr,
+                "receiptMerkleRoot": compute_broker_binary_merkle_root([cov["receiptSha256"]]),
+                "entries": [{"witnessVersion": 2, "covenant": cov, "leafHashes": lh, "prevRoot": start_root, "entryHash": eh, "stateRoot": sr}],
+            },
+        })
+        self.assertTrue(v2_res["valid"])
+        self.assertEqual(v2_res["scheme"], "paxiom.interval-witness.v2")
+        self.assertEqual(v2_res["uniqueTenantCount"], 1)
 
     def test_sync_and_async_paxiom_guard_tool_decorator_and_contextvars(self) -> None:
         seen: List[Dict[str, Any]] = []

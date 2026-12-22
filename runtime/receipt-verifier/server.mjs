@@ -114,7 +114,8 @@ const AUTHORITY_PROXY_GET_PATHS = new Set([
   '/v1/badge.svg',
   '/v1/clearing/epoch/proof',
   '/v1/models',
-  '/v1/partner/rollup'
+  '/v1/partner/rollup',
+  '/v1/privacy/postures'
 ]);
 
 function resolveSafeAuthorityUpstreamBase(rawUrl) {
@@ -719,8 +720,8 @@ function isFlagEnabled(val) {
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, x-paxiom-byok-provider, x-paxiom-byok-key, x-paxiom-byok-model, x-paxiom-2fa-lease, x-paxiom-2fa-code, x-paxiom-2fa-policy, x-paxiom-geo-policy, x-paxiom-operator-token, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
-  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining, X-Paxiom-Metered-Atomic, X-Paxiom-Metered-Usd, X-Paxiom-Credits-Debited, X-Paxiom-2FA-Lease, X-Paxiom-BYOK-Warning'
+  'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, x-paxiom-byok-provider, x-paxiom-byok-key, x-paxiom-byok-model, x-paxiom-2fa-lease, x-paxiom-2fa-code, x-paxiom-2fa-policy, x-paxiom-geo-policy, x-paxiom-privacy-profile, x-paxiom-execution-posture, x-paxiom-persistence-mode, x-paxiom-disclosure-mode, x-paxiom-operator-token, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
+  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining, X-Paxiom-Metered-Atomic, X-Paxiom-Metered-Usd, X-Paxiom-Credits-Debited, X-Paxiom-2FA-Lease, X-Paxiom-BYOK-Warning, X-Paxiom-Applied-Posture'
 };
 
 function send(res, status, body, extraHeaders = {}) {
@@ -1521,6 +1522,10 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     'x-paxiom-2fa-code',
     'x-paxiom-2fa-policy',
     'x-paxiom-geo-policy',
+    'x-paxiom-privacy-profile',
+    'x-paxiom-execution-posture',
+    'x-paxiom-persistence-mode',
+    'x-paxiom-disclosure-mode',
     'x-paxiom-operator-token',
     'user-agent'
   ]) {
@@ -1645,6 +1650,7 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
         'payment-response',
         'retry-after',
         'x-paxiom-attestation',
+        'x-paxiom-applied-posture',
         'x-paxiom-byok-warning',
         'x-paxiom-receipt',
         'x-payment-response',

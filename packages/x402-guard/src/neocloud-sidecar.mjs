@@ -151,6 +151,7 @@ export function createNeocloudX402Sidecar({
   facilitatorHeaders = {},
   receiptPrivateKeyPem = null,
   receiptKeyId = null,
+  disclosureMode = 'full',
   fetchImpl = globalThis.fetch,
   maxBodyBytes = 2 * 1024 * 1024,
   upstreamTimeoutMs = 90_000
@@ -201,6 +202,16 @@ export function createNeocloudX402Sidecar({
   const normalizedLeaseKeys = Array.isArray(leaseBearerKeys)
     ? leaseBearerKeys.map((k) => String(k || '').trim()).filter(Boolean)
     : [];
+  const leaseKeyHashBuffers = normalizedLeaseKeys.map((k) =>
+    crypto.createHash('sha256').update(k, 'utf8').digest()
+  );
+  const upstreamBearerBuf = Buffer.from(String(upstreamBearerKey || '').trim(), 'utf8');
+  let sidecarZeroized = false;
+
+  const sidecarDisclosureCeiling = ['zero_topology', 'facility_only', 'full'].includes(String(disclosureMode || '').toLowerCase())
+    ? String(disclosureMode).toLowerCase()
+    : 'full';
+
   const normalizedModels = Array.isArray(supportedModels) && supportedModels.length > 0
     ? supportedModels.map((m) => String(m || '').trim()).filter(Boolean)
     : ['Qwen/Qwen3-32B'];
@@ -234,7 +245,8 @@ export function createNeocloudX402Sidecar({
     outputObj = null,
     statusCode = 200,
     settlementInfo,
-    modelExecuted
+    modelExecuted,
+    effectiveDisclosure = sidecarDisclosureCeiling
   }) {
     const issuedAt = new Date().toISOString();
     const receiptId = `rcpt_nc_${crypto.randomBytes(8).toString('hex')}`;
@@ -243,13 +255,38 @@ export function createNeocloudX402Sidecar({
       contentType: outputObj ? 'application/json' : 'text/event-stream',
       ...(outputObj ? { outputHash: sha256HexPrefixed(Buffer.from(canonicalizeJcs(outputObj), 'utf8')) } : {})
     };
+    const computeAttestation = effectiveDisclosure === 'zero_topology'
+      ? {
+          hardwareMode: resolvedHwMode,
+          gpuTeeAttested: Boolean(gpuTeeAttested),
+          disclosureMode: 'zero_topology',
+          topologyBlinded: true
+        }
+      : effectiveDisclosure === 'facility_only'
+        ? {
+            operatorEntity,
+            hardwareMode: resolvedHwMode,
+            gpuTeeAttested: Boolean(gpuTeeAttested),
+            disclosureMode: 'facility_only',
+            routingBlinded: true
+          }
+        : {
+            operatorEntity,
+            regionZone: resolvedZone,
+            gridZone: resolvedZone,
+            country: resolvedCountry,
+            hardwareMode: resolvedHwMode,
+            gpuTeeAttested: Boolean(gpuTeeAttested),
+            disclosureMode: 'full',
+            modelExecuted
+          };
     const unsigned = {
       receiptVersion: 'paxiom.receipt.v0',
       payload: {
         receiptId,
         issuedAt,
         issuer: {
-          name: operatorEntity,
+          name: effectiveDisclosure === 'zero_topology' ? 'paxiom-neocloud-sidecar' : operatorEntity,
           uri: resourceUrl,
           keyId: resolvedKeyId
         },
@@ -263,15 +300,7 @@ export function createNeocloudX402Sidecar({
           ...(settlementInfo.txHash ? { settlement: { transactionHash: settlementInfo.txHash } } : {})
         },
         delivery,
-        computeAttestation: {
-          operatorEntity,
-          regionZone: resolvedZone,
-          gridZone: resolvedZone,
-          country: resolvedCountry,
-          hardwareMode: resolvedHwMode,
-          gpuTeeAttested: Boolean(gpuTeeAttested),
-          modelExecuted
-        }
+        computeAttestation
       }
     };
     const sigValue = crypto.sign(
@@ -735,11 +764,23 @@ export function createNeocloudX402Sidecar({
     });
   });
 
+  function zeroizeRamSecrets() {
+    for (const b of leaseKeyHashBuffers) {
+      b.fill(0);
+    }
+    upstreamBearerBuf.fill(0);
+    usedNonces.clear();
+    privateKeyObj = null;
+    sidecarZeroized = true;
+  }
+
   return {
     server,
     handleHttp,
     buildManifest,
     buildWellKnownKeys,
+    zeroizeRamSecrets,
+    isZeroized: () => sidecarZeroized,
     receiptKeyId: resolvedKeyId,
     receiptPublicKeyBase64: publicKeyBase64,
     getPublicKeyPem: () => publicKeyPem,
@@ -769,8 +810,75 @@ export async function startNeocloudX402Sidecar({
     manifestUrl: `${baseUrl}/.well-known/paxiom-neocloud.json`,
     keysUrl: `${baseUrl}/.well-known/x402-keys.json`,
     openAiBaseUrl: `${baseUrl}/v1`,
-    close: () => new Promise((resolve) => sidecar.server.close(() => resolve()))
+    close: () =>
+      new Promise((resolve) =>
+        sidecar.server.close(() => {
+          sidecar.zeroizeRamSecrets();
+          resolve();
+        })
+      )
   };
+}
+
+export const SUPPORTED_PRIVACY_PROFILES = Object.freeze([
+  'maximum_dark',
+  'uki_zero_topology',
+  'spv_covenant',
+  'regulated_escrow',
+  'full_audit'
+]);
+export const SUPPORTED_EXECUTION_POSTURES = Object.freeze([
+  'standard_enclave',
+  'zero_operator_uki',
+  'sealed_blind_uki'
+]);
+export const SUPPORTED_PERSISTENCE_MODES = Object.freeze([
+  'ephemeral_ram',
+  'commitments_only',
+  'sealed_journal'
+]);
+export const SUPPORTED_DISCLOSURE_MODES = Object.freeze([
+  'zero_topology',
+  'facility_only',
+  'full'
+]);
+
+export function buildConsumerPrivacyPostureHeaders({
+  privacyProfile = '',
+  executionPosture = '',
+  persistenceMode = '',
+  disclosureMode = ''
+} = {}) {
+  const out = {};
+  const prof = String(privacyProfile || '').trim().toLowerCase();
+  if (prof) {
+    if (!SUPPORTED_PRIVACY_PROFILES.includes(prof) && prof !== 'zero_exposure') {
+      throw new Error(`Unsupported privacyProfile "${prof}". Supported: ${SUPPORTED_PRIVACY_PROFILES.join(', ')}`);
+    }
+    out['x-paxiom-privacy-profile'] = prof;
+  }
+  const exec = String(executionPosture || '').trim().toLowerCase();
+  if (exec) {
+    if (!SUPPORTED_EXECUTION_POSTURES.includes(exec)) {
+      throw new Error(`Unsupported executionPosture "${exec}". Supported: ${SUPPORTED_EXECUTION_POSTURES.join(', ')}`);
+    }
+    out['x-paxiom-execution-posture'] = exec;
+  }
+  const persist = String(persistenceMode || '').trim().toLowerCase();
+  if (persist) {
+    if (!SUPPORTED_PERSISTENCE_MODES.includes(persist)) {
+      throw new Error(`Unsupported persistenceMode "${persist}". Supported: ${SUPPORTED_PERSISTENCE_MODES.join(', ')}`);
+    }
+    out['x-paxiom-persistence-mode'] = persist;
+  }
+  const disc = String(disclosureMode || '').trim().toLowerCase();
+  if (disc) {
+    if (!SUPPORTED_DISCLOSURE_MODES.includes(disc)) {
+      throw new Error(`Unsupported disclosureMode "${disc}". Supported: ${SUPPORTED_DISCLOSURE_MODES.join(', ')}`);
+    }
+    out['x-paxiom-disclosure-mode'] = disc;
+  }
+  return out;
 }
 
 function sha256RawHex(input) {
@@ -818,9 +926,50 @@ function canonicalizeBrokerUsagePayload(ev) {
   });
 }
 
+function computeBrokerCovenantLeafV2(cov) {
+  const canonical = JSON.stringify({
+    seq: cov.seq,
+    tsIso: cov.tsIso,
+    brokerId: cov.brokerId,
+    leaseId: cov.leaseId,
+    tenantBlindTag: cov.tenantBlindTag,
+    rawPromptTokEst: cov.rawPromptTokEst,
+    compactedPromptTok: cov.compactedPromptTok,
+    completionTok: cov.completionTok,
+    loopCutoffSavedTokEst: cov.loopCutoffSavedTokEst,
+    hijacksBlocked: cov.hijacksBlocked,
+    failovers: cov.failovers,
+    latencyMs: cov.latencyMs,
+    receiptSha256: cov.receiptSha256
+  });
+  return sha256RawHex(`paxiom.leaf.covenant.v2:${canonical}`);
+}
+
+function computeBrokerAttributeLeafV2(kind, saltHex, claim) {
+  let canonical;
+  if (kind === 'tenant') {
+    canonical = JSON.stringify({ tenantId: claim.tenantId });
+  } else if (kind === 'facility') {
+    canonical = JSON.stringify({
+      legId: claim.legId,
+      hardwareMode: claim.hardwareMode,
+      weightProvenance: claim.weightProvenance
+    });
+  } else if (kind === 'routing') {
+    canonical = JSON.stringify({
+      gridZone: claim.gridZone,
+      lmpUsdMwh: claim.lmpUsdMwh,
+      modelExecuted: claim.modelExecuted
+    });
+  } else {
+    throw new Error(`unsupported_leaf_kind:${kind}`);
+  }
+  return sha256RawHex(`paxiom.leaf.${kind}.v2:${saltHex}:${canonical}`);
+}
+
 /**
  * Zero-trust offline verifier for `GET /v1/partner/rollup?includeWitness=true`
- * (`paxiom.partner.rollup.v1` or `paxiom.interval-witness.v1`, DOI: 10.5281/zenodo.25503228).
+ * (`paxiom.interval-witness.v2` selective-disclosure 4-leaf salted Merkle trees & legacy `v1`, DOI: 10.5281/zenodo.25503228).
  */
 export function verifyBrokerIntervalWitnessOffline(rollupOrWitness) {
   if (!rollupOrWitness || typeof rollupOrWitness !== 'object') {
@@ -836,7 +985,13 @@ export function verifyBrokerIntervalWitnessOffline(rollupOrWitness) {
   if (!/^[0-9a-f]{64}$/.test(runningRoot)) {
     return { valid: false, reason: 'invalid_start_root' };
   }
+  const isV2 = witness.scheme === 'paxiom.interval-witness.v2' ||
+    (entries.length > 0 && Number(entries[0]?.witnessVersion) === 2);
+
   const receiptHashes = [];
+  const uniqueTenants = new Set();
+  const disclosedCounts = { tenant: 0, facility: 0, routing: 0 };
+
   for (let i = 0; i < entries.length; i += 1) {
     const ev = entries[i];
     if (!ev || typeof ev !== 'object') {
@@ -845,7 +1000,62 @@ export function verifyBrokerIntervalWitnessOffline(rollupOrWitness) {
     if (ev.prevRoot !== runningRoot) {
       return { valid: false, reason: `chain_break_at_index_${i}` };
     }
-    const expectedEntryHash = sha256RawHex(canonicalizeBrokerUsagePayload(ev));
+    let expectedEntryHash;
+    if (isV2 || Number(ev.witnessVersion) === 2) {
+      const cov = ev.covenant;
+      const lh = ev.leafHashes;
+      if (!cov || typeof cov !== 'object' || !lh || typeof lh !== 'object') {
+        return { valid: false, reason: `missing_v2_covenant_or_leaves_at_index_${i}` };
+      }
+      if (lh.covenant !== computeBrokerCovenantLeafV2(cov)) {
+        return { valid: false, reason: `covenant_leaf_mismatch_at_index_${i}` };
+      }
+      if (ev.receiptSha256 !== undefined && ev.receiptSha256 !== cov.receiptSha256) {
+        return { valid: false, reason: `top_level_receipt_hash_mismatch_at_index_${i}` };
+      }
+      for (const kind of ['tenant', 'facility', 'routing']) {
+        if (!/^[0-9a-f]{64}$/.test(String(lh[kind] || ''))) {
+          return { valid: false, reason: `invalid_${kind}_leaf_hash_at_index_${i}` };
+        }
+        const disc = ev.disclosed && ev.disclosed[kind];
+        if (disc) {
+          const expectedLeaf = computeBrokerAttributeLeafV2(kind, String(disc.salt || ''), disc.claim || {});
+          if (lh[kind] !== expectedLeaf) {
+            return { valid: false, reason: `disclosed_${kind}_hash_mismatch_at_index_${i}` };
+          }
+          if (kind === 'tenant' && ev.tenantId !== undefined && ev.tenantId !== disc.claim.tenantId) {
+            return { valid: false, reason: `top_level_tenant_mismatch_at_index_${i}` };
+          }
+          if (kind === 'facility') {
+            if (ev.legId !== undefined && ev.legId !== disc.claim.legId) {
+              return { valid: false, reason: `top_level_leg_mismatch_at_index_${i}` };
+            }
+            if (ev.hardwareMode !== undefined && ev.hardwareMode !== disc.claim.hardwareMode) {
+              return { valid: false, reason: `top_level_hardware_mode_mismatch_at_index_${i}` };
+            }
+          }
+          if (kind === 'routing') {
+            if (ev.gridZone !== undefined && ev.gridZone !== disc.claim.gridZone) {
+              return { valid: false, reason: `top_level_grid_zone_mismatch_at_index_${i}` };
+            }
+            if (ev.lmpUsdMwh !== undefined && ev.lmpUsdMwh !== disc.claim.lmpUsdMwh) {
+              return { valid: false, reason: `top_level_power_price_mismatch_at_index_${i}` };
+            }
+            if (ev.modelExecuted !== undefined && ev.modelExecuted !== disc.claim.modelExecuted) {
+              return { valid: false, reason: `top_level_model_mismatch_at_index_${i}` };
+            }
+          }
+          disclosedCounts[kind] += 1;
+        }
+      }
+      expectedEntryHash = computeBrokerBinaryMerkleRoot([lh.covenant, lh.tenant, lh.facility, lh.routing]);
+      if (cov.tenantBlindTag) uniqueTenants.add(String(cov.tenantBlindTag));
+      receiptHashes.push(String(cov.receiptSha256 || ''));
+    } else {
+      expectedEntryHash = sha256RawHex(canonicalizeBrokerUsagePayload(ev));
+      if (ev.tenantId) uniqueTenants.add(String(ev.tenantId));
+      receiptHashes.push(String(ev.receiptSha256 || ''));
+    }
     if (ev.entryHash !== expectedEntryHash) {
       return { valid: false, reason: `entry_hash_mismatch_at_index_${i}` };
     }
@@ -854,7 +1064,7 @@ export function verifyBrokerIntervalWitnessOffline(rollupOrWitness) {
       return { valid: false, reason: `state_root_mismatch_at_index_${i}` };
     }
     runningRoot = expectedNextRoot;
-    receiptHashes.push(ev.receiptSha256);
+    // receiptHashes already pushed above
   }
   if (runningRoot !== witness.endRoot) {
     return { valid: false, reason: 'end_root_mismatch' };
@@ -863,14 +1073,18 @@ export function verifyBrokerIntervalWitnessOffline(rollupOrWitness) {
   if (expectedMerkle !== witness.receiptMerkleRoot) {
     return { valid: false, reason: 'receipt_merkle_root_mismatch' };
   }
+  const firstCov = entries[0]?.covenant || entries[0] || {};
   return {
     valid: true,
-    scheme: witness.scheme || 'paxiom.interval-witness.v1',
+    scheme: witness.scheme || (isV2 ? 'paxiom.interval-witness.v2' : 'paxiom.interval-witness.v1'),
+    disclosureMode: (isRollupEnvelope ? rollupOrWitness.disclosureMode : null) || witness.disclosureMode || (isV2 ? 'zero_topology' : 'full'),
     doi: '10.5281/zenodo.25503228',
-    brokerId: (isRollupEnvelope ? rollupOrWitness.brokerId : null) || entries[0]?.brokerId || null,
-    leaseId: (isRollupEnvelope ? rollupOrWitness.leaseId : null) || entries[0]?.leaseId || null,
+    brokerId: (isRollupEnvelope ? rollupOrWitness.brokerId : null) || firstCov.brokerId || null,
+    leaseId: (isRollupEnvelope ? rollupOrWitness.leaseId : null) || firstCov.leaseId || null,
     singleLeaseContiguous: Boolean(witness.singleLeaseContiguous),
     verifiedEntries: entries.length,
+    uniqueTenantCount: uniqueTenants.size,
+    ...(isV2 ? { disclosedLeafCounts: disclosedCounts } : {}),
     startRoot: witness.startRoot,
     endRoot: witness.endRoot,
     receiptMerkleRoot: witness.receiptMerkleRoot,
@@ -880,12 +1094,20 @@ export function verifyBrokerIntervalWitnessOffline(rollupOrWitness) {
 
 export async function fetchAndVerifyBrokerRollup(rollupUrl, {
   rollupKey = '',
+  disclosure = '',
   fetchImpl = globalThis.fetch
 } = {}) {
   const safeUrl = assertSafeUpstreamUrl(rollupUrl, 'rollupUrl', { requireHttpsNonLoopback: true });
   const urlObj = new URL(safeUrl);
   if (!urlObj.searchParams.get('includeWitness')) {
     urlObj.searchParams.set('includeWitness', 'true');
+  }
+  if (disclosure) {
+    const cleanDisc = String(disclosure).trim().toLowerCase();
+    if (!SUPPORTED_DISCLOSURE_MODES.includes(cleanDisc)) {
+      throw new Error(`Unsupported disclosure mode "${disclosure}". Supported: ${SUPPORTED_DISCLOSURE_MODES.join(', ')}`);
+    }
+    urlObj.searchParams.set('disclosure', cleanDisc);
   }
   urlObj.searchParams.set('format', 'json');
   const cleanKey = String(rollupKey || process.env.PAXIOM_ROLLUP_KEY || '').trim();

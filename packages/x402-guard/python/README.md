@@ -1,4 +1,4 @@
-# `paxiom-x402-guard` (`0.9.4`)
+# `paxiom-x402-guard` (`0.9.5`)
 
 ## Dual-Silicon `AMD SEV-SNP` + `AWS NitroTPM` Prompt-Injection & Tool-Call Firewall (`0.0%` AgentDojo ASR)
 

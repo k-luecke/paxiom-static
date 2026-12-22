@@ -518,13 +518,28 @@ export interface NeocloudX402SidecarOptions {
   fetchImpl?: typeof fetch;
   maxBodyBytes?: number;
   upstreamTimeoutMs?: number;
+  disclosureMode?: 'zero_topology' | 'facility_only' | 'full';
 }
+
+export declare const SUPPORTED_PRIVACY_PROFILES: readonly string[];
+export declare const SUPPORTED_EXECUTION_POSTURES: readonly string[];
+export declare const SUPPORTED_PERSISTENCE_MODES: readonly string[];
+export declare const SUPPORTED_DISCLOSURE_MODES: readonly string[];
+
+export function buildConsumerPrivacyPostureHeaders(options?: {
+  privacyProfile?: string;
+  executionPosture?: string;
+  persistenceMode?: string;
+  disclosureMode?: string;
+}): Record<string, string>;
 
 export function createNeocloudX402Sidecar(options: NeocloudX402SidecarOptions): {
   server: import('node:http').Server;
   handleHttp: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>;
   buildManifest: () => Record<string, unknown>;
   buildWellKnownKeys: () => { keys: Array<{ keyId: string; algorithm: 'ed25519'; publicKeyBase64: string; publicKey: string }> };
+  zeroizeRamSecrets: () => void;
+  isZeroized: () => boolean;
   receiptKeyId: string;
   receiptPublicKeyBase64: string;
   getPublicKeyPem: () => string;
@@ -553,11 +568,14 @@ export function verifyBrokerIntervalWitnessOffline(
   valid: boolean;
   reason?: string;
   scheme?: string;
+  disclosureMode?: string;
   doi?: string;
   brokerId?: string | null;
   leaseId?: string | null;
   singleLeaseContiguous?: boolean;
   verifiedEntries?: number;
+  uniqueTenantCount?: number;
+  disclosedLeafCounts?: { tenant: number; facility: number; routing: number };
   startRoot?: string;
   endRoot?: string;
   receiptMerkleRoot?: string;
@@ -568,6 +586,7 @@ export function fetchAndVerifyBrokerRollup(
   rollupUrl: string,
   options?: {
     rollupKey?: string;
+    disclosure?: 'zero_topology' | 'facility_only' | 'full' | '';
     fetchImpl?: typeof fetch;
   }
 ): Promise<

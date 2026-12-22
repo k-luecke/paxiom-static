@@ -4,6 +4,7 @@ import http from 'node:http';
 import test from 'node:test';
 import {
   BASE_USDC_CHECKSUM,
+  buildConsumerPrivacyPostureHeaders,
   computeBrokerBinaryMerkleRoot,
   createNeocloudX402Sidecar,
   evaluatePreSignChallenge,
@@ -219,4 +220,83 @@ test('verifyBrokerIntervalWitnessOffline verifies O(k) Merkle interval witness r
   const bad = verifyBrokerIntervalWitnessOffline(tampered);
   assert.equal(bad.valid, false);
   assert.equal(bad.reason, 'entry_hash_mismatch_at_index_0');
+
+  // v2 4-leaf salted selective-disclosure witness (zero_topology + facility_only + consumer posture headers + sidecar stop zeroization)
+  const cov2 = {
+    seq: 1,
+    tsIso: '2026-12-21T22:00:00.000Z',
+    brokerId: 'demo-rvi-witness',
+    leaseId: 'lease_h100_spv_tranche_01',
+    tenantBlindTag: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+    rawPromptTokEst: 600,
+    compactedPromptTok: 410,
+    completionTok: 88,
+    loopCutoffSavedTokEst: 0,
+    hijacksBlocked: 1,
+    failovers: 0,
+    latencyMs: 540,
+    receiptSha256: sha('rcpt_v2_1')
+  };
+  const saltC = '00112233445566778899aabbccddeeff';
+  const facClaim = { legId: 'hall_a_h100_80gb_vllm', hardwareMode: 'gateway_tee_only', weightProvenance: 'broker_private_lease' };
+  const lh2 = {
+    covenant: sha(`paxiom.leaf.covenant.v2:${JSON.stringify(cov2)}`),
+    tenant: sha('blinded_tenant_leaf'),
+    facility: sha(`paxiom.leaf.facility.v2:${saltC}:${JSON.stringify(facClaim)}`),
+    routing: sha('blinded_routing_leaf')
+  };
+  const eh2 = computeBrokerBinaryMerkleRoot([lh2.covenant, lh2.tenant, lh2.facility, lh2.routing]);
+  const sr2 = sha(`${startRoot}:${eh2}`);
+
+  const zeroTopRollup = {
+    ok: true,
+    schemaVersion: 'paxiom.partner.rollup.v2',
+    disclosureMode: 'zero_topology',
+    brokerId: 'demo-rvi-witness',
+    checkpointWitness: {
+      scheme: 'paxiom.interval-witness.v2',
+      disclosureMode: 'zero_topology',
+      singleLeaseContiguous: true,
+      intervalCount: 1,
+      startRoot,
+      endRoot: sr2,
+      receiptMerkleRoot: computeBrokerBinaryMerkleRoot([cov2.receiptSha256]),
+      entries: [{ witnessVersion: 2, covenant: cov2, leafHashes: lh2, prevRoot: startRoot, entryHash: eh2, stateRoot: sr2 }]
+    }
+  };
+  const v2ZeroOk = verifyBrokerIntervalWitnessOffline(zeroTopRollup);
+  assert.equal(v2ZeroOk.valid, true);
+  assert.equal(v2ZeroOk.scheme, 'paxiom.interval-witness.v2');
+  assert.equal(v2ZeroOk.uniqueTenantCount, 1);
+  assert.deepEqual(v2ZeroOk.disclosedLeafCounts, { tenant: 0, facility: 0, routing: 0 });
+
+  // Unblind facility leaf -> verifies cleanly; tamper disclosed salt -> fails closed
+  const facRollup = structuredClone(zeroTopRollup);
+  facRollup.checkpointWitness.entries[0].disclosed = { facility: { salt: saltC, claim: facClaim } };
+  const v2FacOk = verifyBrokerIntervalWitnessOffline(facRollup);
+  assert.equal(v2FacOk.valid, true);
+  assert.deepEqual(v2FacOk.disclosedLeafCounts, { tenant: 0, facility: 1, routing: 0 });
+
+  facRollup.checkpointWitness.entries[0].disclosed.facility.claim.legId = 'forged_hall';
+  const v2FacBad = verifyBrokerIntervalWitnessOffline(facRollup);
+  assert.equal(v2FacBad.valid, false);
+  assert.equal(v2FacBad.reason, 'disclosed_facility_hash_mismatch_at_index_0');
+
+  const hdrs = buildConsumerPrivacyPostureHeaders({
+    privacyProfile: 'maximum_dark',
+    executionPosture: 'sealed_blind_uki',
+    persistenceMode: 'ephemeral_ram',
+    disclosureMode: 'zero_topology'
+  });
+  assert.equal(hdrs['x-paxiom-privacy-profile'], 'maximum_dark');
+  assert.equal(hdrs['x-paxiom-persistence-mode'], 'ephemeral_ram');
+
+  const sc = createNeocloudX402Sidecar({
+    payTo: '0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3',
+    leaseBearerKeys: ['lease_secret_to_wipe'],
+    disclosureMode: 'zero_topology'
+  });
+  assert.equal(sc.isZeroized(), false);
+  sc.zeroizeRamSecrets();
+  assert.equal(sc.isZeroized(), true);
 });

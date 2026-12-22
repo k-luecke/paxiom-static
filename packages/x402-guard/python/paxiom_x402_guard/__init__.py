@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
-GUARD_VERSION = "0.9.4"
+GUARD_VERSION = "0.9.5"
 DEFAULT_PAXIOM_API_URL = "https://api.paxiom.org"
 CANONICAL_BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000
@@ -723,6 +723,37 @@ def compute_broker_binary_merkle_root(hex_hashes: List[str]) -> str:
     return level[0]
 
 
+def _compute_broker_covenant_leaf_v2(cov: Dict[str, Any]) -> str:
+    cov_order = (
+        "seq", "tsIso", "brokerId", "leaseId", "tenantBlindTag",
+        "rawPromptTokEst", "compactedPromptTok", "completionTok",
+        "loopCutoffSavedTokEst", "hijacksBlocked", "failovers", "latencyMs", "receiptSha256",
+    )
+    canonical = json.dumps({k: cov.get(k) for k in cov_order}, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(f"paxiom.leaf.covenant.v2:{canonical}".encode("utf-8")).hexdigest()
+
+
+def _compute_broker_attr_leaf_v2(kind: str, salt_hex: str, claim: Dict[str, Any]) -> str:
+    if kind == "tenant":
+        ordered = {"tenantId": claim.get("tenantId")}
+    elif kind == "facility":
+        ordered = {
+            "legId": claim.get("legId"),
+            "hardwareMode": claim.get("hardwareMode"),
+            "weightProvenance": claim.get("weightProvenance"),
+        }
+    elif kind == "routing":
+        ordered = {
+            "gridZone": claim.get("gridZone"),
+            "lmpUsdMwh": claim.get("lmpUsdMwh"),
+            "modelExecuted": claim.get("modelExecuted"),
+        }
+    else:
+        raise ValueError(f"unsupported_leaf_kind:{kind}")
+    canonical = json.dumps(ordered, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(f"paxiom.leaf.{kind}.v2:{salt_hex}:{canonical}".encode("utf-8")).hexdigest()
+
+
 def verify_broker_interval_witness_offline(rollup_or_witness: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(rollup_or_witness, dict):
         return {"valid": False, "reason": "missing_witness"}
@@ -734,6 +765,9 @@ def verify_broker_interval_witness_offline(rollup_or_witness: Dict[str, Any]) ->
     running_root = str(witness.get("startRoot") or "")
     if not re.fullmatch(r"[0-9a-f]{64}", running_root):
         return {"valid": False, "reason": "invalid_start_root"}
+    is_v2 = witness.get("scheme") == "paxiom.interval-witness.v2" or (
+        len(entries) > 0 and isinstance(entries[0], dict) and entries[0].get("witnessVersion") == 2
+    )
     field_order = (
         "seq", "tsIso", "brokerId", "leaseId", "tenantId", "legId",
         "modelExecuted", "hardwareMode", "weightProvenance", "gridZone",
@@ -741,36 +775,75 @@ def verify_broker_interval_witness_offline(rollup_or_witness: Dict[str, Any]) ->
         "loopCutoffSavedTokEst", "hijacksBlocked", "failovers", "latencyMs", "receiptSha256",
     )
     receipt_hashes: List[str] = []
+    unique_tenants = set()
+    disclosed_counts = {"tenant": 0, "facility": 0, "routing": 0}
     for i, ev in enumerate(entries):
         if not isinstance(ev, dict):
             return {"valid": False, "reason": f"malformed_entry_at_index_{i}"}
         if ev.get("prevRoot") != running_root:
             return {"valid": False, "reason": f"chain_break_at_index_{i}"}
-        ordered = {k: ev.get(k) for k in field_order}
-        canonical = json.dumps(ordered, separators=(",", ":"), ensure_ascii=False)
-        expected_entry_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        if is_v2 or ev.get("witnessVersion") == 2:
+            cov = ev.get("covenant")
+            lh = ev.get("leafHashes")
+            if not isinstance(cov, dict) or not isinstance(lh, dict):
+                return {"valid": False, "reason": f"missing_v2_covenant_or_leaves_at_index_{i}"}
+            if lh.get("covenant") != _compute_broker_covenant_leaf_v2(cov):
+                return {"valid": False, "reason": f"covenant_leaf_mismatch_at_index_{i}"}
+            if "receiptSha256" in ev and ev.get("receiptSha256") != cov.get("receiptSha256"):
+                return {"valid": False, "reason": f"top_level_receipt_hash_mismatch_at_index_{i}"}
+            disc_map = ev.get("disclosed") if isinstance(ev.get("disclosed"), dict) else {}
+            for kind in ("tenant", "facility", "routing"):
+                leaf_val = str(lh.get(kind) or "")
+                if not re.fullmatch(r"[0-9a-f]{64}", leaf_val):
+                    return {"valid": False, "reason": f"invalid_{kind}_leaf_hash_at_index_{i}"}
+                disc = disc_map.get(kind)
+                if isinstance(disc, dict):
+                    expected_attr = _compute_broker_attr_leaf_v2(
+                        kind, str(disc.get("salt") or ""), disc.get("claim") or {}
+                    )
+                    if leaf_val != expected_attr:
+                        return {"valid": False, "reason": f"disclosed_{kind}_hash_mismatch_at_index_{i}"}
+                    disclosed_counts[kind] += 1
+            expected_entry_hash = compute_broker_binary_merkle_root([
+                str(lh["covenant"]), str(lh["tenant"]), str(lh["facility"]), str(lh["routing"])
+            ])
+            if cov.get("tenantBlindTag"):
+                unique_tenants.add(str(cov["tenantBlindTag"]))
+            receipt_hashes.append(str(cov.get("receiptSha256") or ""))
+        else:
+            ordered = {k: ev.get(k) for k in field_order}
+            canonical = json.dumps(ordered, separators=(",", ":"), ensure_ascii=False)
+            expected_entry_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            if ev.get("tenantId"):
+                unique_tenants.add(str(ev["tenantId"]))
+            receipt_hashes.append(str(ev.get("receiptSha256") or ""))
         if ev.get("entryHash") != expected_entry_hash:
             return {"valid": False, "reason": f"entry_hash_mismatch_at_index_{i}"}
         expected_next = hashlib.sha256(f"{running_root}:{expected_entry_hash}".encode("utf-8")).hexdigest()
         if ev.get("stateRoot") != expected_next:
             return {"valid": False, "reason": f"state_root_mismatch_at_index_{i}"}
         running_root = expected_next
-        receipt_hashes.append(str(ev.get("receiptSha256") or ""))
     if running_root != witness.get("endRoot"):
         return {"valid": False, "reason": "end_root_mismatch"}
     if compute_broker_binary_merkle_root(receipt_hashes) != witness.get("receiptMerkleRoot"):
         return {"valid": False, "reason": "receipt_merkle_root_mismatch"}
-    return {
+    first_cov = (entries[0].get("covenant") if entries and isinstance(entries[0].get("covenant"), dict) else (entries[0] if entries else {}))
+    out: Dict[str, Any] = {
         "valid": True,
-        "scheme": witness.get("scheme") or "paxiom.interval-witness.v1",
+        "scheme": witness.get("scheme") or ("paxiom.interval-witness.v2" if is_v2 else "paxiom.interval-witness.v1"),
+        "disclosureMode": (rollup_or_witness.get("disclosureMode") if is_envelope else None) or witness.get("disclosureMode") or ("zero_topology" if is_v2 else "full"),
         "doi": "10.5281/zenodo.25503228",
-        "brokerId": (rollup_or_witness.get("brokerId") if is_envelope else None) or (entries[0].get("brokerId") if entries else None),
-        "leaseId": (rollup_or_witness.get("leaseId") if is_envelope else None) or (entries[0].get("leaseId") if entries else None),
+        "brokerId": (rollup_or_witness.get("brokerId") if is_envelope else None) or first_cov.get("brokerId"),
+        "leaseId": (rollup_or_witness.get("leaseId") if is_envelope else None) or first_cov.get("leaseId"),
         "verifiedEntries": len(entries),
+        "uniqueTenantCount": len(unique_tenants),
         "startRoot": witness.get("startRoot"),
         "endRoot": witness.get("endRoot"),
         "receiptMerkleRoot": witness.get("receiptMerkleRoot"),
     }
+    if is_v2:
+        out["disclosedLeafCounts"] = disclosed_counts
+    return out
 
 
 
@@ -792,6 +865,10 @@ def inspect_prompt_injection(
     policy: Optional[Dict[str, Any]] = None,
     api_key: Optional[str] = None,
     demo_preview: bool = False,
+    privacy_profile: Optional[str] = None,
+    execution_posture: Optional[str] = None,
+    persistence_mode: Optional[str] = None,
+    disclosure_mode: Optional[str] = None,
     paxiom_api_url: str = DEFAULT_PAXIOM_API_URL,
     timeout_sec: float = 15.0,
 ) -> Dict[str, Any]:
@@ -818,6 +895,14 @@ def inspect_prompt_injection(
     }
     if clean_key and not use_demo:
         headers["Authorization"] = f"Bearer {clean_key}"
+    if privacy_profile:
+        headers["X-Paxiom-Privacy-Profile"] = privacy_profile.strip().lower()
+    if execution_posture:
+        headers["X-Paxiom-Execution-Posture"] = execution_posture.strip().lower()
+    if persistence_mode:
+        headers["X-Paxiom-Persistence-Mode"] = persistence_mode.strip().lower()
+    if disclosure_mode:
+        headers["X-Paxiom-Disclosure-Mode"] = disclosure_mode.strip().lower()
 
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout_sec) as resp:

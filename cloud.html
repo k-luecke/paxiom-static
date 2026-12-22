@@ -799,7 +799,7 @@ curl -sX POST https://api.paxiom.org/v1/guard/inspect \
 
       <div class="col-block">
         <h3>Claude Code, Cursor, SDK &amp; Remote MCP Hooks</h3>
-<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.4)</span>
+<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.5)</span>
 export PAXIOM_API_KEY="pxm_live_..."
 npx -y @paxiom/x402-guard install-claude-hook
 npx -y @paxiom/x402-guard install-cursor-hook
@@ -909,10 +909,37 @@ npx -y @paxiom/x402-guard neocloud-sidecar \
 curl -fsSL "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&amp;format=csv&amp;includeWitness=true" \
   -H "Authorization: Bearer pxr_demo_rvi_witness_2027_public_verify"
 
-<span class="c"># Zero-trust offline O(k) Merkle interval witness verification (DOI: 10.5281/zenodo.25503228)</span>
+<span class="c"># Zero-trust offline O(k) Merkle interval witness verification (zero_topology | facility_only | full)</span>
 npx -y @paxiom/x402-guard verify-rollup \
   "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&amp;includeWitness=true" \
-  --rollup-key pxr_demo_rvi_witness_2027_public_verify</pre>
+  --rollup-key pxr_demo_rvi_witness_2027_public_verify \
+  --disclosure zero_topology</pre>
+        </div>
+      </div>
+    </details>
+
+    <details class="fold" style="margin-top:12px;">
+      <summary>Show 3D Consumer-Selectable Fail-Dark Privacy &amp; Post-Stop Zero-Exposure Controls (<code>paxiom.privacy-posture.v1</code>)</summary>
+      <div class="two-col" style="margin-top:12px;">
+        <div class="col-block">
+          <h3>Consumer-Controlled Execution, Stop &amp; Disclosure Axes</h3>
+          <p style="font-size:13px;color:var(--muted);margin-bottom:8px;">Stopping or snapshotting an enclave never exposes customer or supplier state. Every caller chooses across three independent headers (attested inside <code>paxiom.receipt.v0</code>):</p>
+          <ul style="font-size:13px;line-height:1.55;padding-left:18px;margin:0;">
+            <li><strong><code>X-Paxiom-Execution-Posture</code>:</strong> <code>standard_enclave</code> &middot; <code>zero_operator_uki</code> (diskless SSH-free <code>NitroTPM PCR4</code> silicon) &middot; <code>sealed_blind_uki</code> (client <code>X25519+AES-256-GCM</code> envelope required)</li>
+            <li><strong><code>X-Paxiom-Persistence-Mode</code>:</strong> <code>ephemeral_ram</code> (0 bytes written; evaporates on stop) &middot; <code>commitments_only</code> (32-byte hashes only; 0 cleartext topology on disk) &middot; <code>sealed_journal</code> (forward-secure ratcheted offline <code>X25519</code> cold escrow)</li>
+            <li><strong><code>X-Paxiom-Disclosure-Mode</code>:</strong> <code>zero_topology</code> (blinds tenant, facility, region &amp; model while proving arm's-length <code>O(k)</code> covenant work) &middot; <code>facility_only</code> &middot; <code>full</code></li>
+          </ul>
+        </div>
+        <div class="col-block">
+          <h3>Inspect Live Posture Matrix &amp; Run Fail-Dark Calls</h3>
+<pre><span class="c"># Discover live 3D privacy profiles &amp; hardware posture capabilities</span>
+curl -fsSL https://api.paxiom.org/v1/privacy/postures | jq .
+
+<span class="c"># Run local OpenAI proxy enforcing zero-disk ephemeral RAM &amp; zero-topology disclosure</span>
+npx -y @paxiom/x402-guard proxy \
+  --port 4020 \
+  --persistence-mode ephemeral_ram \
+  --disclosure-mode zero_topology</pre>
         </div>
       </div>
     </details>

@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { buildConsumerPrivacyPostureHeaders } from './neocloud-sidecar.mjs';
 import { Readable } from 'node:stream';
 
 import {
@@ -234,6 +235,10 @@ export async function startLocalOpenAiX402Proxy({
   verifyReceipts = true,
   proxyToken = '',
   allowLan = false,
+  privacyProfile = '',
+  executionPosture = '',
+  persistenceMode = '',
+  disclosureMode = '',
   fetchImpl = globalThis.fetch
 } = {}) {
   if (!allowLan && !isLoopbackHost(host)) {
@@ -359,7 +364,7 @@ export async function startLocalOpenAiX402Proxy({
       res.writeHead(204, {
         ...loopbackCorsHeaders(req),
         'access-control-allow-methods': 'GET, POST, OPTIONS',
-        'access-control-allow-headers': 'content-type, authorization, x-paxiom-byok, x-paxiom-geo-policy'
+        'access-control-allow-headers': 'content-type, authorization, x-paxiom-byok, x-paxiom-geo-policy, x-paxiom-privacy-profile, x-paxiom-execution-posture, x-paxiom-persistence-mode, x-paxiom-disclosure-mode'
       });
       res.end();
       return;
@@ -439,6 +444,12 @@ export async function startLocalOpenAiX402Proxy({
         : configuredApiKey;
       const incomingByokHeader = req.headers['x-paxiom-byok'] ? String(req.headers['x-paxiom-byok']) : '';
       const incomingGeoPolicyHeader = req.headers['x-paxiom-geo-policy'] ? String(req.headers['x-paxiom-geo-policy']) : '';
+      const effectivePostureHeaders = buildConsumerPrivacyPostureHeaders({
+        privacyProfile: req.headers['x-paxiom-privacy-profile'] || privacyProfile,
+        executionPosture: req.headers['x-paxiom-execution-posture'] || executionPosture,
+        persistenceMode: req.headers['x-paxiom-persistence-mode'] || persistenceMode,
+        disclosureMode: req.headers['x-paxiom-disclosure-mode'] || disclosureMode
+      });
 
       if (confidential && !parsed.stream) {
         try {
@@ -452,6 +463,10 @@ export async function startLocalOpenAiX402Proxy({
             maxTokens: Number(parsed.max_tokens) || 512,
             temperature: typeof parsed.temperature === 'number' ? parsed.temperature : 0.2,
             maxSpendAtomic,
+            privacyProfile: req.headers['x-paxiom-privacy-profile'] || privacyProfile,
+            executionPosture: req.headers['x-paxiom-execution-posture'] || executionPosture,
+            persistenceMode: req.headers['x-paxiom-persistence-mode'] || persistenceMode,
+            disclosureMode: req.headers['x-paxiom-disclosure-mode'] || disclosureMode,
             paxiomApiUrl: upstreamBase,
             fetchImpl
           });
@@ -486,7 +501,8 @@ export async function startLocalOpenAiX402Proxy({
         accept: parsed.stream ? 'text/event-stream' : 'application/json',
         'user-agent': `paxiom-x402-guard-proxy/${GUARD_VERSION}`,
         ...(incomingByokHeader ? { 'x-paxiom-byok': incomingByokHeader } : {}),
-        ...(incomingGeoPolicyHeader ? { 'x-paxiom-geo-policy': incomingGeoPolicyHeader } : {})
+        ...(incomingGeoPolicyHeader ? { 'x-paxiom-geo-policy': incomingGeoPolicyHeader } : {}),
+        ...effectivePostureHeaders
       };
 
       try {
