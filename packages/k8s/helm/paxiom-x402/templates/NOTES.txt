@@ -1,0 +1,35 @@
+Paxiom x402 Kubernetes Sidecar Injector & GPU Gateway ({{ .Chart.Version }}) installed in namespace {{ .Release.Namespace }}.
+
+1. ZERO-TOUCH SIDECAR INJECTION FOR ANY vLLM / SGLang / KServe DEPLOYMENT
+   Add the annotation `paxiom.org/x402-sidecar: "true"` to any GPU Pod template:
+
+   kubectl patch deployment <your-vllm-deployment> -p '{
+     "spec": {
+       "template": {
+         "metadata": {
+           "annotations": {
+             "paxiom.org/x402-sidecar": "true",
+             "paxiom.org/disclosure-mode": "{{ .Values.defaults.disclosureMode }}"
+             {{- if not .Values.defaults.payTo }},
+             "paxiom.org/pay-to": "0xYourBaseUsdcAddress"
+             {{- end }}
+           }
+         }
+       }
+     }
+   }'
+
+2. VERIFY INJECTED SIDECAR MANIFEST & HEALTH
+   kubectl port-forward deploy/<your-vllm-deployment> 8402:8402
+   curl -fsSL http://127.0.0.1:8402/.well-known/paxiom-neocloud.json
+
+3. OPT-IN PAXIOM DIRECTORY & ATTESTATION REGISTRATION
+{{- if and .Values.clearinghouse.autoRegister .Values.clearinghouse.publicOrigin }}
+   Active: autoRegister=true for {{ .Values.clearinghouse.publicOrigin }} -> {{ .Values.clearinghouse.apiUrl }}/v1/attestation/renew
+{{- else }}
+   To register your cluster in https://api.paxiom.org/v1/directory/feed and emit rolling X-Paxiom-Attestation headers:
+   helm upgrade {{ .Release.Name }} paxiom/paxiom-x402 -n {{ .Release.Namespace }} \
+     --reuse-values \
+     --set clearinghouse.autoRegister=true \
+     --set clearinghouse.publicOrigin=https://gpu.your-domain.com
+{{- end }}

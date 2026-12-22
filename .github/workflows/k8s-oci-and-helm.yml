@@ -1,0 +1,84 @@
+name: Publish Kubernetes OCI Image & Helm Chart
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/x402-guard/**'
+      - 'packages/k8s/**'
+      - '.github/workflows/k8s-oci-and-helm.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-k8s:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Run x402-guard unit tests & Helm strict lint
+        run: |
+          set -euo pipefail
+          npm --prefix packages/x402-guard test
+          helm lint --strict packages/k8s/helm/paxiom-x402
+
+      - name: Build & push multi-arch GHCR OCI image and OCI Helm chart
+        id: build
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          VERSION=$(node -p "require('./packages/x402-guard/package.json').version")
+          IMAGE="ghcr.io/${OWNER_LC}/paxiom-x402-guard"
+
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; helm registry logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          docker run --privileged --rm tonistiigi/binfmt:qemu-v10.2.3 --install arm64
+          docker buildx create --name paxiom-multiarch --driver docker-container --use
+          docker buildx inspect --bootstrap
+
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --tag "${IMAGE}:${VERSION}" \
+            --tag "${IMAGE}:latest" \
+            --metadata-file /tmp/build-meta.json \
+            --push \
+            packages/x402-guard
+
+          DIGEST=$(node -p "require('/tmp/build-meta.json')['containerimage.digest']")
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+          docker pull "${IMAGE}:${VERSION}"
+          docker run --rm "${IMAGE}:${VERSION}" --help | head -n 6
+
+          echo "${GHCR_TOKEN}" | helm registry login ghcr.io -u "${ACTOR}" --password-stdin
+          mkdir -p /tmp/helm-pkg
+          helm package packages/k8s/helm/paxiom-x402 --destination /tmp/helm-pkg
+          helm push "/tmp/helm-pkg/paxiom-x402-${VERSION}.tgz" "oci://ghcr.io/${OWNER_LC}/charts"
+
+      - name: Attest OCI image SLSA provenance into Sigstore Rekor
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.build.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

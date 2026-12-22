@@ -1,0 +1,97 @@
+{{- if .Values.webhook.enabled }}
+{{- $fullname := include "paxiom-x402.fullname" . -}}
+{{- $svcName := printf "%s-webhook" $fullname -}}
+{{- $secretName := printf "%s-webhook-tls" $fullname -}}
+{{- $ns := .Release.Namespace -}}
+{{- $caBundleB64 := "" -}}
+{{- if .Values.webhook.certManager.enabled }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $secretName }}
+  dnsNames:
+    - {{ $svcName }}
+    - {{ printf "%s.%s" $svcName $ns }}
+    - {{ printf "%s.%s.svc" $svcName $ns }}
+    - {{ printf "%s.%s.svc.cluster.local" $svcName $ns }}
+  issuerRef:
+    name: {{ .Values.webhook.certManager.issuerRef.name }}
+    kind: {{ .Values.webhook.certManager.issuerRef.kind | default "ClusterIssuer" }}
+{{- else }}
+{{- $existing := lookup "v1" "Secret" $ns $secretName -}}
+{{- $tlsCrtB64 := "" -}}
+{{- $tlsKeyB64 := "" -}}
+{{- if and $existing $existing.data (hasKey $existing.data "ca.crt") (hasKey $existing.data "tls.crt") (hasKey $existing.data "tls.key") }}
+{{- $caBundleB64 = index $existing.data "ca.crt" -}}
+{{- $tlsCrtB64 = index $existing.data "tls.crt" -}}
+{{- $tlsKeyB64 = index $existing.data "tls.key" -}}
+{{- else }}
+{{- $altNames := list $svcName (printf "%s.%s" $svcName $ns) (printf "%s.%s.svc" $svcName $ns) (printf "%s.%s.svc.cluster.local" $svcName $ns) -}}
+{{- $ca := genCA "paxiom-x402-webhook-ca" 3650 -}}
+{{- $cert := genSignedCert (printf "%s.%s.svc" $svcName $ns) nil $altNames 3650 $ca -}}
+{{- $caBundleB64 = $ca.Cert | b64enc -}}
+{{- $tlsCrtB64 = $cert.Cert | b64enc -}}
+{{- $tlsKeyB64 = $cert.Key | b64enc -}}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+type: kubernetes.io/tls
+data:
+  ca.crt: {{ $caBundleB64 }}
+  tls.crt: {{ $tlsCrtB64 }}
+  tls.key: {{ $tlsKeyB64 }}
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: {{ printf "%s-sidecar-injector" $fullname }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+  {{- if .Values.webhook.certManager.enabled }}
+  annotations:
+    cert-manager.io/inject-ca-from: {{ printf "%s/%s" $ns $secretName }}
+  {{- end }}
+webhooks:
+  - name: sidecar.x402.paxiom.org
+    admissionReviewVersions:
+      - v1
+    sideEffects: None
+    reinvocationPolicy: Never
+    failurePolicy: {{ .Values.webhook.failurePolicy | default "Ignore" }}
+    timeoutSeconds: {{ .Values.webhook.timeoutSeconds | default 5 }}
+    {{- $excluded := uniq (append (.Values.webhook.excludedNamespaces | default list) $ns) }}
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            {{- range $excluded }}
+            - {{ . | quote }}
+            {{- end }}
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+        scope: "Namespaced"
+    clientConfig:
+      {{- if not .Values.webhook.certManager.enabled }}
+      caBundle: {{ $caBundleB64 }}
+      {{- end }}
+      service:
+        name: {{ $svcName }}
+        namespace: {{ $ns }}
+        path: /mutate
+        port: 443
+{{- end }}

@@ -1,0 +1,129 @@
+{{- if .Values.webhook.enabled }}
+{{- $fullname := include "paxiom-x402.fullname" . -}}
+{{- $secretName := printf "%s-webhook-tls" $fullname -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ printf "%s-webhook" $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+    {{- include "paxiom-x402.webhookSelectorLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.webhook.replicaCount | default 2 }}
+  selector:
+    matchLabels:
+      {{- include "paxiom-x402.webhookSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "paxiom-x402.labels" . | nindent 8 }}
+        {{- include "paxiom-x402.webhookSelectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: webhook-tls
+          secret:
+            secretName: {{ $secretName }}
+            defaultMode: 0400
+      containers:
+        - name: webhook
+          image: {{ include "paxiom-x402.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - "k8s-webhook"
+          ports:
+            - name: https-webhook
+              containerPort: {{ .Values.webhook.port | default 8443 }}
+              protocol: TCP
+          env:
+            - name: HOST
+              value: "0.0.0.0"
+            - name: PORT
+              value: {{ (.Values.webhook.port | default 8443) | quote }}
+            - name: TLS_CERT_FILE
+              value: "/etc/webhook/certs/tls.crt"
+            - name: TLS_KEY_FILE
+              value: "/etc/webhook/certs/tls.key"
+            - name: SIDECAR_IMAGE
+              value: {{ include "paxiom-x402.image" . | quote }}
+            - name: SIDECAR_IMAGE_PULL_POLICY
+              value: {{ .Values.image.pullPolicy | quote }}
+            - name: DEFAULT_PAY_TO
+              value: {{ .Values.defaults.payTo | quote }}
+            - name: DEFAULT_PRICE_ATOMIC
+              value: {{ .Values.defaults.priceAtomic | quote }}
+            - name: DEFAULT_MODELS
+              value: {{ .Values.defaults.models | quote }}
+            - name: DEFAULT_OPERATOR_ENTITY
+              value: {{ .Values.defaults.operatorEntity | quote }}
+            - name: DEFAULT_REGION_ZONE
+              value: {{ .Values.defaults.regionZone | quote }}
+            - name: DEFAULT_COUNTRY
+              value: {{ .Values.defaults.country | quote }}
+            - name: DEFAULT_DISCLOSURE_MODE
+              value: {{ .Values.defaults.disclosureMode | quote }}
+            - name: DEFAULT_HARDWARE_MODE
+              value: {{ .Values.defaults.hardwareMode | quote }}
+            - name: DEFAULT_FACILITATOR_URL
+              value: {{ .Values.defaults.facilitatorUrl | quote }}
+            - name: DEFAULT_LEASE_SECRET_NAME
+              value: {{ include "paxiom-x402.leaseSecretName" . | quote }}
+            - name: DEFAULT_LEASE_SECRET_KEY
+              value: {{ (.Values.leaseAuth.secretKey | default "LEASE_BEARER_KEYS") | quote }}
+            - name: DEFAULT_PUBLIC_ORIGIN
+              value: {{ .Values.clearinghouse.publicOrigin | quote }}
+            - name: DEFAULT_AUTO_REGISTER
+              value: {{ ternary "true" "false" .Values.clearinghouse.autoRegister | quote }}
+            - name: PAXIOM_API_URL
+              value: {{ (.Values.clearinghouse.apiUrl | default "https://api.paxiom.org") | quote }}
+            - name: NATIVE_SIDECAR
+              value: {{ ternary "true" "false" .Values.defaults.nativeSidecar | quote }}
+          volumeMounts:
+            - name: webhook-tls
+              mountPath: /etc/webhook/certs
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: {{ .Values.webhook.port | default 8443 }}
+              scheme: HTTPS
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: {{ .Values.webhook.port | default 8443 }}
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.webhook.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+      {{- with .Values.webhook.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.webhook.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.webhook.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

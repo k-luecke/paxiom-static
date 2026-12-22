@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1 },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "payTo": {
+          "type": "string",
+          "pattern": "^$|^0x[0-9a-fA-F]{40}$"
+        },
+        "priceAtomic": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,29}$"
+        },
+        "disclosureMode": {
+          "type": "string",
+          "enum": ["zero_topology", "facility_only", "full"]
+        },
+        "hardwareMode": {
+          "type": "string",
+          "enum": ["gateway_tee_only", "gpu_tee_verified"]
+        },
+        "nativeSidecar": { "type": "boolean" }
+      }
+    },
+    "clearinghouse": {
+      "type": "object",
+      "properties": {
+        "autoRegister": { "type": "boolean" },
+        "publicOrigin": { "type": "string" },
+        "apiUrl": { "type": "string" }
+      }
+    },
+    "webhook": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "replicaCount": { "type": "integer", "minimum": 1 },
+        "failurePolicy": { "type": "string", "enum": ["Ignore", "Fail"] }
+      }
+    },
+    "standaloneGateway": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "replicaCount": { "type": "integer", "minimum": 1 },
+        "upstreamUrl": { "type": "string" }
+      }
+    }
+  }
+}

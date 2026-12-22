@@ -1,0 +1,112 @@
+# Default values for paxiom-x402.
+# Turns any Kubernetes GPU cluster (vLLM, SGLang, KServe, Ray Serve) into a dual-mode
+# committed-lease ($0 fee) + Base USDC x402 v2 spot-clearing endpoint via a single Pod annotation:
+#   paxiom.org/x402-sidecar: "true"
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/k-luecke/paxiom-x402-guard
+  tag: "0.9.5"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Cluster-wide defaults applied to injected sidecars (any Pod can override via paxiom.org/* annotations)
+defaults:
+  # Required for x402 spot clearing unless set per-Pod via annotation paxiom.org/pay-to: "0x..."
+  payTo: ""
+  # Base USDC atomic price per unleased x402 request (5000 = $0.005 USDC, 6 decimals)
+  priceAtomic: "5000"
+  models: "Qwen/Qwen3-32B-AWQ"
+  operatorEntity: "k8s-neocloud-cluster"
+  regionZone: "us-central"
+  country: "US"
+  # Consumer-selectable disclosure ceiling: zero_topology | facility_only | full
+  disclosureMode: "zero_topology"
+  # Honest hardware attestation label: gateway_tee_only | gpu_tee_verified
+  hardwareMode: "gateway_tee_only"
+  facilitatorUrl: "https://facilitator.payai.network"
+  # Use Kubernetes 1.29+ native sidecar containers (initContainers with restartPolicy: Always).
+  # Set false only on legacy Kubernetes 1.26-1.28 clusters.
+  nativeSidecar: true
+
+# Optional committed-lease bearer keys ($0 x402 overhead with Ed25519 paxiom.receipt.v0 proofs)
+leaseAuth:
+  createSecret: false
+  existingSecretName: ""
+  secretKey: "LEASE_BEARER_KEYS"
+  # Comma-separated bearer keys stored when createSecret=true
+  bearerKeys: ""
+
+# Opt-in Paxiom Network & Directory Registration (POST https://api.paxiom.org/v1/attestation/renew)
+# Publishes /.well-known/x402-keys.json + Ed25519 origin ownership proof so Paxiom indexes the node
+# in GET /v1/directory/feed and issues rolling 1-hour X-Paxiom-Attestation headers.
+clearinghouse:
+  autoRegister: false
+  publicOrigin: ""
+  apiUrl: "https://api.paxiom.org"
+
+# Mode A (Default): Cluster-wide Mutating Admission Webhook Injector (paxiom.org/x402-sidecar: "true")
+webhook:
+  enabled: true
+  replicaCount: 2
+  port: 8443
+  # Safe rollout default: Ignore ensures Pod scheduling is never blocked if webhook pods are cycling.
+  # Switch to Fail once verified in strict production environments.
+  failurePolicy: Ignore
+  timeoutSeconds: 5
+  excludedNamespaces:
+    - kube-system
+    - kube-public
+    - kube-node-lease
+    - cert-manager
+  certManager:
+    # When false (default), Helm auto-generates and preserves a 10-year self-signed CA + server cert
+    # with zero external prerequisites. Set true to delegate TLS to cert-manager.
+    enabled: false
+    issuerRef:
+      name: ""
+      kind: ClusterIssuer
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 300m
+      memory: 192Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Mode B (Optional): Central Standalone x402 Gateway Deployment in front of an existing cluster Service
+# (e.g. vllm-project/production-stack router, KServe router, or Gateway API InferencePool)
+standaloneGateway:
+  enabled: false
+  replicaCount: 2
+  upstreamUrl: "http://vllm-router.default.svc.cluster.local:8000/v1/chat/completions"
+  upstreamBearerKey: ""
+  service:
+    type: ClusterIP
+    port: 8402
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: gpu.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 96Mi
+    limits:
+      cpu: 1000m
+      memory: 256Mi

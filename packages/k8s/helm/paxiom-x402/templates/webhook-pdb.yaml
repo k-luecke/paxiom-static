@@ -1,0 +1,14 @@
+{{- if and .Values.webhook.enabled .Values.webhook.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ printf "%s-webhook" (include "paxiom-x402.fullname" .) }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.webhook.podDisruptionBudget.minAvailable | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "paxiom-x402.webhookSelectorLabels" . | nindent 6 }}
+{{- end }}

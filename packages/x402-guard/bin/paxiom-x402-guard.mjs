@@ -19,6 +19,7 @@ import {
   installCursorHook,
   generateClientConfigSnippet,
   preflightX402Endpoint,
+  startK8sMutatingWebhookServer,
   startLocalOpenAiX402Proxy,
   startNeocloudX402Sidecar,
   uninstallClaudeCodeHook,
@@ -218,7 +219,8 @@ Usage:
   npx @paxiom/x402-guard hook-run [--agent auto|claude|cursor] [--demo] [--fail-open]
   npx @paxiom/x402-guard inspect [--demo] [--intent "..."] [--untrusted "..."] [--tool-calls '[...]']
   npx @paxiom/x402-guard proxy [--port 4020] [--model paxiom/monad-1] [--max-usd 0.05] [--confidential]
-  npx @paxiom/x402-guard neocloud-sidecar --pay-to 0x... [--upstream http://127.0.0.1:8000/v1/chat/completions] [--port 8402]
+  npx @paxiom/x402-guard neocloud-sidecar --pay-to 0x... [--upstream http://127.0.0.1:8000/v1/chat/completions] [--port 8402] [--public-origin https://...] [--auto-register]
+  npx @paxiom/x402-guard k8s-webhook --tls-cert /etc/webhook/certs/tls.crt --tls-key /etc/webhook/certs/tls.key [--port 8443]
   npx @paxiom/x402-guard verify-rollup <https://api.paxiom.org/v1/partner/rollup?brokerId=... | ./rollup.json> [--rollup-key <key>]
   npx @paxiom/x402-guard print-config [--target openclaw|cline|continue|env] [--port 4020]
   npx @paxiom/x402-guard init-wallet [--wallet ~/.paxiom/agent-wallet.json]
@@ -363,6 +365,9 @@ Usage:
     let gpuTeeAttested = process.env.GPU_TEE_ATTESTED === 'true';
     let hardwareMode = process.env.HARDWARE_MODE ? String(process.env.HARDWARE_MODE).trim() : null;
     let disclosureMode = String(process.env.DISCLOSURE_MODE || 'full').trim();
+    let publicOrigin = String(process.env.PUBLIC_ORIGIN || '').trim();
+    let autoRegister = process.env.PAXIOM_AUTO_REGISTER === 'true' || process.env.PAXIOM_AUTO_REGISTER === '1';
+    let paxiomApiUrl = String(process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL).trim();
     const leaseBearerKeys = String(process.env.LEASE_BEARER_KEYS || '')
       .split(',')
       .map((s) => s.trim())
@@ -386,6 +391,9 @@ Usage:
       else if (a === '--facilitator' && args[i + 1]) { facilitatorUrl = args[i + 1]; i += 1; }
       else if (a === '--hardware-mode' && args[i + 1]) { hardwareMode = args[i + 1]; i += 1; }
       else if ((a === '--disclosure' || a === '--disclosure-mode') && args[i + 1]) { disclosureMode = args[i + 1]; i += 1; }
+      else if (a === '--public-origin' && args[i + 1]) { publicOrigin = args[i + 1]; i += 1; }
+      else if (a === '--api-url' && args[i + 1]) { paxiomApiUrl = args[i + 1]; i += 1; }
+      else if (a === '--auto-register') { autoRegister = true; }
       else if (a === '--gpu-tee') { gpuTeeAttested = true; }
     }
 
@@ -409,7 +417,10 @@ Usage:
       pricePerCallAtomic,
       leaseBearerKeys,
       facilitatorUrl,
-      disclosureMode
+      disclosureMode,
+      publicOrigin,
+      autoRegister,
+      paxiomApiUrl
     });
     const haltSidecar = () => {
       started.close().then(() => process.exit(0));
@@ -431,9 +442,102 @@ Usage:
       hardwareMode: manifest.hardwareMode,
       payTo: manifest.payment.payTo,
       pricePerCallAtomic: manifest.payment.pricePerCallAtomic,
-      leaseBearerKeysConfigured: leaseBearerKeys.length
+      leaseBearerKeysConfigured: leaseBearerKeys.length,
+      autoRegister: Boolean(autoRegister && publicOrigin),
+      publicOrigin: publicOrigin || null
     }, null, 2));
     return;
+  }
+
+  if (cmd === 'k8s-webhook') {
+    let host = String(process.env.HOST || '0.0.0.0').trim();
+    let port = Number(process.env.PORT || 8443);
+    let tlsCertPath = String(process.env.TLS_CERT_FILE || '/etc/webhook/certs/tls.crt').trim();
+    let tlsKeyPath = String(process.env.TLS_KEY_FILE || '/etc/webhook/certs/tls.key').trim();
+    let sidecarImage = String(process.env.SIDECAR_IMAGE || `ghcr.io/k-luecke/paxiom-x402-guard:${GUARD_VERSION}`).trim();
+    let imagePullPolicy = String(process.env.SIDECAR_IMAGE_PULL_POLICY || 'IfNotPresent').trim();
+    let payTo = String(process.env.DEFAULT_PAY_TO || process.env.PAY_TO || '').trim();
+    let priceAtomic = String(process.env.DEFAULT_PRICE_ATOMIC || '5000').trim();
+    let models = String(process.env.DEFAULT_MODELS || 'Qwen/Qwen3-32B-AWQ').trim();
+    let operatorEntity = String(process.env.DEFAULT_OPERATOR_ENTITY || 'k8s-neocloud-node').trim();
+    let regionZone = String(process.env.DEFAULT_REGION_ZONE || 'us-central').trim();
+    let country = String(process.env.DEFAULT_COUNTRY || 'US').trim();
+    let disclosureMode = String(process.env.DEFAULT_DISCLOSURE_MODE || 'zero_topology').trim();
+    let hardwareMode = String(process.env.DEFAULT_HARDWARE_MODE || 'gateway_tee_only').trim();
+    let facilitatorUrl = String(process.env.DEFAULT_FACILITATOR_URL || 'https://facilitator.payai.network').trim();
+    let leaseSecretName = String(process.env.DEFAULT_LEASE_SECRET_NAME || '').trim();
+    let leaseSecretKey = String(process.env.DEFAULT_LEASE_SECRET_KEY || 'LEASE_BEARER_KEYS').trim();
+    let publicOrigin = String(process.env.DEFAULT_PUBLIC_ORIGIN || '').trim();
+    let autoRegister = process.env.DEFAULT_AUTO_REGISTER === 'true' || process.env.DEFAULT_AUTO_REGISTER === '1';
+    let nativeSidecar = process.env.NATIVE_SIDECAR !== 'false';
+    let paxiomApiUrl = String(process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL).trim();
+
+    for (let i = 1; i < args.length; i += 1) {
+      const a = args[i];
+      if (a === '--host' && args[i + 1]) { host = args[i + 1]; i += 1; }
+      else if (a === '--port' && args[i + 1]) { port = Number(args[i + 1]); i += 1; }
+      else if (a === '--tls-cert' && args[i + 1]) { tlsCertPath = args[i + 1]; i += 1; }
+      else if (a === '--tls-key' && args[i + 1]) { tlsKeyPath = args[i + 1]; i += 1; }
+      else if (a === '--sidecar-image' && args[i + 1]) { sidecarImage = args[i + 1]; i += 1; }
+      else if (a === '--pay-to' && args[i + 1]) { payTo = args[i + 1]; i += 1; }
+      else if (a === '--price-atomic' && args[i + 1]) { priceAtomic = args[i + 1]; i += 1; }
+      else if (a === '--models' && args[i + 1]) { models = args[i + 1]; i += 1; }
+      else if (a === '--operator' && args[i + 1]) { operatorEntity = args[i + 1]; i += 1; }
+      else if (a === '--region' && args[i + 1]) { regionZone = args[i + 1]; i += 1; }
+      else if (a === '--country' && args[i + 1]) { country = args[i + 1]; i += 1; }
+      else if (a === '--disclosure-mode' && args[i + 1]) { disclosureMode = args[i + 1]; i += 1; }
+      else if (a === '--hardware-mode' && args[i + 1]) { hardwareMode = args[i + 1]; i += 1; }
+      else if (a === '--facilitator' && args[i + 1]) { facilitatorUrl = args[i + 1]; i += 1; }
+      else if (a === '--lease-secret-name' && args[i + 1]) { leaseSecretName = args[i + 1]; i += 1; }
+      else if (a === '--public-origin' && args[i + 1]) { publicOrigin = args[i + 1]; i += 1; }
+      else if (a === '--api-url' && args[i + 1]) { paxiomApiUrl = args[i + 1]; i += 1; }
+      else if (a === '--auto-register') { autoRegister = true; }
+      else if (a === '--legacy-container') { nativeSidecar = false; }
+    }
+
+    const started = await startK8sMutatingWebhookServer({
+      host,
+      port,
+      tlsCertPath,
+      tlsKeyPath,
+      sidecarImage,
+      imagePullPolicy,
+      payTo,
+      priceAtomic,
+      models,
+      operatorEntity,
+      regionZone,
+      country,
+      disclosureMode,
+      hardwareMode,
+      facilitatorUrl,
+      leaseSecretName,
+      leaseSecretKey,
+      publicOrigin,
+      autoRegister,
+      nativeSidecar,
+      paxiomApiUrl
+    });
+
+    const haltWebhook = () => {
+      started.close().then(() => process.exit(0));
+    };
+    process.on('SIGINT', haltWebhook);
+    process.on('SIGTERM', haltWebhook);
+
+    console.log(JSON.stringify({
+      ok: true,
+      event: 'paxiom_k8s_webhook_listening',
+      version: GUARD_VERSION,
+      listen: `${started.scheme}://${started.host}:${started.port}`,
+      mutateUrl: started.mutateUrl,
+      healthUrl: started.healthUrl,
+      sidecarImage,
+      nativeSidecar,
+      defaultDisclosureMode: disclosureMode,
+      defaultPayToConfigured: Boolean(payTo)
+    }, null, 2));
+    await new Promise(() => {});
   }
 
   if (cmd === 'proxy') {

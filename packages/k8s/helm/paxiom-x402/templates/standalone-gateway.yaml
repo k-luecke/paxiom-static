@@ -1,0 +1,162 @@
+{{- if .Values.standaloneGateway.enabled }}
+{{- $fullname := include "paxiom-x402.fullname" . -}}
+{{- $leaseSecret := include "paxiom-x402.leaseSecretName" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ printf "%s-gateway" $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+    {{- include "paxiom-x402.gatewaySelectorLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.standaloneGateway.replicaCount | default 2 }}
+  selector:
+    matchLabels:
+      {{- include "paxiom-x402.gatewaySelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "paxiom-x402.labels" . | nindent 8 }}
+        {{- include "paxiom-x402.gatewaySelectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: paxiom-gateway
+          image: {{ include "paxiom-x402.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - "neocloud-sidecar"
+          ports:
+            - name: http-x402
+              containerPort: {{ .Values.standaloneGateway.service.port | default 8402 }}
+              protocol: TCP
+          env:
+            - name: HOST
+              value: "0.0.0.0"
+            - name: PORT
+              value: {{ (.Values.standaloneGateway.service.port | default 8402) | quote }}
+            - name: UPSTREAM_VLLM_URL
+              value: {{ .Values.standaloneGateway.upstreamUrl | quote }}
+            - name: UPSTREAM_BEARER_KEY
+              value: {{ .Values.standaloneGateway.upstreamBearerKey | quote }}
+            - name: PAY_TO
+              value: {{ required "defaults.payTo is required when standaloneGateway.enabled=true" .Values.defaults.payTo | quote }}
+            - name: PRICE_ATOMIC
+              value: {{ .Values.defaults.priceAtomic | quote }}
+            - name: SUPPORTED_MODELS
+              value: {{ .Values.defaults.models | quote }}
+            - name: OPERATOR_ENTITY
+              value: {{ .Values.defaults.operatorEntity | quote }}
+            - name: REGION_ZONE
+              value: {{ .Values.defaults.regionZone | quote }}
+            - name: COUNTRY
+              value: {{ .Values.defaults.country | quote }}
+            - name: DISCLOSURE_MODE
+              value: {{ .Values.defaults.disclosureMode | quote }}
+            - name: HARDWARE_MODE
+              value: {{ .Values.defaults.hardwareMode | quote }}
+            - name: FACILITATOR_URL
+              value: {{ .Values.defaults.facilitatorUrl | quote }}
+            {{- if .Values.clearinghouse.publicOrigin }}
+            - name: PUBLIC_ORIGIN
+              value: {{ .Values.clearinghouse.publicOrigin | quote }}
+            {{- end }}
+            {{- if and .Values.clearinghouse.autoRegister .Values.clearinghouse.publicOrigin }}
+            - name: PAXIOM_AUTO_REGISTER
+              value: "true"
+            - name: PAXIOM_API_URL
+              value: {{ (.Values.clearinghouse.apiUrl | default "https://api.paxiom.org") | quote }}
+            {{- end }}
+            {{- if $leaseSecret }}
+            - name: LEASE_BEARER_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $leaseSecret }}
+                  key: {{ .Values.leaseAuth.secretKey | default "LEASE_BEARER_KEYS" }}
+                  optional: true
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /.well-known/paxiom-neocloud.json
+              port: {{ .Values.standaloneGateway.service.port | default 8402 }}
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.standaloneGateway.service.port | default 8402 }}
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.standaloneGateway.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-gateway" $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.standaloneGateway.service.type | default "ClusterIP" }}
+  ports:
+    - name: http-x402
+      port: {{ .Values.standaloneGateway.service.port | default 8402 }}
+      targetPort: http-x402
+      protocol: TCP
+  selector:
+    {{- include "paxiom-x402.gatewaySelectorLabels" . | nindent 4 }}
+{{- if .Values.standaloneGateway.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ printf "%s-gateway" $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+  {{- with .Values.standaloneGateway.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.standaloneGateway.ingress.className }}
+  ingressClassName: {{ .Values.standaloneGateway.ingress.className }}
+  {{- end }}
+  {{- if .Values.standaloneGateway.ingress.tls }}
+  tls:
+    {{- toYaml .Values.standaloneGateway.ingress.tls | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.standaloneGateway.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType | default "Prefix" }}
+            backend:
+              service:
+                name: {{ printf "%s-gateway" $fullname }}
+                port:
+                  number: {{ $.Values.standaloneGateway.service.port | default 8402 }}
+          {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

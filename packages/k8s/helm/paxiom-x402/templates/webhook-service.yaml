@@ -1,0 +1,18 @@
+{{- if .Values.webhook.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-webhook" (include "paxiom-x402.fullname" .) }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: https
+      port: 443
+      targetPort: https-webhook
+      protocol: TCP
+  selector:
+    {{- include "paxiom-x402.webhookSelectorLabels" . | nindent 4 }}
+{{- end }}

@@ -152,6 +152,10 @@ export function createNeocloudX402Sidecar({
   receiptPrivateKeyPem = null,
   receiptKeyId = null,
   disclosureMode = 'full',
+  publicOrigin = '',
+  autoRegister = false,
+  paxiomApiUrl = 'https://api.paxiom.org',
+  attestationRefreshMs = 45 * 60 * 1000,
   fetchImpl = globalThis.fetch,
   maxBodyBytes = 2 * 1024 * 1024,
   upstreamTimeoutMs = 90_000
@@ -160,6 +164,17 @@ export function createNeocloudX402Sidecar({
   const cleanFacilitatorUrl = facilitatorUrl
     ? assertSafeUpstreamUrl(facilitatorUrl, 'facilitatorUrl', { requireHttpsNonLoopback: true }).replace(/\/+$/, '')
     : null;
+  const cleanPaxiomApiUrl = paxiomApiUrl
+    ? assertSafeUpstreamUrl(paxiomApiUrl, 'paxiomApiUrl', { requireHttpsNonLoopback: true }).replace(/\/+$/, '')
+    : 'https://api.paxiom.org';
+  let cleanPublicOrigin = '';
+  if (String(publicOrigin || '').trim()) {
+    const parsedOriginUrl = new URL(assertSafeUpstreamUrl(publicOrigin, 'publicOrigin', { requireHttpsNonLoopback: true }));
+    if (parsedOriginUrl.pathname !== '/' || parsedOriginUrl.search || parsedOriginUrl.hash) {
+      throw new Error('neocloud_sidecar_invalid: publicOrigin must be a bare https://host[:port] origin');
+    }
+    cleanPublicOrigin = parsedOriginUrl.origin.toLowerCase();
+  }
 
   const rawPayTo = String(payTo || '').trim();
   if (!/^0x[0-9a-fA-F]{40}$/.test(rawPayTo) || /^0x0{40}$/i.test(rawPayTo)) {
@@ -225,6 +240,81 @@ export function createNeocloudX402Sidecar({
     totalInvalidSigBlocks: 0,
     totalSettledAtomic: 0n
   };
+  const attestationState = {
+    enabled: Boolean(autoRegister && cleanPublicOrigin),
+    publicOrigin: cleanPublicOrigin || null,
+    registered: false,
+    tier: null,
+    attestationToken: '',
+    expiresAt: null,
+    lastRenewedAt: null,
+    lastError: null
+  };
+
+  async function renewPaxiomAttestation() {
+    if (!cleanPublicOrigin || sidecarZeroized || !privateKeyObj) {
+      return { ok: false, reason: 'public_origin_not_configured' };
+    }
+    const tsIso = new Date().toISOString();
+    const canonicalProof = canonicalizeJcs({
+      action: 'paxiom.attestation.renew.v0',
+      origin: cleanPublicOrigin,
+      payTo: cleanPayToChecksum,
+      timestamp: tsIso
+    });
+    const proofSignature = crypto
+      .sign(null, Buffer.from(canonicalProof, 'utf8'), privateKeyObj)
+      .toString('base64');
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10_000);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    try {
+      const res = await fetchImpl(`${cleanPaxiomApiUrl}/v1/attestation/renew`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          'user-agent': `paxiom-neocloud-x402-sidecar/${GUARD_VERSION}`
+        },
+        redirect: 'error',
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          origin: cleanPublicOrigin,
+          payTo: cleanPayToChecksum,
+          keyId: resolvedKeyId,
+          timestamp: tsIso,
+          proofSignature,
+          networks: ['eip155:8453']
+        })
+      });
+      const text = await res.text();
+      let doc = {};
+      try { doc = JSON.parse(text); } catch { /* ignore */ }
+      if (res.status !== 200 || !doc.ok || !doc.attestationToken) {
+        const reason = doc?.error?.code || `http_${res.status}`;
+        attestationState.lastError = reason;
+        return { ok: false, status: res.status, reason };
+      }
+      attestationState.registered = true;
+      attestationState.attestationToken = String(doc.attestationToken);
+      attestationState.tier = doc.tier || 'unverified';
+      attestationState.expiresAt = doc.expiresAt || null;
+      attestationState.lastRenewedAt = tsIso;
+      attestationState.lastError = null;
+      return {
+        ok: true,
+        tier: attestationState.tier,
+        expiresAt: attestationState.expiresAt,
+        attestationToken: attestationState.attestationToken
+      };
+    } catch (err) {
+      attestationState.lastError = String(err?.message || 'attestation_renew_failed');
+      return { ok: false, reason: attestationState.lastError };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   function rememberUsedNonce(nonceKey) {
     if (usedNonces.size >= MAX_REPLAY_CACHE_ENTRIES) {
@@ -530,6 +620,15 @@ export function createNeocloudX402Sidecar({
         regionZone: resolvedZone,
         gridZone: resolvedZone,
         hardwareMode: resolvedHwMode,
+        attestation: {
+          enabled: attestationState.enabled,
+          publicOrigin: attestationState.publicOrigin,
+          registered: attestationState.registered,
+          tier: attestationState.tier,
+          expiresAt: attestationState.expiresAt,
+          lastRenewedAt: attestationState.lastRenewedAt,
+          lastError: attestationState.lastError
+        },
         stats: {
           ...stats,
           totalSettledAtomic: stats.totalSettledAtomic.toString()
@@ -609,7 +708,8 @@ export function createNeocloudX402Sidecar({
         res.writeHead(402, {
           'content-type': 'application/json; charset=utf-8',
           'payment-required': b64,
-          'cache-control': 'no-store'
+          'cache-control': 'no-store',
+          ...(attestationState.attestationToken ? { 'x-paxiom-attestation': attestationState.attestationToken } : {})
         });
         return res.end(JSON.stringify(challenge));
       }
@@ -688,6 +788,7 @@ export function createNeocloudX402Sidecar({
           'x-paxiom-neocloud-receipt': ncReceipt,
           'x-paxiom-hardware-mode': resolvedHwMode,
           'x-paxiom-grid-zone': resolvedZone,
+          ...(attestationState.attestationToken ? { 'x-paxiom-attestation': attestationState.attestationToken } : {}),
           ...(paymentRespHeader ? { 'payment-response': paymentRespHeader } : {})
         });
         const nodeStream = typeof upRes.body.getReader === 'function'
@@ -742,6 +843,7 @@ export function createNeocloudX402Sidecar({
         'x-paxiom-neocloud-receipt': ncReceipt,
         'x-paxiom-hardware-mode': resolvedHwMode,
         'x-paxiom-grid-zone': resolvedZone,
+        ...(attestationState.attestationToken ? { 'x-paxiom-attestation': attestationState.attestationToken } : {}),
         ...(paymentRespHeader ? { 'payment-response': paymentRespHeader } : {})
       });
       return res.end(finalBodyText);
@@ -779,6 +881,8 @@ export function createNeocloudX402Sidecar({
     handleHttp,
     buildManifest,
     buildWellKnownKeys,
+    renewPaxiomAttestation,
+    getAttestationStatus: () => ({ ...attestationState }),
     zeroizeRamSecrets,
     isZeroized: () => sidecarZeroized,
     receiptKeyId: resolvedKeyId,
@@ -798,6 +902,17 @@ export async function startNeocloudX402Sidecar({
     sidecar.server.once('error', reject);
     sidecar.server.listen(Number(port), host, resolve);
   });
+  let refreshTimer = null;
+  if (sidecarOptions.autoRegister && sidecarOptions.publicOrigin) {
+    const refreshMs = Math.max(60_000, Number(sidecarOptions.attestationRefreshMs) || 45 * 60 * 1000);
+    sidecar.renewPaxiomAttestation().catch(() => {});
+    refreshTimer = setInterval(() => {
+      sidecar.renewPaxiomAttestation().catch(() => {});
+    }, refreshMs);
+    if (refreshTimer && typeof refreshTimer.unref === 'function') {
+      refreshTimer.unref();
+    }
+  }
   const addr = sidecar.server.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : Number(port);
   const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
@@ -811,12 +926,16 @@ export async function startNeocloudX402Sidecar({
     keysUrl: `${baseUrl}/.well-known/x402-keys.json`,
     openAiBaseUrl: `${baseUrl}/v1`,
     close: () =>
-      new Promise((resolve) =>
+      new Promise((resolve) => {
+        if (refreshTimer) {
+          clearInterval(refreshTimer);
+          refreshTimer = null;
+        }
         sidecar.server.close(() => {
           sidecar.zeroizeRamSecrets();
           resolve();
-        })
-      )
+        });
+      })
   };
 }
 

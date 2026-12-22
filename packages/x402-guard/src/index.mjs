@@ -1417,3 +1417,13 @@ export {
   uninstallCursorHook,
   wrapToolWithPaxiomGuard
 } from './agent-hooks.mjs';
+
+export {
+  DEFAULT_SIDECAR_IMAGE,
+  PAXIOM_K8S_ANNOTATIONS,
+  PAXIOM_SIDECAR_CONTAINER_NAME,
+  buildSidecarContainerSpec,
+  buildSidecarInjectionPatch,
+  evaluateAdmissionReview,
+  startK8sMutatingWebhookServer
+} from './k8s-webhook.mjs';
