@@ -3817,7 +3817,7 @@ export function createHandler({
           200,
           {
             ok: true,
-            model: upJson.model || 'paxiom/monad-1',
+            model: 'paxiom/monad-1',
             content,
             usage: upJson.usage || null,
             latencyMs,
