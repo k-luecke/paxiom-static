@@ -33,8 +33,8 @@ jobs:
           fi
           # 2. Executable <script> tags are forbidden on every HTML file EXCEPT ./verify.html and ./cloud.html (audit I-3).
           #    Pure non-executable Schema.org JSON-LD (<script type="application/ld+json">) is permitted.
-          if grep -rEn --include='*.html' --exclude='verify.html' --exclude='cloud.html' '<script(\s[^>]*)?>' . | grep -vE ':<script type="application/ld\+json">$'; then
-            echo "::error::Unexpected <script> tag outside verify.html / cloud.html - see audit/I-3."
+          if grep -rEn --include='*.html' --exclude='verify.html' --exclude='cloud.html' --exclude='exchange.html' '<script(\s[^>]*)?>' . | grep -vE ':<script type="application/ld\+json">$'; then
+            echo "::error::Unexpected <script> tag outside verify.html / cloud.html / exchange.html - see audit/I-3."
             exit 1
           fi
           # 3. verify.html must enforce CSP connect-src 'none' + script-src 'self' and load ONLY /verify-inspector.mjs.
@@ -51,6 +51,14 @@ jobs:
           CLOUD_CSP=$(grep -Ec "script-src 'self'; connect-src https://api\.paxiom\.org;" ./cloud.html || true)
           if [ "$CLOUD_SCRIPTS" -ne 1 ] || [ "$CLOUD_MODULE" -ne 1 ] || [ "$CLOUD_CSP" -ne 1 ]; then
             echo "::error::cloud.html must carry exactly one external module script (/wallet-checkout.mjs) and CSP connect-src https://api.paxiom.org."
+            exit 1
+          fi
+          # 5. exchange.html must enforce CSP script-src 'self' + connect-src https://api.paxiom.org and load ONLY /exchange.mjs.
+          EXCH_SCRIPTS=$(grep -Ec '<script' ./exchange.html || true)
+          EXCH_MODULE=$(grep -Ec '^<script type="module" src="/exchange\.mjs"></script>$' ./exchange.html || true)
+          EXCH_CSP=$(grep -Ec "script-src 'self'; connect-src https://api\.paxiom\.org;" ./exchange.html || true)
+          if [ "$EXCH_SCRIPTS" -ne 1 ] || [ "$EXCH_MODULE" -ne 1 ] || [ "$EXCH_CSP" -ne 1 ]; then
+            echo "::error::exchange.html must carry exactly one external module script (/exchange.mjs) and CSP connect-src https://api.paxiom.org."
             exit 1
           fi
       - name: Validate & test @paxiom/receipts (Node, runtime & Python)
