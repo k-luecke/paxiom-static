@@ -1,0 +1,79 @@
+# Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
+#
+# Prime Intellect & Hyperbolic Bare-Metal Docker Compose Stack
+#
+# Isolates vLLM inside an internal-only Docker network (zero host port bindings on vLLM)
+# and exposes only the fail-dark Paxiom x402 sidecar on port 8402.
+#
+# Usage:
+#   PAY_TO=0xYourBaseUsdcWallet LEASE_BEARER_KEYS=lease_live_key_01 \
+#     docker compose -f prime-intellect-docker-compose.yml up -d
+
+services:
+  vllm:
+    image: vllm/vllm-openai:v0.7.3
+    command:
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8000"
+      - "--model"
+      - "${VLLM_MODEL:-Qwen/Qwen3-32B-AWQ}"
+      - "--enable-prefix-caching"
+    ipc: host
+    ulimits:
+      core: 0
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks:
+      - vllm_internal
+    restart: unless-stopped
+
+  paxiom-sidecar:
+    image: node:22-alpine
+    command:
+      - "npx"
+      - "-y"
+      - "@paxiom/x402-guard@0.9.5"
+      - "neocloud-sidecar"
+    depends_on:
+      - vllm
+    ports:
+      - "${SIDECAR_BIND_HOST:-0.0.0.0}:8402:8402"
+    ulimits:
+      core: 0
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8402"
+      UPSTREAM_VLLM_URL: "http://vllm:8000/v1/chat/completions"
+      PAY_TO: "${PAY_TO:?Set PAY_TO to your Base Mainnet 0x USDC address}"
+      LEASE_BEARER_KEYS: "${LEASE_BEARER_KEYS:-}"
+      OPERATOR_ENTITY: "${OPERATOR_ENTITY:-prime-intellect-gpu-node}"
+      REGION_ZONE: "${REGION_ZONE:-us-central}"
+      COUNTRY: "${COUNTRY:-US}"
+      SUPPORTED_MODELS: "${VLLM_MODEL:-Qwen/Qwen3-32B-AWQ}"
+      HARDWARE_MODE: "${HARDWARE_MODE:-gateway_tee_only}"
+      DISCLOSURE_MODE: "${DISCLOSURE_MODE:-zero_topology}"
+      PRICE_ATOMIC: "${PRICE_ATOMIC:-5000}"
+      FACILITATOR_URL: "${FACILITATOR_URL:-https://facilitator.payai.network}"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8402/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - vllm_internal
+      - public_egress
+    restart: unless-stopped
+
+networks:
+  vllm_internal:
+    internal: true
+  public_egress: {}

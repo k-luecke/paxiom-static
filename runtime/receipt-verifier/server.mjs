@@ -1643,6 +1643,7 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
       for (const preserveName of [
         'allow',
         'cache-control',
+        'content-disposition',
         'content-security-policy',
         'etag',
         'payment-receipt',

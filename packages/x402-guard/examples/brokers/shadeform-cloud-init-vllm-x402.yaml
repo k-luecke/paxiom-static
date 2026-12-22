@@ -1,0 +1,77 @@
+#cloud-config
+# Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
+#
+# Shadeform Multi-Cloud GPU Boot Template (cloud-init + Fail-Dark Paxiom x402 Sidecar)
+#
+# Compatible with Shadeform API (POST https://api.shadeform.ai/v1/instances/create) and
+# Shadeform MCP server (launch_instance) across 30+ GPU cloud providers.
+#
+# Example launch with Shadeform API:
+#   B64_SCRIPT=$(base64 -w0 shadeform-cloud-init-vllm-x402.yaml)
+#   curl -fsSL -X POST "https://api.shadeform.ai/v1/instances/create" \
+#     -H "X-API-KEY: $SHADEFORM_API_KEY" \
+#     -H "Content-Type: application/json" \
+#     -d "{
+#       \"cloud\": \"hyperstack\",
+#       \"region\": \"us-1\",
+#       \"shade_instance_type\": \"H100_sxm5\",
+#       \"shade_cloud\": true,
+#       \"name\": \"paxiom-x402-h100\",
+#       \"launch_configuration\": {
+#         \"type\": \"script\",
+#         \"script_configuration\": { \"base64_script\": \"$B64_SCRIPT\" }
+#       }
+#     }"
+
+write_files:
+  - path: /etc/paxiom/sidecar.env
+    permissions: "0600"
+    owner: root:root
+    content: |
+      HOST=0.0.0.0
+      PORT=8402
+      UPSTREAM_VLLM_URL=http://127.0.0.1:8000/v1/chat/completions
+      PAY_TO=0xYourBaseUsdcTreasuryWalletAddress00000000
+      LEASE_BEARER_KEYS=lease_live_replace_me_01
+      OPERATOR_ENTITY=shadeform-multicloud-node
+      REGION_ZONE=us-central
+      COUNTRY=US
+      SUPPORTED_MODELS=Qwen/Qwen3-32B-AWQ
+      HARDWARE_MODE=gateway_tee_only
+      DISCLOSURE_MODE=zero_topology
+      PRICE_ATOMIC=5000
+      FACILITATOR_URL=https://facilitator.payai.network
+
+  - path: /etc/systemd/system/paxiom-neocloud-sidecar.service
+    permissions: "0644"
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Paxiom Fail-Dark x402 Neocloud Sidecar
+      After=network-online.target docker.service
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      EnvironmentFile=/etc/paxiom/sidecar.env
+      ExecStart=/usr/bin/npx -y @paxiom/x402-guard@0.9.5 neocloud-sidecar
+      Restart=always
+      RestartSec=3
+      LimitCORE=0
+      NoNewPrivileges=true
+      PrivateTmp=true
+      ProtectSystem=strict
+      ReadOnlyPaths=/etc/paxiom
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - swapoff -a
+  - sysctl -w fs.suid_dumpable=0
+  - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  - apt-get install -y nodejs
+  - docker run -d --restart always --gpus all --ipc=host --ulimit core=0 -p 127.0.0.1:8000:8000 --name vllm-loopback vllm/vllm-openai:v0.7.3 --model Qwen/Qwen3-32B-AWQ --enable-prefix-caching
+  - npx -y @paxiom/x402-guard@0.9.5 --help >/dev/null
+  - systemctl daemon-reload
+  - systemctl enable --now paxiom-neocloud-sidecar.service

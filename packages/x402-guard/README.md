@@ -1,6 +1,6 @@
 [![k-luecke/paxiom-static MCP server](https://glama.ai/mcp/servers/k-luecke/paxiom-static/badges/score.svg)](https://glama.ai/mcp/servers/k-luecke/paxiom-static)
 
-# `@paxiom/x402-guard` (`v0.7.0`)
+# `@paxiom/x402-guard` (`v0.9.5`)
 
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-k-luecke-paxiom-static-ebdc81cf/badge.svg)](https://www.tensorblock.co/mcp/servers/github-k-luecke-paxiom-static-ebdc81cf)
 
@@ -59,7 +59,7 @@ Zero-dependency Node.js (`>= 20`) `AMD SEV-SNP` prompt-injection firewall, `Clau
 
 > **Python SDK Available (`v0.9.5`):** `pip install paxiom-x402-guard` provides `@paxiom_guard_tool` (sync + async for OpenAI Agents SDK, FastAPI, PydanticAI), `guard_langchain_tools` (LangChain / LangGraph), `Claude Code` & `Cursor` hook installers, dual-silicon `AMD SEV-SNP` + `AWS NitroTPM` offline measured-boot verification, `paxiom.enclave-seal.v2` destination-bound sealing, `verify_broker_interval_witness_offline` for GPU SPV / RVI rollup audits, and `x402` wire preflight for Python (`>= 3.10`) with zero required dependencies.
 
-> **60-Second GPU Broker & Neocloud `x402` Seller Sidecar + Offline Lender / RVI Witness Verifier (`v0.9.5`):** `npx -y @paxiom/x402-guard neocloud-sidecar --pay-to 0xYourBaseUsdcAddress --upstream http://127.0.0.1:8000/v1/chat/completions` wraps any local `vLLM` or `SGLang` node with dual-mode committed lease bearer passthrough (`$0` x402 overhead via `LEASE_BEARER_KEYS`) + idle-capacity `x402 v2` Base USDC settlement, self-describing `/.well-known/paxiom-neocloud.json` discovery, and Ed25519 `paxiom.receipt.v0` proofs. SPV lenders and Residual Value Insurance (`RVI`) underwriters verify live `O(k)` Merkle interval witness rollups (`DOI: 10.5281/zenodo.25503228`) offline via `npx -y @paxiom/x402-guard verify-rollup "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true" --rollup-key pxr_demo_rvi_witness_2027_public_verify`.
+> **60-Second GPU Broker & Neocloud `x402` Seller Sidecar + Standardized RVI Bordereau Export (`v0.9.5`):** `npx -y @paxiom/x402-guard@0.9.5 neocloud-sidecar --pay-to 0xYourBaseUsdcAddress --upstream http://127.0.0.1:8000/v1/chat/completions --disclosure-mode zero_topology` wraps any local `vLLM` or `SGLang` node with dual-mode committed lease bearer passthrough (`$0` x402 overhead via `LEASE_BEARER_KEYS`) + idle-capacity `x402 v2` Base USDC settlement, self-describing `/.well-known/paxiom-neocloud.json` discovery, and Ed25519 `paxiom.receipt.v0` proofs. Ready-to-run Kubernetes, `cloud-init`, and Docker Compose templates for SF Compute, Shadeform, Prime Intellect, and Hyperbolic live in [`examples/brokers/`](./examples/brokers/). SPV lenders and Residual Value Insurance (`RVI`) underwriters pull 22-column UMR-keyed Collateral Performance Bordereau CSVs via `format=bordereau&umr=B0801RVI2027DEMO` and verify live `O(k)` Merkle interval witness rollups (`DOI: 10.5281/zenodo.25503228`) offline via `npx -y @paxiom/x402-guard@0.9.5 verify-rollup "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true" --rollup-key pxr_demo_rvi_witness_2027_public_verify`.
 
 ## Core Capabilities
 

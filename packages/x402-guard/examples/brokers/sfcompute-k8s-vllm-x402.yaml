@@ -1,0 +1,152 @@
+# Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
+#
+# SF Compute Sub-Hour Kubernetes Block Template (vLLM + Paxiom Fail-Dark x402 Sidecar)
+#
+# Turns any SF Compute H100 or H200 Kubernetes slice into a dual-mode endpoint:
+#   1. Committed lease callers (Authorization: Bearer <LEASE_KEY>) pass through at $0 x402 overhead
+#      with Ed25519 paxiom.receipt.v0 delivery proofs.
+#   2. Idle sub-hour block gaps clear EIP-3009 Base USDC x402 v2 agent requests automatically.
+#   3. Fail-dark posture: vLLM binds strictly to 127.0.0.1:8000 inside the pod, core dumps are
+#      disabled, and DISCLOSURE_MODE=zero_topology blinds cluster topology by default.
+#
+# Quickstart:
+#   kubectl apply -f sfcompute-k8s-vllm-x402.yaml
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: paxiom-broker-secrets
+type: Opaque
+stringData:
+  # Replace with your Base Mainnet USDC recipient wallet (0x...)
+  PAY_TO: "0xYourBaseUsdcTreasuryWalletAddress00000000"
+  # Comma-separated bearer keys for committed enterprise/broker lease traffic ($0 x402 fee)
+  LEASE_BEARER_KEYS: "lease_live_replace_me_01,lease_live_replace_me_02"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paxiom-vllm-x402-node
+  labels:
+    app: paxiom-vllm-x402-node
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: paxiom-vllm-x402-node
+  template:
+    metadata:
+      labels:
+        app: paxiom-vllm-x402-node
+    spec:
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi
+        - name: npm-cache
+          emptyDir: {}
+      containers:
+        - name: vllm-engine
+          image: vllm/vllm-openai:v0.7.3
+          args:
+            - "--host"
+            - "127.0.0.1"
+            - "--port"
+            - "8000"
+            - "--model"
+            - "Qwen/Qwen3-32B-AWQ"
+            - "--enable-prefix-caching"
+          resources:
+            limits:
+              nvidia.com/gpu: "1"
+            requests:
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+          securityContext:
+            allowPrivilegeEscalation: false
+
+        - name: paxiom-neocloud-sidecar
+          image: node:22-alpine
+          command:
+            - "npx"
+            - "-y"
+            - "@paxiom/x402-guard@0.9.5"
+            - "neocloud-sidecar"
+          ports:
+            - name: x402-http
+              containerPort: 8402
+              protocol: TCP
+          env:
+            - name: npm_config_cache
+              value: "/tmp/npm-cache"
+            - name: HOST
+              value: "0.0.0.0"
+            - name: PORT
+              value: "8402"
+            - name: UPSTREAM_VLLM_URL
+              value: "http://127.0.0.1:8000/v1/chat/completions"
+            - name: OPERATOR_ENTITY
+              value: "sfcompute-cluster-slice"
+            - name: REGION_ZONE
+              value: "us-west"
+            - name: COUNTRY
+              value: "US"
+            - name: SUPPORTED_MODELS
+              value: "Qwen/Qwen3-32B-AWQ"
+            - name: HARDWARE_MODE
+              value: "gateway_tee_only"
+            - name: DISCLOSURE_MODE
+              value: "zero_topology"
+            - name: PRICE_ATOMIC
+              value: "5000"
+            - name: FACILITATOR_URL
+              value: "https://facilitator.payai.network"
+            - name: PAY_TO
+              valueFrom:
+                secretKeyRef:
+                  name: paxiom-broker-secrets
+                  key: PAY_TO
+            - name: LEASE_BEARER_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: paxiom-broker-secrets
+                  key: LEASE_BEARER_KEYS
+          volumeMounts:
+            - name: npm-cache
+              mountPath: /tmp/npm-cache
+          readinessProbe:
+            httpGet:
+              path: /.well-known/paxiom-neocloud.json
+              port: 8402
+            initialDelaySeconds: 8
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8402
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paxiom-vllm-x402-svc
+spec:
+  type: ClusterIP
+  selector:
+    app: paxiom-vllm-x402-node
+  ports:
+    - name: x402-http
+      port: 8402
+      targetPort: 8402
+      protocol: TCP

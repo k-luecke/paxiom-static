@@ -888,29 +888,30 @@ app.add_middleware(
     </div>
 
     <details class="fold" style="margin-top:18px;">
-      <summary>Show 60-Second vLLM / SGLang x402 Sidecar Self-Onboarding &amp; Lender / RVI Rollup Commands</summary>
+      <summary>Show 60-Second vLLM / SGLang x402 Sidecar Templates &amp; RVI Bordereau CSV Export</summary>
       <div class="two-col" style="margin-top:12px;">
         <div class="col-block">
-          <h3>1. Wrap Any vLLM / SGLang Node (<code>$0</code> Lease + Spot <code>x402</code>)</h3>
+          <h3>1. Wrap Any Brokered GPU Node (<code>$0</code> Lease + Spot <code>x402</code>)</h3>
 <pre><span class="c"># Dual-mode: LEASE_BEARER_KEYS pass at $0 overhead; idle capacity clears Base USDC x402</span>
 LEASE_BEARER_KEYS="lease_key_1" \
-npx -y @paxiom/x402-guard neocloud-sidecar \
+npx -y @paxiom/x402-guard@0.9.5 neocloud-sidecar \
   --upstream http://127.0.0.1:8000/v1/chat/completions \
   --pay-to 0xYourBaseUsdcTreasury \
   --operator your-broker-or-neocloud \
-  --region us-central \
+  --disclosure-mode zero_topology \
   --models "Qwen/Qwen3-32B" \
   --price-atomic 5000 \
   --port 8402</pre>
+          <p style="font-size:12.5px;color:var(--muted);margin:6px 0 0;">Drop-in Kubernetes, <code>cloud-init</code>, and Docker Compose boot templates for SF Compute, Shadeform, Prime Intellect, and Hyperbolic: <a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard/examples/brokers" target="_blank" rel="noopener"><code>examples/brokers/</code></a></p>
         </div>
         <div class="col-block">
-          <h3>2. Verify Live Lender &amp; RVI Witness Rollups</h3>
-<pre><span class="c"># Pull live wash-free CSV rollup (5 real GPU/enclave calls, 1 blocked hijack, 0 prompts stored)</span>
-curl -fsSL "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&amp;format=csv&amp;includeWitness=true" \
+          <h3>2. Export Standardized RVI Bordereau CSV &amp; Verify Offline</h3>
+<pre><span class="c"># Pull 22-column RVI / Specialty Collateral Bordereau CSV keyed by policy UMR</span>
+curl -fsSL "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&amp;format=bordereau&amp;umr=B0801RVI2027DEMO" \
   -H "Authorization: Bearer pxr_demo_rvi_witness_2027_public_verify"
 
 <span class="c"># Zero-trust offline O(k) Merkle interval witness verification (zero_topology | facility_only | full)</span>
-npx -y @paxiom/x402-guard verify-rollup \
+npx -y @paxiom/x402-guard@0.9.5 verify-rollup \
   "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&amp;includeWitness=true" \
   --rollup-key pxr_demo_rvi_witness_2027_public_verify \
   --disclosure zero_topology</pre>
