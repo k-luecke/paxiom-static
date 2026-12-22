@@ -443,7 +443,30 @@ function resolveHostWitnessPublicKey(env = {}) {
   }
 }
 
+function resolveTrustedVpcAuthorityOrigin(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.username || parsed.password) return null;
+  const bareHost = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const isLoopback = bareHost === '127.0.0.1' || bareHost === 'localhost' || bareHost === '::1';
+  const isPrivateVpc =
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(bareHost) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(bareHost);
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && (isLoopback || isPrivateVpc))) {
+    return null;
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${cleanPath}`;
+}
+
 function resolveRemoteAuthorityApiOrigin(env = {}) {
+  const vpcUpstream = resolveTrustedVpcAuthorityOrigin(env && env.PAXIOM_AUTHORITY_UPSTREAM_URL);
+  if (vpcUpstream) return vpcUpstream;
   for (const candidate of [env.PAXIOM_AUTHORITY_UPSTREAM_URL, env.PAXIOM_API_URL, DEFAULT_PAXIOM_API_URL]) {
     if (typeof candidate === 'string' && candidate.trim()) {
       try {

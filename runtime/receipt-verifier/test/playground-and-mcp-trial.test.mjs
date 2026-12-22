@@ -83,7 +83,7 @@ test('Live zero-login Monad-1 playground, MCP first-call trial, pxm_live_ MCP ch
     keyStore,
     env: {
       PAXIOM_PUBLIC_INFERENCE_DISCOVERY_ENABLED: 'true',
-      PAXIOM_AUTHORITY_UPSTREAM_URL: 'https://authority.internal.paxiom.org',
+      PAXIOM_AUTHORITY_UPSTREAM_URL: 'http://172.31.24.10:8788',
       PAXIOM_ENCLAVE_RPC_TOKEN: meterSecret,
       TRUST_PROXY: 'true',
       RATE_LIMIT_MICRO_TRIAL_PER_MIN: '10',
