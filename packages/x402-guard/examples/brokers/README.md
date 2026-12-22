@@ -42,7 +42,7 @@ curl -fsSL http://127.0.0.1:8402/health | jq .
 
 ## 2. Insurance, SPV Debt & GPU RVI Underwriter Intake (`format=bordereau`)
 
-When brokered GPU nodes route through a Paxiom SEV-SNP authority desk (`paxiom-authority`), lenders and Lloyd's / specialty RVI coverholders can pull either a **cryptographic JSON interval witness** (`paxiom.interval-witness.v2`) or a standardized 22-column **Collateral Performance & Risk-Control Bordereau CSV** (`format=bordereau`) keyed by policy **Unique Market Reference (`UMR`)**:
+When brokered GPU nodes route through the Paxiom SEV-SNP clearing desk (`https://api.paxiom.org`), lenders and Lloyd's / specialty RVI coverholders can pull either a **cryptographic JSON interval witness** (`paxiom.interval-witness.v2`) or a standardized 22-column **Collateral Performance & Risk-Control Bordereau CSV** (`format=bordereau`) keyed by policy **Unique Market Reference (`UMR`)**:
 
 ```bash
 # 1. Pull standardized 22-column RVI / Specialty Bordereau CSV (keyed by UMR)

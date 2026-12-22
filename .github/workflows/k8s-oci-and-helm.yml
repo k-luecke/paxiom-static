@@ -49,7 +49,6 @@ jobs:
           IMAGE="ghcr.io/${OWNER_LC}/paxiom-x402-guard"
 
           echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
-          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; helm registry logout ghcr.io >/dev/null 2>&1 || true' EXIT
 
           docker run --privileged --rm tonistiigi/binfmt:qemu-v10.2.3 --install arm64
           docker buildx create --name paxiom-multiarch --driver docker-container --use
@@ -82,3 +81,9 @@ jobs:
           subject-name: ${{ steps.build.outputs.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+
+      - name: Logout registry credentials
+        if: always()
+        run: |
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          helm registry logout ghcr.io >/dev/null 2>&1 || true
