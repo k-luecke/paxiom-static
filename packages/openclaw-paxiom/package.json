@@ -1,6 +1,6 @@
 {
   "name": "@paxiom/openclaw-paxiom",
-  "version": "0.6.0",
+  "version": "0.9.5",
   "description": "Paxiom AMD SEV-SNP prompt-injection tool-call firewall and Monad-1 verified inference plugin for OpenClaw. Protect local shell/email/browser/wallet tools ($29/mo or $0.0005/scan) and route exact-token compute.",
   "license": "MIT",
   "author": "Kyle W. Luecke <kyle@paxiom.org> (https://paxiom.org)",
@@ -65,9 +65,9 @@
     "indirect-prompt-injection"
   ],
   "dependencies": {
-    "@paxiom/x402-guard": "^0.6.0"
+    "@paxiom/x402-guard": "^0.9.5"
   },
   "engines": {
-    "node": ">=18.19.0"
+    "node": ">=20.0.0"
   }
 }

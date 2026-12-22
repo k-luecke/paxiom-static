@@ -6,7 +6,7 @@ import {
 } from '@paxiom/x402-guard';
 
 export const PAXIOM_PLUGIN_ID = 'paxiom';
-export const PAXIOM_PLUGIN_VERSION = '0.6.0';
+export const PAXIOM_PLUGIN_VERSION = '0.9.5';
 export const DEFAULT_PROXY_PORT = 4020;
 
 export const PAXIOM_OPENCLAW_MODELS = Object.freeze([
@@ -319,7 +319,9 @@ export const plugin = {
             apiKey: configuredApiKey,
             privateKeyHex: configuredWalletKey,
             maxPerCallUsd,
-            verifyReceipts: true
+            verifyReceipts: true,
+            persistenceMode: String(pCfg.persistenceMode || '').trim(),
+            disclosureMode: String(pCfg.disclosureMode || '').trim()
           });
           if (api.logger && typeof api.logger.info === 'function') {
             api.logger.info(

@@ -57,6 +57,26 @@
         "type": "boolean",
         "default": true,
         "description": "Automatically inspect consequential OpenClaw tool calls against Paxiom AMD SEV-SNP causal taint confinement when apiKey is configured."
+      },
+      "persistenceMode": {
+        "type": "string",
+        "enum": [
+          "ephemeral_ram",
+          "commitments_only",
+          "sealed_journal"
+        ],
+        "default": "ephemeral_ram",
+        "description": "Consumer-selectable post-stop persistence posture (ephemeral_ram writes zero bytes to disk)."
+      },
+      "disclosureMode": {
+        "type": "string",
+        "enum": [
+          "zero_topology",
+          "facility_only",
+          "full"
+        ],
+        "default": "zero_topology",
+        "description": "Consumer-selectable attestation disclosure ceiling."
       }
     }
   },
