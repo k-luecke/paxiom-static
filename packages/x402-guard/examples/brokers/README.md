@@ -1,10 +1,10 @@
-# GPU Compute Broker & RVI Collateral Templates (`@paxiom/x402-guard@0.9.6`)
+# GPU Compute Broker & RVI Collateral Templates (`@paxiom/x402-guard@0.9.7`)
 
 Drop-in deployment templates that convert raw brokered GPU slices into dual-mode **Paxiom Fail-Dark Enterprise Leases + Base USDC `x402 v2` Spot Clearing** in under 60 seconds, with zero external npm dependencies and offline-verifiable interval witnesses.
 
 ## 0. Native Kubernetes Helm Chart & Zero-Touch Pod Annotation (`paxiom.org/x402-sidecar: "true"`)
 
-Install once per cluster (zero `cert-manager` prerequisite, pre-baked non-root OCI image `ghcr.io/k-luecke/paxiom-x402-guard:0.9.6` with `<80 ms` cold start and `0` runtime npm network calls), then annotate any existing `vLLM`, `SGLang`, `KServe`, or `Ray Serve` workload:
+Install once per cluster (zero `cert-manager` prerequisite, pre-baked non-root OCI image `ghcr.io/k-luecke/paxiom-x402-guard:0.9.7` with `<80 ms` cold start and `0` runtime npm network calls), then annotate any existing `vLLM`, `SGLang`, `KServe`, or `Ray Serve` workload:
 
 ```bash
 helm repo add paxiom https://paxiom.org/charts && helm repo update
@@ -23,6 +23,7 @@ Full Helm chart values & `clearinghouse.autoRegister` docs: [`packages/k8s/helm/
 
 | Marketplace / Environment | Template | Isolation & Fail-Dark Defaults |
 | :--- | :--- | :--- |
+| **Compute Exchange / STU Token Forwards** (6-month STU forward pools & heterogeneous bare-metal/TEE neoclouds) | [`compute-exchange-stu-blind-tee.yaml`](./compute-exchange-stu-blind-tee.yaml) | CUDA-Graph Hopper `CC-On` / Blackwell `TEE-IO` (zero `--enforce-eager` penalty), `ES384` NRAs EAT `eat_nonce` binding, 3-layer blind routing (`surrogate_anywhere`, `shatter_multi_provider`, `require_gpu_tee`), & `paxiom.stu.v1` `X-Paxiom-STU-Units` |
 | **SF Compute** (sub-hour Kubernetes H100/H200 blocks) | [`sfcompute-k8s-vllm-x402.yaml`](./sfcompute-k8s-vllm-x402.yaml) | `vLLM` bound to `127.0.0.1:8000` inside pod; sidecar on `:8402` with `DISCLOSURE_MODE=zero_topology` and dropped Linux capabilities |
 | **Shadeform** (30+ GPU clouds via `/v1/instances/create` or Shadeform MCP) | [`shadeform-cloud-init-vllm-x402.yaml`](./shadeform-cloud-init-vllm-x402.yaml) | `swapoff -a`, `fs.suid_dumpable=0`, `LimitCORE=0`, `127.0.0.1:8000` loopback `vLLM`, `0600` `/etc/paxiom/sidecar.env` |
 | **Prime Intellect & Hyperbolic** (bare-metal Docker GPU instances) | [`prime-intellect-docker-compose.yml`](./prime-intellect-docker-compose.yml) | `internal: true` Docker bridge hiding `vLLM` from host ports; `ulimits.core: 0`; sidecar exposed on `:8402` |

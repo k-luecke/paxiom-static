@@ -39,6 +39,8 @@ export const PAXIOM_K8S_ANNOTATIONS = Object.freeze({
   DISCLOSURE_MODE: 'paxiom.org/disclosure-mode',
   HARDWARE_MODE: 'paxiom.org/hardware-mode',
   GPU_TEE: 'paxiom.org/gpu-tee',
+  GPU_TEE_EAT_SECRET_NAME: 'paxiom.org/gpu-tee-eat-secret-name',
+  GPU_TEE_EAT_SECRET_KEY: 'paxiom.org/gpu-tee-eat-secret-key',
   FACILITATOR_URL: 'paxiom.org/facilitator-url',
   LEASE_SECRET_NAME: 'paxiom.org/lease-secret-name',
   LEASE_SECRET_KEY: 'paxiom.org/lease-secret-key',
@@ -146,6 +148,8 @@ export function buildSidecarContainerSpec({
   facilitatorUrl = 'https://facilitator.payai.network',
   leaseSecretName = '',
   leaseSecretKey = 'LEASE_BEARER_KEYS',
+  gpuTeeEatSecretName = '',
+  gpuTeeEatSecretKey = 'GPU_TEE_EAT_TOKEN',
   leaseSecretOptional = true,
   publicOrigin = '',
   autoRegister = false,
@@ -184,6 +188,18 @@ export function buildSidecarContainerSpec({
           name: leaseSecretName,
           key: leaseSecretKey || 'LEASE_BEARER_KEYS',
           optional: Boolean(leaseSecretOptional)
+        }
+      }
+    });
+  }
+  if (gpuTeeEatSecretName && K8S_DNS1123_NAME_RE.test(gpuTeeEatSecretName)) {
+    env.push({
+      name: 'GPU_TEE_EAT_TOKEN',
+      valueFrom: {
+        secretKeyRef: {
+          name: gpuTeeEatSecretName,
+          key: sanitizeEnvText(gpuTeeEatSecretKey, 'GPU_TEE_EAT_TOKEN', 64),
+          optional: true
         }
       }
     });

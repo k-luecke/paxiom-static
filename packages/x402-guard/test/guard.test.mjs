@@ -489,3 +489,80 @@ test('8. Local OpenAI-to-x402 Verified Proxy (startLocalOpenAiX402Proxy) creates
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('v0.9.7 Blind-Anywhere SDK: verifyGpuTeeAttestationBundle (ES384 NRAs EAT), STU normalizer, and sidecar eatNonceSha256', async () => {
+  const {
+    buildConsumerPrivacyPostureHeaders,
+    computeStandardizedTokenUnits,
+    createNeocloudX402Sidecar,
+    verifyGpuTeeAttestationBundle
+  } = await import('../src/index.mjs');
+
+  const hdrs = buildConsumerPrivacyPostureHeaders({
+    privacyProfile: 'gpu_tee_crown_jewel',
+    executionPosture: 'gpu_tee_verified',
+    blindRouting: 'surrogate_anywhere'
+  });
+  assert.equal(hdrs['x-paxiom-privacy-profile'], 'gpu_tee_crown_jewel');
+  assert.equal(hdrs['x-paxiom-execution-posture'], 'gpu_tee_verified');
+  assert.equal(hdrs['x-paxiom-blind-routing'], 'surrogate_anywhere');
+
+  const stu = computeStandardizedTokenUnits({ promptTokens: 400, completionTokens: 50, prefixWarmHit: true });
+  // 300 cached * 0.25 (75) + 100 uncached (100) + 50 * 3 (150) = 325
+  assert.equal(stu.standardizedTokenUnits, 325);
+
+  const nrasKp = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' });
+  const nrasPem = nrasKp.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const sc = createNeocloudX402Sidecar({
+    payTo: '0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3',
+    gpuTeeAttested: true,
+    hardwareMode: 'gpu_tee_verified',
+    disclosureMode: 'facility_only'
+  });
+  const mf = sc.buildManifest();
+  assert.equal(typeof mf.eatNonceSha256, 'string');
+  assert.equal(mf.eatNonceSha256.length, 64);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const hB64 = Buffer.from(JSON.stringify({ alg: 'ES384', typ: 'JWT' })).toString('base64url');
+  const makeJwt = (claims) => {
+    const cB64 = Buffer.from(JSON.stringify(claims)).toString('base64url');
+    const sig = crypto.sign('sha384', Buffer.from(`${hB64}.${cB64}`), { key: nrasKp.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+    return `${hB64}.${cB64}.${sig}`;
+  };
+
+  const validEat = makeJwt({
+    iat: nowSec - 10,
+    exp: nowSec + 900,
+    eat_nonce: mf.eatNonceSha256,
+    'x-nv-gpu-arch-check': 'BLACKWELL',
+    'x-nv-gpu-cc-mode': 'tee-io',
+    'x-nv-gpu-dbgstat': 'disabled-since-boot',
+    'x-nv-gpu-secboot': true,
+    'x-nv-gpu-measres': 'success'
+  });
+  const okVerdict = verifyGpuTeeAttestationBundle({
+    eatJwt: validEat,
+    trustedIssuerPublicKeys: [nrasPem],
+    expectedNonceSha256: mf.eatNonceSha256
+  });
+  assert.equal(okVerdict.valid, true);
+  assert.equal(okVerdict.arch, 'BLACKWELL');
+  assert.equal(okVerdict.ccMode, 'tee-io');
+
+  const devEat = makeJwt({
+    iat: nowSec - 10,
+    exp: nowSec + 900,
+    eat_nonce: mf.eatNonceSha256,
+    'x-nv-gpu-arch-check': 'HOPPER',
+    'x-nv-gpu-cc-mode': 'devtools',
+    'x-nv-gpu-dbgstat': 'disabled-since-boot',
+    'x-nv-gpu-secboot': true,
+    'x-nv-gpu-measres': 'success'
+  });
+  assert.equal(
+    verifyGpuTeeAttestationBundle({ eatJwt: devEat, trustedIssuerPublicKeys: [nrasPem] }).reason,
+    'gpu_tee_devtools_mode_rejected'
+  );
+  sc.zeroizeRamSecrets();
+});

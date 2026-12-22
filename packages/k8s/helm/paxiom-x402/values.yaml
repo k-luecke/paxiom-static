@@ -8,7 +8,7 @@ fullnameOverride: ""
 
 image:
   repository: ghcr.io/k-luecke/paxiom-x402-guard
-  tag: "0.9.6"
+  tag: "0.9.7"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

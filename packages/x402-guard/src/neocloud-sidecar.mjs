@@ -156,6 +156,8 @@ export function createNeocloudX402Sidecar({
   gridZone = '',
   country = 'US',
   gpuTeeAttested = false,
+  gpuTeeEatToken = '',
+  cudaGraphEnabled = true,
   hardwareMode = null,
   supportedModels = ['Qwen/Qwen3-32B'],
   payTo,
@@ -226,7 +228,9 @@ export function createNeocloudX402Sidecar({
   }
   const publicKeyPem = publicKeyObj.export({ type: 'spki', format: 'pem' }).toString();
   const publicKeyBase64 = Buffer.from(publicKeyObj.export({ format: 'jwk' }).x, 'base64url').toString('base64');
-  const resolvedKeyId = receiptKeyId || `neocloud-${crypto.createHash('sha256').update(publicKeyBase64, 'utf8').digest('hex').slice(0, 12)}`;
+  const eatNonceSha256 = crypto.createHash('sha256').update(publicKeyBase64, 'utf8').digest('hex');
+  const resolvedKeyId = receiptKeyId || `neocloud-${eatNonceSha256.slice(0, 12)}`;
+  const cleanGpuTeeEatToken = String(gpuTeeEatToken || '').replace(/[\r\n\0]/g, '').trim();
 
   const normalizedLeaseKeys = Array.isArray(leaseBearerKeys)
     ? leaseBearerKeys.map((k) => String(k || '').trim()).filter(Boolean)
@@ -502,6 +506,11 @@ export function createNeocloudX402Sidecar({
       ...buildPublicTopologyFields(),
       gpuTeeAttested: Boolean(gpuTeeAttested),
       hardwareMode: resolvedHwMode,
+      cudaGraphEnabled: Boolean(cudaGraphEnabled),
+      eatNonceSha256,
+      ...(cleanGpuTeeEatToken && sidecarDisclosureCeiling !== 'zero_topology'
+        ? { gpuTeeEatToken: cleanGpuTeeEatToken }
+        : {}),
       supportedModels: [...normalizedModels],
       wireFormat: 'x402_openai',
       payment: {
@@ -778,6 +787,7 @@ export function createNeocloudX402Sidecar({
           'content-type': 'application/json; charset=utf-8',
           'payment-required': b64,
           'cache-control': 'no-store',
+          ...(cleanGpuTeeEatToken && sidecarDisclosureCeiling !== 'zero_topology' ? { 'x-paxiom-gpu-tee-eat': cleanGpuTeeEatToken } : {}),
           ...(attestationState.attestationToken ? { 'x-paxiom-attestation': attestationState.attestationToken } : {})
         });
         return res.end(JSON.stringify(challenge));
@@ -857,6 +867,7 @@ export function createNeocloudX402Sidecar({
           'x-paxiom-neocloud-receipt': ncReceipt,
           'x-paxiom-hardware-mode': resolvedHwMode,
           ...(sidecarDisclosureCeiling === 'full' ? { 'x-paxiom-grid-zone': resolvedZone } : {}),
+          ...(cleanGpuTeeEatToken && sidecarDisclosureCeiling !== 'zero_topology' ? { 'x-paxiom-gpu-tee-eat': cleanGpuTeeEatToken } : {}),
           ...(attestationState.attestationToken ? { 'x-paxiom-attestation': attestationState.attestationToken } : {}),
           ...(paymentRespHeader ? { 'payment-response': paymentRespHeader } : {})
         });
@@ -910,6 +921,7 @@ export function createNeocloudX402Sidecar({
         'x-paxiom-neocloud-receipt': ncReceipt,
         'x-paxiom-hardware-mode': resolvedHwMode,
         ...(sidecarDisclosureCeiling === 'full' ? { 'x-paxiom-grid-zone': resolvedZone } : {}),
+        ...(cleanGpuTeeEatToken && sidecarDisclosureCeiling !== 'zero_topology' ? { 'x-paxiom-gpu-tee-eat': cleanGpuTeeEatToken } : {}),
         ...(attestationState.attestationToken ? { 'x-paxiom-attestation': attestationState.attestationToken } : {}),
         ...(paymentRespHeader ? { 'payment-response': paymentRespHeader } : {})
       });
@@ -1007,6 +1019,7 @@ export async function startNeocloudX402Sidecar({
 }
 
 export const SUPPORTED_PRIVACY_PROFILES = Object.freeze([
+  'gpu_tee_crown_jewel',
   'maximum_dark',
   'uki_zero_topology',
   'spv_covenant',
@@ -1016,7 +1029,8 @@ export const SUPPORTED_PRIVACY_PROFILES = Object.freeze([
 export const SUPPORTED_EXECUTION_POSTURES = Object.freeze([
   'standard_enclave',
   'zero_operator_uki',
-  'sealed_blind_uki'
+  'sealed_blind_uki',
+  'gpu_tee_verified'
 ]);
 export const SUPPORTED_PERSISTENCE_MODES = Object.freeze([
   'ephemeral_ram',
@@ -1028,12 +1042,20 @@ export const SUPPORTED_DISCLOSURE_MODES = Object.freeze([
   'facility_only',
   'full'
 ]);
+export const SUPPORTED_BLIND_ROUTING_MODES = Object.freeze([
+  'off',
+  'auto',
+  'surrogate_anywhere',
+  'shatter_multi_provider',
+  'require_gpu_tee'
+]);
 
 export function buildConsumerPrivacyPostureHeaders({
   privacyProfile = '',
   executionPosture = '',
   persistenceMode = '',
-  disclosureMode = ''
+  disclosureMode = '',
+  blindRouting = ''
 } = {}) {
   const out = {};
   const prof = String(privacyProfile || '').trim().toLowerCase();
@@ -1064,7 +1086,146 @@ export function buildConsumerPrivacyPostureHeaders({
     }
     out['x-paxiom-disclosure-mode'] = disc;
   }
+  const blind = String(blindRouting || '').trim().toLowerCase();
+  if (blind) {
+    if (!SUPPORTED_BLIND_ROUTING_MODES.includes(blind)) {
+      throw new Error(`Unsupported blindRouting "${blind}". Supported: ${SUPPORTED_BLIND_ROUTING_MODES.join(', ')}`);
+    }
+    out['x-paxiom-blind-routing'] = blind;
+  }
   return out;
+}
+
+function decodeB64UrlBuf(b64u) {
+  const norm = String(b64u || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = norm.length % 4 === 0 ? '' : '='.repeat(4 - (norm.length % 4));
+  return Buffer.from(norm + pad, 'base64');
+}
+
+/**
+ * Offline Cryptographic NVIDIA NRAs / SPDM GPU-TEE EAT Verifier (ES384, ES256, EdDSA).
+ * Enforces Hopper CC-On / Blackwell TEE-IO hardware mode, rejects 'devtools' debug mode,
+ * verifies secure boot & RIM measurements, and enforces eat_nonce binding to prevent quote replay.
+ */
+export function verifyGpuTeeAttestationBundle({
+  eatJwt = '',
+  trustedIssuerPublicKeys = [],
+  expectedNonceSha256 = null,
+  nowMs = Date.now(),
+  maxAgeSec = 3600
+} = {}) {
+  const token = String(eatJwt || '').trim();
+  if (!token) return { valid: false, reason: 'missing_gpu_tee_eat_token' };
+  const parts = token.split('.');
+  if (parts.length !== 3) return { valid: false, reason: 'malformed_gpu_tee_jwt' };
+  let header;
+  let claims;
+  try {
+    header = JSON.parse(decodeB64UrlBuf(parts[0]).toString('utf8'));
+    claims = JSON.parse(decodeB64UrlBuf(parts[1]).toString('utf8'));
+  } catch {
+    return { valid: false, reason: 'invalid_gpu_tee_jwt_json' };
+  }
+  const alg = String(header?.alg || '').trim().toUpperCase();
+  if (alg !== 'ES384' && alg !== 'ES256' && alg !== 'EDDSA') {
+    return { valid: false, reason: `unsupported_gpu_tee_jwt_alg:${alg || 'none'}` };
+  }
+  const keys = Array.isArray(trustedIssuerPublicKeys) ? trustedIssuerPublicKeys.filter(Boolean) : [];
+  if (keys.length === 0) return { valid: false, reason: 'no_trusted_gpu_attestation_keys_configured' };
+
+  const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8');
+  const sigBuf = decodeB64UrlBuf(parts[2]);
+  let sigOk = false;
+  for (const rawKey of keys) {
+    try {
+      const pubObj = typeof rawKey === 'string'
+        ? crypto.createPublicKey(rawKey)
+        : (rawKey && typeof rawKey === 'object' && rawKey.kty
+            ? crypto.createPublicKey({ key: rawKey, format: 'jwk' })
+            : rawKey);
+      if (alg === 'EDDSA') {
+        if (crypto.verify(null, signingInput, pubObj, sigBuf)) { sigOk = true; break; }
+      } else if (
+        crypto.verify(alg === 'ES384' ? 'sha384' : 'sha256', signingInput, { key: pubObj, dsaEncoding: 'ieee-p1363' }, sigBuf)
+      ) {
+        sigOk = true;
+        break;
+      }
+    } catch {
+      // try next key
+    }
+  }
+  if (!sigOk) return { valid: false, reason: 'invalid_gpu_tee_eat_signature' };
+
+  const nowSec = Math.floor(nowMs / 1000);
+  const exp = Number(claims?.exp);
+  const iat = Number(claims?.iat);
+  if (!Number.isFinite(exp) || !Number.isFinite(iat)) return { valid: false, reason: 'missing_gpu_tee_eat_timestamps' };
+  if (nowSec > exp + 30) return { valid: false, reason: 'gpu_tee_eat_expired' };
+  if (iat > nowSec + 60 || (nowSec - iat) > maxAgeSec) return { valid: false, reason: 'gpu_tee_eat_stale_or_future_iat' };
+
+  const ccMode = String(claims['x-nv-gpu-cc-mode'] || claims.cc_mode || '').trim().toLowerCase();
+  if (ccMode === 'devtools') return { valid: false, reason: 'gpu_tee_devtools_mode_rejected' };
+  if (ccMode !== 'on' && ccMode !== 'tee-io') return { valid: false, reason: `gpu_tee_cc_not_enabled:${ccMode || 'off'}` };
+
+  const dbgStat = String(claims['x-nv-gpu-dbgstat'] || claims.dbgstat || '').trim().toLowerCase();
+  if (dbgStat !== 'disabled-since-boot' && dbgStat !== 'disabled') {
+    return { valid: false, reason: `gpu_tee_debug_facilities_enabled:${dbgStat || 'unknown'}` };
+  }
+  if ((claims['x-nv-gpu-secboot'] ?? claims.secboot) !== true) {
+    return { valid: false, reason: 'gpu_tee_secure_boot_disabled' };
+  }
+  const measRes = String(claims['x-nv-gpu-measres'] || claims.measres || '').trim().toLowerCase();
+  if (
+    measRes !== 'success' ||
+    (claims['x-nv-gpu-driver-rim-fetched'] ?? true) !== true ||
+    (claims['x-nv-gpu-vbios-rim-fetched'] ?? true) !== true
+  ) {
+    return { valid: false, reason: 'gpu_tee_rim_measurement_failed' };
+  }
+  const arch = String(claims['x-nv-gpu-arch-check'] || claims['x-nv-gpu-arch'] || claims.arch || '').trim().toUpperCase();
+  if (arch !== 'HOPPER' && arch !== 'BLACKWELL') {
+    return { valid: false, reason: `gpu_tee_unsupported_arch:${arch || 'UNKNOWN'}` };
+  }
+  if (expectedNonceSha256) {
+    const eatNonce = String(claims.eat_nonce || claims['x-nv-eat-nonce'] || '').trim().toLowerCase();
+    if (eatNonce !== String(expectedNonceSha256).trim().toLowerCase()) {
+      return { valid: false, reason: 'gpu_tee_eat_nonce_mismatch' };
+    }
+  }
+  return {
+    valid: true,
+    hardwareMode: 'gpu_tee_verified',
+    arch,
+    ccMode,
+    cudaGraphEnabled: (claims['x-paxiom-vllm-cuda-graphs'] ?? true) !== false,
+    issuedAtSec: iat,
+    expiresAtSec: exp
+  };
+}
+
+/**
+ * Standardized Token Unit (STU) Normalizer (paxiom.stu.v1):
+ * Weights uncached input (1.0x), warm KV-prefix cached input (0.25x), and output (3.0x).
+ */
+export function computeStandardizedTokenUnits({
+  promptTokens = 0,
+  completionTokens = 0,
+  prefixWarmHit = false,
+  cachedPromptShare = 0.75
+} = {}) {
+  const pTok = Math.max(0, Math.floor(Number(promptTokens) || 0));
+  const cTok = Math.max(0, Math.floor(Number(completionTokens) || 0));
+  const cachedInputTokens = prefixWarmHit ? Math.floor(pTok * cachedPromptShare) : 0;
+  const uncachedInputTokens = Math.max(0, pTok - cachedInputTokens);
+  const stuExact = uncachedInputTokens + (cachedInputTokens * 0.25) + (cTok * 3.0);
+  return {
+    scheme: 'paxiom.stu.v1',
+    uncachedInputTokens,
+    cachedInputTokens,
+    outputTokens: cTok,
+    standardizedTokenUnits: Number(stuExact.toFixed(2))
+  };
 }
 
 function sha256RawHex(input) {

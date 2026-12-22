@@ -1,5 +1,5 @@
 // Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
-// @paxiom/x402-guard v0.9.6: AMD SEV-SNP Prompt-Injection Firewall, Claude Code & Cursor Pre-Tool Hooks,
+// @paxiom/x402-guard v0.9.7: AMD SEV-SNP Prompt-Injection Firewall, Claude Code & Cursor Pre-Tool Hooks,
 // Vercel AI SDK Tool Middleware, Pre-Sign Wire Firewall, Offline Silicon Verifier, Neocloud x402 Sidecar & Ed25519 Receipt Verifier.
 
 import crypto from 'node:crypto';
@@ -27,7 +27,7 @@ export {
   verifyNitroTpmAttestationOffline
 };
 
-export const GUARD_VERSION = '0.9.6';
+export const GUARD_VERSION = '0.9.7';
 export const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 export const BASE_USDC_CHECKSUM = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000n;
@@ -1387,6 +1387,7 @@ export {
 } from './local-proxy.mjs';
 
 import {
+  SUPPORTED_BLIND_ROUTING_MODES,
   SUPPORTED_DISCLOSURE_MODES,
   SUPPORTED_EXECUTION_POSTURES,
   SUPPORTED_NEOCLOUD_HARDWARE_MODES,
@@ -1395,14 +1396,17 @@ import {
   SUPPORTED_PRIVACY_PROFILES,
   buildConsumerPrivacyPostureHeaders,
   computeBrokerBinaryMerkleRoot,
+  computeStandardizedTokenUnits,
   createNeocloudX402Sidecar,
   fetchAndVerifyBrokerRollup,
   inspectX402Eip3009Header,
   startNeocloudX402Sidecar,
-  verifyBrokerIntervalWitnessOffline
+  verifyBrokerIntervalWitnessOffline,
+  verifyGpuTeeAttestationBundle
 } from './neocloud-sidecar.mjs';
 
 export {
+  SUPPORTED_BLIND_ROUTING_MODES,
   SUPPORTED_DISCLOSURE_MODES,
   SUPPORTED_EXECUTION_POSTURES,
   SUPPORTED_NEOCLOUD_HARDWARE_MODES,
@@ -1411,11 +1415,13 @@ export {
   SUPPORTED_PRIVACY_PROFILES,
   buildConsumerPrivacyPostureHeaders,
   computeBrokerBinaryMerkleRoot,
+  computeStandardizedTokenUnits,
   createNeocloudX402Sidecar,
   fetchAndVerifyBrokerRollup,
   inspectX402Eip3009Header,
   startNeocloudX402Sidecar,
-  verifyBrokerIntervalWitnessOffline
+  verifyBrokerIntervalWitnessOffline,
+  verifyGpuTeeAttestationBundle
 };
 
 export {

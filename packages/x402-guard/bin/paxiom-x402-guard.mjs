@@ -361,6 +361,8 @@ Usage:
     let operatorEntity = String(process.env.OPERATOR_ENTITY || 'neocloud-partner').trim();
     let regionZone = String(process.env.REGION_ZONE || process.env.GRID_ZONE || 'us-central').trim();
     let country = String(process.env.COUNTRY || 'US').trim();
+    let gpuTeeEatToken = String(process.env.GPU_TEE_EAT_TOKEN || '').trim();
+    let cudaGraphEnabled = process.env.VLLM_CUDA_GRAPHS_ENABLED !== 'false';
     let supportedModels = String(process.env.SUPPORTED_MODELS || 'Qwen/Qwen3-32B')
       .split(',')
       .map((s) => s.trim())
@@ -400,6 +402,8 @@ Usage:
       else if (a === '--api-url' && args[i + 1]) { paxiomApiUrl = args[i + 1]; i += 1; }
       else if (a === '--auto-register') { autoRegister = true; }
       else if (a === '--gpu-tee') { gpuTeeAttested = true; }
+      else if (a === '--gpu-tee-eat-token' && args[i + 1]) { gpuTeeEatToken = args[i + 1]; gpuTeeAttested = true; i += 1; }
+      else if (a === '--no-cuda-graphs') { cudaGraphEnabled = false; }
     }
 
     if (!payTo) {
@@ -416,6 +420,8 @@ Usage:
       regionZone,
       country,
       gpuTeeAttested,
+      gpuTeeEatToken,
+      cudaGraphEnabled,
       hardwareMode,
       supportedModels,
       payTo,

@@ -1,0 +1,57 @@
+# Turnkey STU Token-Forward & Blind-Anywhere Kubernetes Deployment (@paxiom/x402-guard@0.9.7)
+# Enables institutional compute exchanges (6-month Standardized Token Unit forwards + spot pools)
+# to route regulated enterprise inference (HIPAA PHI, financial MNPI, proprietary SQL/code) across
+# ANY participating bare-metal or GPU-TEE neocloud pod with zero plaintext VRAM exposure:
+#   - Layer 1 (X-Paxiom-Blind-Routing: surrogate_anywhere | auto): Bijective format-preserving surrogate
+#     aliasing + prefix-holdback SSE streaming re-hydration for non-TEE bare-metal GPUs.
+#   - Layer 2 (X-Paxiom-Blind-Routing: shatter_multi_provider): Parallel sub-task shattering with
+#     independent per-shard CSPRNG surrogate namespaces across disjoint GPU operators.
+#   - Layer 3 (X-Paxiom-Blind-Routing: require_gpu_tee): Cryptographic ES384 NVIDIA NRAs EAT verification
+#     (Hopper CC-On / Blackwell TEE-IO with CUDA Graphs enabled - 97-99% native throughput, rejecting 'devtools').
+#   - Native STU Metering: Emits X-Paxiom-STU-Units (1.0x uncached input, 0.25x warm KV-cached input, 3.0x output).
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-stu-forward-pool
+  namespace: compute-exchange
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: vllm-stu-forward-pool
+  template:
+    metadata:
+      labels:
+        app: vllm-stu-forward-pool
+      annotations:
+        paxiom.org/x402-sidecar: "true"
+        paxiom.org/pay-to: "0x000000000000000000000000000000000000dEaD" # Replace with seller settlement wallet
+        paxiom.org/models: "deepseek-ai/DeepSeek-V3,meta-llama/Llama-3.3-70B-Instruct,Qwen/Qwen3-32B"
+        paxiom.org/disclosure-mode: "zero_topology"
+        # On NVIDIA Hopper CC-On / Blackwell TEE-IO nodes, set gpu-tee="true" and mount NRAs EAT secret
+        # (eat_nonce bound to sha256(receiptPublicKeyBase64) from /.well-known/paxiom-neocloud.json):
+        paxiom.org/gpu-tee: "true"
+        paxiom.org/hardware-mode: "gpu_tee_verified"
+        paxiom.org/gpu-tee-eat-secret-name: "nvidia-nras-eat-jwt"
+        paxiom.org/lease-secret-name: "stu-forward-lease-keys"
+    spec:
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.8.4
+          # CRITICAL: Do NOT pass --enforce-eager on Hopper CC-On / Blackwell TEE-IO!
+          # Keeping CUDA Graphs enabled batches kernel launches across the encrypted PCIe/C2C bounce buffer,
+          # preserving 97-99% native throughput instead of paying a 30-40% CPU launch-overhead penalty.
+          args:
+            - "--host=127.0.0.1"
+            - "--port=8000"
+            - "--model=meta-llama/Llama-3.3-70B-Instruct"
+            - "--enable-prefix-caching"
+            - "--gpu-memory-utilization=0.92"
+          resources:
+            limits:
+              nvidia.com/gpu: "8"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
