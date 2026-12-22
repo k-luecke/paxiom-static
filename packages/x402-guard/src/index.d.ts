@@ -544,3 +544,34 @@ export function startNeocloudX402Sidecar(
     close: () => Promise<void>;
   }
 >;
+
+export function computeBrokerBinaryMerkleRoot(hexHashes: string[]): string;
+
+export function verifyBrokerIntervalWitnessOffline(
+  rollupOrWitness: Record<string, unknown>
+): {
+  valid: boolean;
+  reason?: string;
+  scheme?: string;
+  doi?: string;
+  brokerId?: string | null;
+  leaseId?: string | null;
+  singleLeaseContiguous?: boolean;
+  verifiedEntries?: number;
+  startRoot?: string;
+  endRoot?: string;
+  receiptMerkleRoot?: string;
+  metrics?: Record<string, unknown>;
+};
+
+export function fetchAndVerifyBrokerRollup(
+  rollupUrl: string,
+  options?: {
+    rollupKey?: string;
+    fetchImpl?: typeof fetch;
+  }
+): Promise<
+  ReturnType<typeof verifyBrokerIntervalWitnessOffline> & {
+    rollup: Record<string, unknown>;
+  }
+>;

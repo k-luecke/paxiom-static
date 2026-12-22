@@ -772,3 +772,140 @@ export async function startNeocloudX402Sidecar({
     close: () => new Promise((resolve) => sidecar.server.close(() => resolve()))
   };
 }
+
+function sha256RawHex(input) {
+  return crypto.createHash('sha256').update(String(input ?? ''), 'utf8').digest('hex');
+}
+
+export function computeBrokerBinaryMerkleRoot(hexHashes) {
+  if (!Array.isArray(hexHashes) || hexHashes.length === 0) {
+    return sha256RawHex('paxiom.merkle.empty.v1');
+  }
+  let level = hexHashes.map((h) => sha256RawHex(`leaf:${String(h || '')}`));
+  while (level.length > 1) {
+    const next = [];
+    for (let i = 0; i < level.length; i += 2) {
+      const left = level[i];
+      const right = i + 1 < level.length ? level[i + 1] : left;
+      next.push(sha256RawHex(`node:${left}:${right}`));
+    }
+    level = next;
+  }
+  return level[0];
+}
+
+function canonicalizeBrokerUsagePayload(ev) {
+  return JSON.stringify({
+    seq: ev.seq,
+    tsIso: ev.tsIso,
+    brokerId: ev.brokerId,
+    leaseId: ev.leaseId,
+    tenantId: ev.tenantId,
+    legId: ev.legId,
+    modelExecuted: ev.modelExecuted,
+    hardwareMode: ev.hardwareMode,
+    weightProvenance: ev.weightProvenance,
+    gridZone: ev.gridZone,
+    lmpUsdMwh: ev.lmpUsdMwh,
+    rawPromptTokEst: ev.rawPromptTokEst,
+    compactedPromptTok: ev.compactedPromptTok,
+    completionTok: ev.completionTok,
+    loopCutoffSavedTokEst: ev.loopCutoffSavedTokEst,
+    hijacksBlocked: ev.hijacksBlocked,
+    failovers: ev.failovers,
+    latencyMs: ev.latencyMs,
+    receiptSha256: ev.receiptSha256
+  });
+}
+
+/**
+ * Zero-trust offline verifier for `GET /v1/partner/rollup?includeWitness=true`
+ * (`paxiom.partner.rollup.v1` or `paxiom.interval-witness.v1`, DOI: 10.5281/zenodo.25503228).
+ */
+export function verifyBrokerIntervalWitnessOffline(rollupOrWitness) {
+  if (!rollupOrWitness || typeof rollupOrWitness !== 'object') {
+    return { valid: false, reason: 'missing_witness' };
+  }
+  const isRollupEnvelope = Boolean(rollupOrWitness.checkpointWitness && typeof rollupOrWitness.checkpointWitness === 'object');
+  const witness = isRollupEnvelope ? rollupOrWitness.checkpointWitness : rollupOrWitness;
+  if (!Array.isArray(witness.entries)) {
+    return { valid: false, reason: 'missing_witness_entries_pass_includeWitness_true' };
+  }
+  const entries = witness.entries;
+  let runningRoot = String(witness.startRoot || '');
+  if (!/^[0-9a-f]{64}$/.test(runningRoot)) {
+    return { valid: false, reason: 'invalid_start_root' };
+  }
+  const receiptHashes = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const ev = entries[i];
+    if (!ev || typeof ev !== 'object') {
+      return { valid: false, reason: `malformed_entry_at_index_${i}` };
+    }
+    if (ev.prevRoot !== runningRoot) {
+      return { valid: false, reason: `chain_break_at_index_${i}` };
+    }
+    const expectedEntryHash = sha256RawHex(canonicalizeBrokerUsagePayload(ev));
+    if (ev.entryHash !== expectedEntryHash) {
+      return { valid: false, reason: `entry_hash_mismatch_at_index_${i}` };
+    }
+    const expectedNextRoot = sha256RawHex(`${runningRoot}:${expectedEntryHash}`);
+    if (ev.stateRoot !== expectedNextRoot) {
+      return { valid: false, reason: `state_root_mismatch_at_index_${i}` };
+    }
+    runningRoot = expectedNextRoot;
+    receiptHashes.push(ev.receiptSha256);
+  }
+  if (runningRoot !== witness.endRoot) {
+    return { valid: false, reason: 'end_root_mismatch' };
+  }
+  const expectedMerkle = computeBrokerBinaryMerkleRoot(receiptHashes);
+  if (expectedMerkle !== witness.receiptMerkleRoot) {
+    return { valid: false, reason: 'receipt_merkle_root_mismatch' };
+  }
+  return {
+    valid: true,
+    scheme: witness.scheme || 'paxiom.interval-witness.v1',
+    doi: '10.5281/zenodo.25503228',
+    brokerId: (isRollupEnvelope ? rollupOrWitness.brokerId : null) || entries[0]?.brokerId || null,
+    leaseId: (isRollupEnvelope ? rollupOrWitness.leaseId : null) || entries[0]?.leaseId || null,
+    singleLeaseContiguous: Boolean(witness.singleLeaseContiguous),
+    verifiedEntries: entries.length,
+    startRoot: witness.startRoot,
+    endRoot: witness.endRoot,
+    receiptMerkleRoot: witness.receiptMerkleRoot,
+    ...(isRollupEnvelope && rollupOrWitness.metrics ? { metrics: rollupOrWitness.metrics } : {})
+  };
+}
+
+export async function fetchAndVerifyBrokerRollup(rollupUrl, {
+  rollupKey = '',
+  fetchImpl = globalThis.fetch
+} = {}) {
+  const safeUrl = assertSafeUpstreamUrl(rollupUrl, 'rollupUrl', { requireHttpsNonLoopback: true });
+  const urlObj = new URL(safeUrl);
+  if (!urlObj.searchParams.get('includeWitness')) {
+    urlObj.searchParams.set('includeWitness', 'true');
+  }
+  urlObj.searchParams.set('format', 'json');
+  const cleanKey = String(rollupKey || process.env.PAXIOM_ROLLUP_KEY || '').trim();
+  const res = await fetchImpl(urlObj.toString(), {
+    method: 'GET',
+    headers: {
+      accept: 'application/json',
+      'user-agent': `paxiom-x402-guard/${GUARD_VERSION}`,
+      ...(cleanKey ? { authorization: `Bearer ${cleanKey}` } : {})
+    },
+    redirect: 'error'
+  });
+  const text = await res.text();
+  if (res.status !== 200) {
+    throw new Error(`Partner rollup endpoint returned HTTP ${res.status}: ${text.slice(0, 260)}`);
+  }
+  const rollup = JSON.parse(text);
+  const verification = verifyBrokerIntervalWitnessOffline(rollup);
+  return {
+    ...verification,
+    rollup
+  };
+}

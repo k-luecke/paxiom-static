@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
-GUARD_VERSION = "0.9.3"
+GUARD_VERSION = "0.9.4"
 DEFAULT_PAXIOM_API_URL = "https://api.paxiom.org"
 CANONICAL_BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000
@@ -706,6 +706,70 @@ def compute_atomic_clearing_split(gross_amount_atomic: int, fee_bps: int = 10) -
         "paxiomFeeAtomic": str(fee),
         "feeBps": fee_bps,
         "residualContractBalanceAtomic": "0",
+    }
+
+
+def compute_broker_binary_merkle_root(hex_hashes: List[str]) -> str:
+    if not hex_hashes:
+        return hashlib.sha256(b"paxiom.merkle.empty.v1").hexdigest()
+    level = [hashlib.sha256(f"leaf:{h or ''}".encode("utf-8")).hexdigest() for h in hex_hashes]
+    while len(level) > 1:
+        nxt: List[str] = []
+        for i in range(0, len(level), 2):
+            left = level[i]
+            right = level[i + 1] if i + 1 < len(level) else left
+            nxt.append(hashlib.sha256(f"node:{left}:{right}".encode("utf-8")).hexdigest())
+        level = nxt
+    return level[0]
+
+
+def verify_broker_interval_witness_offline(rollup_or_witness: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(rollup_or_witness, dict):
+        return {"valid": False, "reason": "missing_witness"}
+    is_envelope = isinstance(rollup_or_witness.get("checkpointWitness"), dict)
+    witness = rollup_or_witness["checkpointWitness"] if is_envelope else rollup_or_witness
+    entries = witness.get("entries")
+    if not isinstance(entries, list):
+        return {"valid": False, "reason": "missing_witness_entries_pass_includeWitness_true"}
+    running_root = str(witness.get("startRoot") or "")
+    if not re.fullmatch(r"[0-9a-f]{64}", running_root):
+        return {"valid": False, "reason": "invalid_start_root"}
+    field_order = (
+        "seq", "tsIso", "brokerId", "leaseId", "tenantId", "legId",
+        "modelExecuted", "hardwareMode", "weightProvenance", "gridZone",
+        "lmpUsdMwh", "rawPromptTokEst", "compactedPromptTok", "completionTok",
+        "loopCutoffSavedTokEst", "hijacksBlocked", "failovers", "latencyMs", "receiptSha256",
+    )
+    receipt_hashes: List[str] = []
+    for i, ev in enumerate(entries):
+        if not isinstance(ev, dict):
+            return {"valid": False, "reason": f"malformed_entry_at_index_{i}"}
+        if ev.get("prevRoot") != running_root:
+            return {"valid": False, "reason": f"chain_break_at_index_{i}"}
+        ordered = {k: ev.get(k) for k in field_order}
+        canonical = json.dumps(ordered, separators=(",", ":"), ensure_ascii=False)
+        expected_entry_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        if ev.get("entryHash") != expected_entry_hash:
+            return {"valid": False, "reason": f"entry_hash_mismatch_at_index_{i}"}
+        expected_next = hashlib.sha256(f"{running_root}:{expected_entry_hash}".encode("utf-8")).hexdigest()
+        if ev.get("stateRoot") != expected_next:
+            return {"valid": False, "reason": f"state_root_mismatch_at_index_{i}"}
+        running_root = expected_next
+        receipt_hashes.append(str(ev.get("receiptSha256") or ""))
+    if running_root != witness.get("endRoot"):
+        return {"valid": False, "reason": "end_root_mismatch"}
+    if compute_broker_binary_merkle_root(receipt_hashes) != witness.get("receiptMerkleRoot"):
+        return {"valid": False, "reason": "receipt_merkle_root_mismatch"}
+    return {
+        "valid": True,
+        "scheme": witness.get("scheme") or "paxiom.interval-witness.v1",
+        "doi": "10.5281/zenodo.25503228",
+        "brokerId": (rollup_or_witness.get("brokerId") if is_envelope else None) or (entries[0].get("brokerId") if entries else None),
+        "leaseId": (rollup_or_witness.get("leaseId") if is_envelope else None) or (entries[0].get("leaseId") if entries else None),
+        "verifiedEntries": len(entries),
+        "startRoot": witness.get("startRoot"),
+        "endRoot": witness.get("endRoot"),
+        "receiptMerkleRoot": witness.get("receiptMerkleRoot"),
     }
 
 

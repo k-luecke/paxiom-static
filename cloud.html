@@ -799,7 +799,7 @@ curl -sX POST https://api.paxiom.org/v1/guard/inspect \
 
       <div class="col-block">
         <h3>Claude Code, Cursor, SDK &amp; Remote MCP Hooks</h3>
-<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.3)</span>
+<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.4)</span>
 export PAXIOM_API_KEY="pxm_live_..."
 npx -y @paxiom/x402-guard install-claude-hook
 npx -y @paxiom/x402-guard install-cursor-hook
@@ -904,13 +904,15 @@ npx -y @paxiom/x402-guard neocloud-sidecar \
   --port 8402</pre>
         </div>
         <div class="col-block">
-          <h3>2. Export Signed Lender &amp; RVI Witness Rollups</h3>
-<pre><span class="c"># Verify self-describing neocloud manifest</span>
-curl -s http://127.0.0.1:8402/.well-known/paxiom-neocloud.json | jq .
+          <h3>2. Verify Live Lender &amp; RVI Witness Rollups</h3>
+<pre><span class="c"># Pull live wash-free CSV rollup (5 real GPU/enclave calls, 1 blocked hijack, 0 prompts stored)</span>
+curl -fsSL "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&amp;format=csv&amp;includeWitness=true" \
+  -H "Authorization: Bearer pxr_demo_rvi_witness_2027_public_verify"
 
-<span class="c"># Pull wash-free CSV + O(k) Merkle interval witness rollup for SPV lenders / RVI</span>
-curl -s "https://api.paxiom.org/v1/partner/rollup?brokerId=your-id&amp;format=csv&amp;includeWitness=true" \
-  -H "Authorization: Bearer $PAXIOM_ROLLUP_KEY"</pre>
+<span class="c"># Zero-trust offline O(k) Merkle interval witness verification (DOI: 10.5281/zenodo.25503228)</span>
+npx -y @paxiom/x402-guard verify-rollup \
+  "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&amp;includeWitness=true" \
+  --rollup-key pxr_demo_rvi_witness_2027_public_verify</pre>
         </div>
       </div>
     </details>

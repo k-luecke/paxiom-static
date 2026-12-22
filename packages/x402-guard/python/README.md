@@ -1,4 +1,4 @@
-# `paxiom-x402-guard` (`0.9.3`)
+# `paxiom-x402-guard` (`0.9.4`)
 
 ## Dual-Silicon `AMD SEV-SNP` + `AWS NitroTPM` Prompt-Injection & Tool-Call Firewall (`0.0%` AgentDojo ASR)
 
@@ -42,7 +42,7 @@ with paxiom_guard_context(messages=conversation_messages, api_key=os.environ["PA
 # tool_node = ToolNode(guard_langchain_tools([transfer_tool, sql_tool, bash_tool]))
 ```
 
-Zero-dependency Python (`>= 3.10`) `AMD SEV-SNP` prompt-injection firewall, `Claude Code` & `Cursor` hook installer, `@paxiom_guard_tool` / `guard_langchain_tools` middleware, pre-sign `x402` wire firewall, `paxiom.enclave-seal.v2` destination-bound single-use prompt sealer, offline dual-silicon `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v3`) + `AWS NitroTPM` (`COSE_Sign1` `PCR4` Unified Kernel Image) verifier, and `VirTEE/snpguest` bundle exporter.
+Zero-dependency Python (`>= 3.10`) `AMD SEV-SNP` prompt-injection firewall, `Claude Code` & `Cursor` hook installer, `@paxiom_guard_tool` / `guard_langchain_tools` middleware, pre-sign `x402` wire firewall, `paxiom.enclave-seal.v2` destination-bound single-use prompt sealer, offline dual-silicon `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v3`) + `AWS NitroTPM` (`COSE_Sign1` `PCR4` Unified Kernel Image) verifier, offline GPU broker / SPV `O(k)` Merkle interval witness verifier (`verify_broker_interval_witness_offline`), and `VirTEE/snpguest` bundle exporter.
 
 ## CLI Quick Start
 

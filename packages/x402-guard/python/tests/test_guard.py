@@ -31,6 +31,7 @@ from paxiom_x402_guard import (
     uninstall_claude_code_hook,
     uninstall_cursor_hook,
     verify_amd_sev_snp_attestation_offline,
+    verify_broker_interval_witness_offline,
 )
 
 
@@ -77,7 +78,7 @@ class _MockBaseToolSubclass:
 
 class TestPaxiomX402Guard(unittest.TestCase):
     def test_version_is_093(self) -> None:
-        self.assertEqual(GUARD_VERSION, "0.9.3")
+        self.assertEqual(GUARD_VERSION, "0.9.4")
 
     def test_blocks_decimal_scale_bomb_and_permit2(self) -> None:
         bomb = {
@@ -165,6 +166,9 @@ class TestPaxiomX402Guard(unittest.TestCase):
                 export_snpguest_bundle(tmp, "http://api.paxiom.org")
             with self.assertRaises(ValueError):
                 fetch_and_verify_enclave_attestation("http://api.paxiom.org")
+
+        missing_entries = verify_broker_interval_witness_offline({"checkpointWitness": {"startRoot": "a" * 64}})
+        self.assertFalse(missing_entries["valid"])
 
     def test_sync_and_async_paxiom_guard_tool_decorator_and_contextvars(self) -> None:
         seen: List[Dict[str, Any]] = []

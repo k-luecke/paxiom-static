@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import test from 'node:test';
 import {
   BASE_USDC_CHECKSUM,
+  computeBrokerBinaryMerkleRoot,
   createNeocloudX402Sidecar,
   evaluatePreSignChallenge,
   signX402Eip3009PaymentHeader,
   startNeocloudX402Sidecar,
+  verifyBrokerIntervalWitnessOffline,
   verifyPaxiomReceiptOffline
 } from '../src/index.mjs';
 
@@ -161,4 +164,59 @@ test('Neocloud & GPU Broker x402 Sidecar: dual-mode lease passthrough ($0) + spo
     await sidecar.close();
     await new Promise((resolve) => vllm.close(resolve));
   }
+});
+
+test('verifyBrokerIntervalWitnessOffline verifies O(k) Merkle interval witness rollups and catches tampered rows', () => {
+  const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
+  const startRoot = sha('paxiom.broker.usage.genesis.v1');
+  const core1 = {
+    seq: 1,
+    tsIso: '2026-12-21T21:55:00.000Z',
+    brokerId: 'demo-rvi-witness',
+    leaseId: 'lease_h100_spv_tranche_01',
+    tenantId: 't_demo_rvi_witness_2027',
+    legId: 'hall_a_h100_80gb_vllm',
+    modelExecuted: 'Qwen/Qwen3-32B-AWQ',
+    hardwareMode: 'gateway_tee_only',
+    weightProvenance: 'broker_private_lease',
+    gridZone: 'HYDRO_QUEBEC',
+    lmpUsdMwh: 24.5,
+    rawPromptTokEst: 420,
+    compactedPromptTok: 180,
+    completionTok: 64,
+    loopCutoffSavedTokEst: 0,
+    hijacksBlocked: 0,
+    failovers: 0,
+    latencyMs: 612,
+    receiptSha256: sha('rcpt_1')
+  };
+  const eh1 = sha(JSON.stringify(core1));
+  const sr1 = sha(`${startRoot}:${eh1}`);
+  const entry1 = { ...core1, prevRoot: startRoot, entryHash: eh1, stateRoot: sr1 };
+  const merkle = computeBrokerBinaryMerkleRoot([core1.receiptSha256]);
+
+  const rollup = {
+    ok: true,
+    schemaVersion: 'paxiom.partner.rollup.v1',
+    brokerId: 'demo-rvi-witness',
+    checkpointWitness: {
+      scheme: 'paxiom.interval-witness.v1',
+      singleLeaseContiguous: true,
+      intervalCount: 1,
+      startRoot,
+      endRoot: sr1,
+      receiptMerkleRoot: merkle,
+      entries: [entry1]
+    }
+  };
+
+  const ok = verifyBrokerIntervalWitnessOffline(rollup);
+  assert.equal(ok.valid, true);
+  assert.equal(ok.verifiedEntries, 1);
+
+  const tampered = structuredClone(rollup);
+  tampered.checkpointWitness.entries[0].completionTok = 9999;
+  const bad = verifyBrokerIntervalWitnessOffline(tampered);
+  assert.equal(bad.valid, false);
+  assert.equal(bad.reason, 'entry_hash_mismatch_at_index_0');
 });

@@ -12,6 +12,7 @@ import {
   executeConfidentialChatCompletion,
   executePaxiomAgentHandshake,
   ensureOrLoadLocalAgentWallet,
+  fetchAndVerifyBrokerRollup,
   fetchAndVerifyEnclaveAttestation,
   inspectPromptInjection,
   installClaudeCodeHook,
@@ -23,6 +24,7 @@ import {
   uninstallClaudeCodeHook,
   uninstallCursorHook,
   verifyAmdSevSnpAttestationOffline,
+  verifyBrokerIntervalWitnessOffline,
   verifyPaxiomReceiptOffline
 } from '../src/index.mjs';
 
@@ -116,6 +118,17 @@ function startMcpStdioServer() {
                   policy: { type: 'object' }
                 }
               }
+            },
+            {
+              name: 'paxiom_verify_broker_rollup',
+              description: 'Fetch and cryptographically verify a GPU broker or SPV O(k) Merkle interval witness rollup (paxiom.partner.rollup.v1 / paxiom.interval-witness.v1, DOI: 10.5281/zenodo.25503228) offline with zero plaintext prompts.',
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  rollupUrl: { type: 'string', default: 'https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true' },
+                  rollupKey: { type: 'string', default: 'pxr_demo_rvi_witness_2027_public_verify' }
+                }
+              }
             }
           ]
         }
@@ -168,6 +181,15 @@ function startMcpStdioServer() {
           });
           return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] } });
         }
+        if (params?.name === 'paxiom_verify_broker_rollup') {
+          const out = await fetchAndVerifyBrokerRollup(
+            params.arguments?.rollupUrl || 'https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true',
+            { rollupKey: params.arguments?.rollupKey || process.env.PAXIOM_ROLLUP_KEY || 'pxr_demo_rvi_witness_2027_public_verify' }
+          );
+          const compact = { ...out };
+          delete compact.rollup;
+          return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(compact, null, 2) }] } });
+        }
         return send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Unknown tool' } });
       } catch (err) {
         return send({ jsonrpc: '2.0', id, error: { code: -32000, message: String(err?.message || err) } });
@@ -193,6 +215,7 @@ Usage:
   npx @paxiom/x402-guard inspect [--demo] [--intent "..."] [--untrusted "..."] [--tool-calls '[...]']
   npx @paxiom/x402-guard proxy [--port 4020] [--model paxiom/monad-1] [--max-usd 0.05] [--confidential]
   npx @paxiom/x402-guard neocloud-sidecar --pay-to 0x... [--upstream http://127.0.0.1:8000/v1/chat/completions] [--port 8402]
+  npx @paxiom/x402-guard verify-rollup <https://api.paxiom.org/v1/partner/rollup?brokerId=... | ./rollup.json> [--rollup-key <key>]
   npx @paxiom/x402-guard print-config [--target openclaw|cline|continue|env] [--port 4020]
   npx @paxiom/x402-guard init-wallet [--wallet ~/.paxiom/agent-wallet.json]
   npx @paxiom/x402-guard buy-credits [--usd 1|5|25|100] [--top-up <existingToken>]
@@ -295,6 +318,26 @@ Usage:
     const defaultModel = mIdx >= 0 && args[mIdx + 1] ? args[mIdx + 1] : 'paxiom/monad-1';
     console.log(generateClientConfigSnippet({ target, port, defaultModel }));
     return;
+  }
+
+  if (cmd === 'verify-rollup') {
+    const target = args[1];
+    if (!target || target.startsWith('-')) {
+      console.error('Error: pass a /v1/partner/rollup URL or local JSON file path.');
+      process.exit(1);
+    }
+    const kIdx = args.indexOf('--rollup-key');
+    const rollupKey = kIdx >= 0 && args[kIdx + 1] ? args[kIdx + 1] : (process.env.PAXIOM_ROLLUP_KEY || '');
+    if (/^https?:\/\//i.test(target)) {
+      const res = await fetchAndVerifyBrokerRollup(target, { rollupKey });
+      const { rollup: _omitFullRollup, ...summary } = res;
+      console.log(JSON.stringify(args.includes('--full') ? res : summary, null, 2));
+      process.exit(res.valid ? 0 : 2);
+    }
+    const parsed = JSON.parse(fs.readFileSync(path.resolve(target), 'utf8'));
+    const res = verifyBrokerIntervalWitnessOffline(parsed);
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.valid ? 0 : 2);
   }
 
   if (cmd === 'neocloud-sidecar') {

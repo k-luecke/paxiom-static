@@ -1,6 +1,6 @@
 {
   "name": "@paxiom/x402-guard",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "mcpName": "io.github.k-luecke/paxiom-x402-guard",
   "description": "AMD SEV-SNP prompt-injection & tool-call confinement firewall, Claude Code & Cursor security hooks, Vercel AI SDK middleware, x402 wire guard, and offline enclave verifier.",
   "type": "module",
