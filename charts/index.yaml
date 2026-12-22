@@ -18,12 +18,12 @@ entries:
       artifacthub.io/prerelease: "false"
     apiVersion: v2
     appVersion: 0.9.5
-    created: "2026-12-22T04:38:53.944468196-05:00"
+    created: "2026-12-22T04:39:48.076354378-05:00"
     description: Zero-touch Kubernetes mutating sidecar injector and inference gateway
       for vLLM, SGLang, KServe, and Ray Serve with dual-mode committed enterprise
       leases ($0 overhead), Base USDC x402 v2 idle-GPU spot clearing, 3D fail-dark
       privacy, and Ed25519 delivery receipts.
-    digest: 98eb5955e741fc2020328483a4dd44a4c06057b029ca7b6f8e50b4ab92ccbb98
+    digest: 52af95d690d9bcceeb38389ceff11addbe21cddb0511e56dc376bb8da2fe4e1f
     home: https://paxiom.org/cloud.html
     icon: https://paxiom.org/favicon.svg
     keywords:
@@ -54,4 +54,4 @@ entries:
     urls:
     - https://paxiom.org/charts/paxiom-x402-0.9.5.tgz
     version: 0.9.5
-generated: "2026-12-22T04:38:53.943300501-05:00"
+generated: "2026-12-22T04:39:48.07494351-05:00"

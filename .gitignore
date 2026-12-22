@@ -13,3 +13,5 @@ __pycache__/
 *.egg-info/
 !packages/openclaw-paxiom/dist/
 !packages/openclaw-paxiom/dist/**
+!charts/*.tgz
+!packages/k8s/helm/**/templates/*secret*.yaml
