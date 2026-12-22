@@ -610,6 +610,35 @@ footer a { color: var(--muted); }
     <h2>1. Universal Pay-As-You-Go Credit Packs (Card, Apple Pay, or Base USDC)</h2>
     <p>One prepaid bearer key works across <strong><code>paxiom/monad-1</code> verified inference</strong> ($0.28 / $0.85 per 1M exact tokens), <strong>Enclave BYOK</strong> ($0.0005/call), and the <strong>Pre-Execution Tool-Call Firewall</strong> ($0.0005/scan, or $0.005/call headlessly over x402 without a key).</p>
 
+    <div class="sandbox-box" id="playground">
+      <div class="tier-tag" style="color:#065F46;font-weight:700;margin-bottom:2px;">Live AMD SEV-SNP Monad-1 Playground ($0.00 &middot; Zero Login, Zero Wallet)</div>
+      <p style="font-size:14.5px;color:var(--muted);margin-bottom:8px;">Test a live <code>paxiom/monad-1</code> enclave completion right now with signed Ed25519 <code>paxiom.receipt.v0</code> verification before purchasing a credit pack:</p>
+      <div class="preset-row">
+        <button type="button" class="preset-pill active" data-playground-preset="eip3009">1. EIP-3009 Replay Security</button>
+        <button type="button" class="preset-pill" data-playground-preset="rvi_dcgm">2. GPU RVI Hardware Proof</button>
+        <button type="button" class="preset-pill" data-playground-preset="retraction">3. Tool-Call Confinement</button>
+      </div>
+      <div class="sandbox-field">
+        <label for="playground-prompt-input">Prompt (Max 500 Chars &middot; Executed Inside Ephemeral Encrypted RAM)</label>
+        <textarea id="playground-prompt-input" class="sandbox-textarea" rows="2" maxlength="500" spellcheck="false"></textarea>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <button type="button" id="run-playground-btn" class="subscribe-btn" style="width:auto;background:#065F46;">Run Live Monad-1 Enclave Call ($0.00)</button>
+        <span style="font-size:13px;color:var(--faint);font-family:'JetBrains Mono',monospace;">ephemeral_ram + zero_topology &middot; Signed Ed25519 receipt &middot; 3 free calls/day</span>
+      </div>
+      <div id="playground-result" class="sandbox-verdict" hidden>
+        <div id="playground-headline" style="font-weight:700;font-size:15px;margin-bottom:8px;"></div>
+        <pre id="playground-output" style="margin-bottom:10px;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;"></pre>
+        <div id="playground-receipt-meta" style="font-size:12.5px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-bottom:10px;word-break:break-all;"></div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px;">
+          <strong>Ready for full context &amp; streaming?</strong>
+          <form method="POST" action="https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5" style="display:inline;margin:0;"><button type="submit" style="background:none;border:none;padding:0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;">Unlock ~1,100 Calls ($5 Card / Apple Pay)</button></form>
+          <span>&middot;</span>
+          <button type="button" data-buy-pack-usd="1" style="background:none;border:none;padding:0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;">Or Mint $1.00 Starter Key (Base USDC)</button>
+        </div>
+      </div>
+    </div>
+
     <div class="wallet-bar">
       <div class="wallet-bar-top">
         <div>
@@ -954,18 +983,52 @@ npx -y @paxiom/x402-guard proxy \
     <p>Developers with a GitHub account at least 180 days old can claim a one-time starter <code>OPENAI_API_KEY</code> for $0.00 to test verified inference, Enclave BYOK ($0.0005/call), or pre-execution confinement before buying a pack.</p>
 
     <div class="wallet-bar" style="border-left-color:#065F46;">
-      <div class="tier-tag" style="color:#065F46;font-weight:700;margin-bottom:2px;">Claim $0.00 GitHub-Verified Starter Key (&ge;180-Day GitHub Account)</div>
-      <div style="font-size:14px;color:var(--muted);">Paste a zero-scope GitHub token (e.g. <code>gh auth token</code>, checked once for account age and never stored):</div>
-      <div class="refill-row">
-        <input
-          type="password"
-          id="github-token-input"
-          class="refill-input"
-          placeholder="Paste GitHub token (ghp_... or github_pat_...) to mint $0.00 starter key"
-          autocomplete="off"
-          spellcheck="false"
-        >
-        <button type="button" id="claim-github-trial-btn" class="subscribe-btn" style="width:auto;background:#065F46;">Claim Free Starter Key</button>
+      <div class="tier-tag" style="color:#065F46;font-weight:700;margin-bottom:2px;">Claim $0.00 GitHub-Verified Starter Key (&ge;180-Day GitHub Account &middot; Zero Browser Token Paste)</div>
+      <div style="font-size:14px;color:var(--muted);margin-bottom:8px;">Run this one-liner in your own terminal so your GitHub CLI token stays local (checked once for &ge;180-day account age, never stored) and returns your ready-to-use <code>OPENAI_API_KEY</code>:</div>
+      <pre id="gh-terminal-claim-cmd" style="margin-bottom:10px;">curl -fsSL -X POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"</pre>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <button type="button" id="copy-gh-claim-cmd-btn" class="subscribe-btn" style="width:auto;background:#065F46;">Copy Terminal Claim Command</button>
+        <span style="font-size:13px;color:var(--faint);">Works immediately in Cline, Continue, Cursor, Claude Code, and OpenAI SDKs.</span>
+      </div>
+      <details style="margin-top:10px;">
+        <summary style="cursor:pointer;font-size:13px;color:var(--muted);">No <code>gh</code> CLI installed? Expand optional browser claim input</summary>
+        <div class="refill-row" style="margin-top:8px;">
+          <input
+            type="password"
+            id="github-token-input"
+            class="refill-input"
+            placeholder="Optional: read-only GitHub token (checked once for >=180-day account age)"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="button" id="claim-github-trial-btn" class="secondary-btn">Claim Starter Key</button>
+        </div>
+      </details>
+    </div>
+
+    <div class="two-col" style="margin-bottom:18px;">
+      <div class="col-block">
+        <h3>Cline (<code>OpenAI Compatible</code>) &amp; Cursor Drop-In BYOK</h3>
+<pre><span class="c"># Cline / Roo Code -> API Provider: OpenAI Compatible</span>
+Base URL:  https://api.paxiom.org/v1
+API Key:   pxm_live_...  (or x402 USDC credit key)
+Model ID:  paxiom/monad-1
+
+<span class="c"># Cursor -> Models -> Override OpenAI Base URL</span>
+https://api.paxiom.org/v1   (Model: paxiom/monad-1)</pre>
+      </div>
+
+      <div class="col-block">
+        <h3>Continue (<code>~/.continue/config.yaml</code>) &amp; LiteLLM</h3>
+<pre><span class="c"># Continue requires the trailing slash on apiBase:</span>
+models:
+  - name: Paxiom Monad-1 (SEV-SNP Verified)
+    provider: openai
+    model: paxiom/monad-1
+    apiBase: https://api.paxiom.org/v1/
+    apiKey: pxm_live_...
+
+<span class="c"># LiteLLM: model="openai/paxiom/monad-1", api_base="https://api.paxiom.org/v1"</span></pre>
       </div>
     </div>
 
@@ -1004,6 +1067,11 @@ npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference<
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td><code>POST /v1/x402/playground/try</code></td>
+            <td>Zero-login ($0.00)</td>
+            <td>Bounded live <code>paxiom/monad-1</code> enclave completion (160 tokens max, 3 calls/day per IP, <code>ephemeral_ram</code> + <code>zero_topology</code>) with signed Ed25519 <code>paxiom.receipt.v0</code>.</td>
+          </tr>
           <tr>
             <td><code>POST /v1/billing/checkout-redirect</code></td>
             <td>Card / Apple Pay / Bank</td>

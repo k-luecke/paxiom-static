@@ -223,6 +223,15 @@ const PUBLIC_INFERENCE_OPENAPI_PATHS = Object.freeze({
         '409': { description: 'GitHub User ID already claimed trial' }
       }
     }
+  },
+  '/v1/x402/playground/try': {
+    post: {
+      summary: 'Run a zero-login $0.00 live AMD SEV-SNP paxiom/monad-1 enclave playground completion (capped at 160 tokens, 3 calls/day per IP, signed Ed25519 paxiom.receipt.v0)',
+      responses: {
+        '200': { description: 'Live paxiom/monad-1 completion with Ed25519 paxiom.receipt.v0 header' },
+        '429': { description: 'Per-IP or global daily free playground circuit breaker reached' }
+      }
+    }
   }
 });
 
@@ -498,7 +507,10 @@ function createFunnelStats() {
       evmPreflightCalls: 0,
       guardDemoPreviewCalls: 0,
       guardDemoRateLimited: 0,
-      guardDemoDailyCapReached: 0
+      guardDemoDailyCapReached: 0,
+      playgroundTryCalls: 0,
+      playgroundRateLimited: 0,
+      mcpFreeTrialCalls: 0
     }
   };
 }
@@ -2348,6 +2360,51 @@ export function createHandler({
   const checkDailyRateLimit = createBoundedRateLimiter({
     windowMs: Math.max(1000, Number(env.RATE_LIMIT_DAILY_WINDOW_MS) || 86_400_000)
   });
+
+  function tryConsumeInferenceMicroTrial(ip, bucketPrefix, perIpDailyCap) {
+    const cleanIp = String(ip || 'unknown');
+    const perMinCap = Math.max(1, Number(env.RATE_LIMIT_MICRO_TRIAL_PER_MIN) || 2);
+    const globalDailyCap = Math.max(1, Number(env.PAXIOM_MICRO_TRIAL_GLOBAL_DAILY_CAP) || 150);
+
+    const rlMin = checkRateLimit(`${bucketPrefix}_min:${cleanIp}`, perMinCap);
+    if (!rlMin.allowed) {
+      return {
+        allowed: false,
+        reason: 'per_minute_rate_limit',
+        retryAfterSeconds: rlMin.retryAfterSeconds,
+        limit: perMinCap,
+        remainingToday: 0
+      };
+    }
+
+    const rlIpDay = checkDailyRateLimit(`${bucketPrefix}_day:${cleanIp}`, perIpDailyCap);
+    if (!rlIpDay.allowed) {
+      return {
+        allowed: false,
+        reason: 'ip_daily_quota_exceeded',
+        retryAfterSeconds: rlIpDay.retryAfterSeconds,
+        limit: perIpDailyCap,
+        remainingToday: 0
+      };
+    }
+
+    const rlGlobalDay = checkDailyRateLimit('micro_trial_global_day:all', globalDailyCap);
+    if (!rlGlobalDay.allowed) {
+      return {
+        allowed: false,
+        reason: 'global_daily_circuit_breaker',
+        retryAfterSeconds: rlGlobalDay.retryAfterSeconds,
+        limit: globalDailyCap,
+        remainingToday: 0
+      };
+    }
+
+    return {
+      allowed: true,
+      remainingToday: Math.max(0, rlIpDay.remaining),
+      globalRemainingToday: Math.max(0, rlGlobalDay.remaining)
+    };
+  }
   const replicaHub = createVaultReplicaHub({ env });
   let lastVaultJournalSeq = 0;
   let activeRegisteredSevVpcOrigin = '';
@@ -2576,13 +2633,23 @@ export function createHandler({
           });
         }
       }
+      const mcpClientIp = resolveClientIp(req, env);
+      const mcpDailyCap = Math.max(1, Number(env.RATE_LIMIT_MCP_TRIAL_PER_DAY) || 2);
       return await handleMcpHttpRequest(req, res, {
         env,
         fetchImpl,
         readBody,
         corsHeaders: CORS,
         onMcpEvent,
-        keyStore
+        keyStore,
+        clientIp: mcpClientIp,
+        tryConsumeMcpTrial: (ipArg) => {
+          const gate = tryConsumeInferenceMicroTrial(ipArg || mcpClientIp, 'mcp_trial', mcpDailyCap);
+          if (gate.allowed) {
+            stats.commercial.mcpFreeTrialCalls += 1;
+          }
+          return gate;
+        }
       });
     }
 
@@ -3589,6 +3656,7 @@ export function createHandler({
       path.startsWith('/v1/infer/') ||
       path === '/v1/x402/manifest.json' ||
       path === '/v1/x402/enclave/public-key' ||
+      path === '/v1/x402/playground/try' ||
       path.startsWith('/v1/x402/sandbox/') ||
       path.startsWith('/v1/x402/auth/2fa/');
     if (isPhase2EmbargoedGatewayPath && !isPublicOpenAtSatisfied(env, req.headers || {})) {
@@ -3612,6 +3680,166 @@ export function createHandler({
       }
     }
     const authorityUpstreamBase = resolveSafeAuthorityUpstreamBase(env.PAXIOM_AUTHORITY_UPSTREAM_URL);
+    if (method === 'POST' && path === '/v1/x402/playground/try') {
+      const meterSecret = String(
+        (env && (env.PAXIOM_ENCLAVE_RPC_TOKEN || env.PAXIOM_INGEST_HMAC_SECRET)) || ''
+      ).trim();
+      if (!authorityUpstreamBase || meterSecret.length < 16) {
+        return send(res, 503, {
+          ok: false,
+          error: {
+            code: 'playground_unavailable',
+            message: 'Live enclave playground upstream is temporarily unavailable.'
+          }
+        });
+      }
+      let rawBodyText = '';
+      try {
+        rawBodyText = await readBody(req, 8192);
+      } catch (err) {
+        if (err && err.code === 'body_too_large') {
+          return send(res, 413, errBody('body_too_large', 'Playground request body exceeds 8 KiB cap.'), { connection: 'close' });
+        }
+        return send(res, 400, errBody('read_error', 'Failed to read request body.'));
+      }
+      let parsedInput = {};
+      try {
+        parsedInput = rawBodyText && rawBodyText.trim() ? JSON.parse(rawBodyText) : {};
+      } catch {
+        return send(res, 400, {
+          ok: false,
+          error: { code: 'invalid_json', message: 'Request body must be valid JSON.' }
+        });
+      }
+      const cleanPrompt = typeof parsedInput?.prompt === 'string' ? parsedInput.prompt.trim() : '';
+      if (!cleanPrompt || cleanPrompt.length > 500) {
+        return send(res, 400, {
+          ok: false,
+          error: {
+            code: 'invalid_prompt',
+            message: 'Supply a non-empty prompt up to 500 characters for the free Monad-1 enclave playground.'
+          }
+        });
+      }
+
+      const ip = resolveClientIp(req, env);
+      const playgroundDailyCap = Math.max(1, Number(env.RATE_LIMIT_PLAYGROUND_PER_DAY) || 3);
+      const trialGate = tryConsumeInferenceMicroTrial(ip, 'playground_try', playgroundDailyCap);
+      if (!trialGate.allowed) {
+        stats.commercial.playgroundRateLimited += 1;
+        return send(
+          res,
+          429,
+          {
+            ok: false,
+            error: {
+              code: trialGate.reason,
+              message: `Free live Monad-1 playground quota reached (${playgroundDailyCap} calls/day per IP). Unlock ~1,100 Monad-1 completions for $5 via Card/Apple Pay or $1 via gasless Base USDC.`,
+              card5CheckoutUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5',
+              cloudCreditsUrl: 'https://paxiom.org/cloud.html#credits',
+              cliGithubTrialCommand: 'curl -fsSL -X POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"'
+            }
+          },
+          { 'Retry-After': String(trialGate.retryAfterSeconds) }
+        );
+      }
+
+      stats.commercial.playgroundTryCalls += 1;
+      const claimsB64 = Buffer.from(
+        JSON.stringify({
+          tenantId: 'public_playground_trial',
+          keyPrefix: 'pxm_trial',
+          plan: 'playground_free',
+          availableAtomic: 4000,
+          tsMs: Date.now()
+        }),
+        'utf8'
+      ).toString('base64url');
+      const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
+      const opTok = String(
+        (req.headers && (req.headers['x-paxiom-operator-token'] || req.headers['X-Paxiom-Operator-Token'])) || ''
+      ).trim();
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 45_000);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      const t0 = Date.now();
+      try {
+        const upRes = await fetchImpl(`${authorityUpstreamBase}/v1/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            'x-paxiom-gateway-meter': `${claimsB64}.${macB64}`,
+            'x-paxiom-persistence-mode': 'ephemeral_ram',
+            'x-paxiom-disclosure-mode': 'zero_topology',
+            ...(opTok ? { 'x-paxiom-operator-token': opTok } : {})
+          },
+          body: JSON.stringify({
+            model: 'paxiom/monad-1',
+            messages: [{ role: 'user', content: cleanPrompt }],
+            max_tokens: 160,
+            temperature: 0.2,
+            stream: false
+          }),
+          redirect: 'manual',
+          signal: ctrl.signal
+        });
+        const latencyMs = Math.max(1, Date.now() - t0);
+        const upText = await upRes.text();
+        let upJson = null;
+        try {
+          upJson = JSON.parse(upText);
+        } catch {
+          upJson = null;
+        }
+        if (upRes.status !== 200 || !upJson) {
+          return send(res, upRes.status >= 400 && upRes.status < 600 ? upRes.status : 502, {
+            ok: false,
+            error: {
+              code: 'playground_upstream_error',
+              message: (upJson && upJson.error && (upJson.error.message || upJson.error)) || `Enclave upstream returned HTTP ${upRes.status}.`
+            }
+          }, { 'cache-control': 'no-store' });
+        }
+        const paymentReceiptHeader =
+          (upRes.headers && (upRes.headers.get('payment-receipt') || upRes.headers.get('x-paxiom-receipt'))) || null;
+        const appliedPosture =
+          (upRes.headers && upRes.headers.get('x-paxiom-applied-posture')) || 'ephemeral_ram;disclosure=zero_topology';
+        const content = String(upJson?.choices?.[0]?.message?.content || '');
+        const extraHeaders = {
+          'cache-control': 'no-store',
+          'x-paxiom-applied-posture': appliedPosture,
+          ...(paymentReceiptHeader ? { 'payment-receipt': paymentReceiptHeader } : {})
+        };
+        return send(
+          res,
+          200,
+          {
+            ok: true,
+            model: upJson.model || 'paxiom/monad-1',
+            content,
+            usage: upJson.usage || null,
+            latencyMs,
+            appliedPosture,
+            paymentReceiptHeader,
+            trialsRemainingToday: trialGate.remainingToday,
+            checkout: {
+              card5Url: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5',
+              cloudCreditsUrl: 'https://paxiom.org/cloud.html#credits'
+            }
+          },
+          extraHeaders
+        );
+      } catch {
+        return send(res, 502, {
+          ok: false,
+          error: { code: 'playground_upstream_unreachable', message: 'Enclave playground upstream timed out or is unreachable.' }
+        }, { 'cache-control': 'no-store' });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     if (method === 'POST' && path === '/v1/guard/demo-preview') {
       const ip = resolveClientIp(req, env);
       const demoLimit = Number(env.RATE_LIMIT_GUARD_DEMO_PER_MIN) || 6;

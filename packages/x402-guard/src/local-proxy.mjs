@@ -178,7 +178,7 @@ export function generateClientConfigSnippet({
       '  - name: Paxiom Monad-1 (x402 Verified)',
       '    provider: openai',
       `    model: ${defaultModel}`,
-      `    apiBase: ${baseV1}`,
+      `    apiBase: ${baseV1}/`,
       `    apiKey: ${proxyToken}`,
       '    roles:',
       '      - chat',

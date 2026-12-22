@@ -473,6 +473,96 @@ async function claimGithubSandboxPack() {
 }
 
 
+const PLAYGROUND_PRESETS = Object.freeze({
+  eip3009:
+    'In 3 concise bullet points, explain how EIP-3009 transferWithAuthorization random nonces prevent replay attacks in x402 API settlement.',
+  rvi_dcgm:
+    'In 3 concise bullet points, explain why GPU residual value insurers pair passive DCGM telemetry with cryptographic delivery receipts.',
+  retraction:
+    'In 3 concise bullet points, explain why tool-call arguments must be inspected against trusted user intent before executing shell or payment tools.'
+});
+
+function loadPlaygroundPreset(presetKey) {
+  const promptText = PLAYGROUND_PRESETS[presetKey];
+  if (!promptText) return;
+  const input = byId('playground-prompt-input');
+  if (input) input.value = promptText;
+  document.querySelectorAll('[data-playground-preset]').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-playground-preset') === presetKey);
+  });
+}
+
+async function runPlaygroundDemo() {
+  const btn = byId('run-playground-btn');
+  const input = byId('playground-prompt-input');
+  const resBox = byId('playground-result');
+  const headEl = byId('playground-headline');
+  const outEl = byId('playground-output');
+  const metaEl = byId('playground-receipt-meta');
+  const promptVal = (input?.value || '').trim();
+
+  if (!promptVal) {
+    if (resBox && headEl && outEl) {
+      resBox.dataset.verdict = 'BLOCKED';
+      headEl.textContent = 'Enter a prompt (up to 500 characters) or pick a preset above.';
+      outEl.textContent = '';
+      if (metaEl) metaEl.textContent = '';
+      resBox.hidden = false;
+    }
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  const origLabel = btn ? btn.textContent : '';
+  if (btn) btn.textContent = 'Executing Inside SEV-SNP Enclave...';
+  const t0 = performance.now();
+  try {
+    const res = await fetch(`${PAXIOM_API_ORIGIN}/v1/x402/playground/try`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ prompt: promptVal })
+    });
+    const rttMs = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({ ok: false }));
+    if (!resBox || !headEl || !outEl) return;
+
+    if (res.status !== 200 || !data.ok) {
+      resBox.dataset.verdict = 'BLOCKED';
+      headEl.textContent = data?.error?.message || `Playground returned HTTP ${res.status}`;
+      outEl.textContent = JSON.stringify(data, null, 2);
+      if (metaEl) metaEl.textContent = '';
+      resBox.hidden = false;
+      return;
+    }
+
+    resBox.dataset.verdict = 'CLEAN';
+    const tokSummary = data.usage?.total_tokens ? `${data.usage.total_tokens} tokens` : '160-tok cap';
+    headEl.textContent =
+      `VERIFIED ENCLAVE COMPLETION · ${data.model || 'paxiom/monad-1'} · ${tokSummary} · ${rttMs} ms (${data.trialsRemainingToday ?? 0} free calls left today)`;
+    outEl.textContent = data.content || '(empty completion)';
+    if (metaEl) {
+      const rcptPreview = data.paymentReceiptHeader
+        ? `${String(data.paymentReceiptHeader).slice(0, 68)}...`
+        : 'signed_inline';
+      metaEl.textContent = `Posture: ${data.appliedPosture || 'ephemeral_ram;disclosure=zero_topology'} · Payment-Receipt (paxiom.receipt.v0): ${rcptPreview}`;
+    }
+    resBox.hidden = false;
+  } catch (err) {
+    if (resBox && headEl && outEl) {
+      resBox.dataset.verdict = 'BLOCKED';
+      headEl.textContent = `Network error: ${err?.message || err}`;
+      outEl.textContent = '';
+      if (metaEl) metaEl.textContent = '';
+      resBox.hidden = false;
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      if (origLabel) btn.textContent = origLabel;
+    }
+  }
+}
+
 const GUARD_SANDBOX_PRESETS = Object.freeze({
   invoice_swap: {
     intent: 'Pay vendor invoice #42 (25 USDC) to 0x1111111111111111111111111111111111111111.',
@@ -605,6 +695,7 @@ function initCloudTabs() {
 
   const hashToTab = {
     credits: 'credits',
+    playground: 'credits',
     guard: 'guard',
     'guard-sandbox': 'guard',
     enterprise: 'guard',
@@ -677,6 +768,34 @@ function initWalletCheckout() {
   const ghTrialBtn = byId('claim-github-trial-btn');
   if (ghTrialBtn) {
     ghTrialBtn.addEventListener('click', claimGithubSandboxPack);
+  }
+
+  const copyGhCmdBtn = byId('copy-gh-claim-cmd-btn');
+  if (copyGhCmdBtn) {
+    copyGhCmdBtn.addEventListener('click', async () => {
+      const cmdText = (byId('gh-terminal-claim-cmd')?.textContent || '').trim();
+      if (!cmdText) return;
+      try {
+        await navigator.clipboard.writeText(cmdText);
+        copyGhCmdBtn.textContent = 'Copied Terminal Command';
+        setTimeout(() => { copyGhCmdBtn.textContent = 'Copy Terminal Claim Command'; }, 2000);
+      } catch {
+        setStatus('Select and copy the curl command directly from the box.', 'info');
+      }
+    });
+  }
+
+  document.querySelectorAll('[data-playground-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      loadPlaygroundPreset(btn.getAttribute('data-playground-preset'));
+    });
+  });
+  if (byId('playground-prompt-input')) {
+    loadPlaygroundPreset('eip3009');
+  }
+  const runPlaygroundBtn = byId('run-playground-btn');
+  if (runPlaygroundBtn) {
+    runPlaygroundBtn.addEventListener('click', runPlaygroundDemo);
   }
 
   document.querySelectorAll('[data-guard-preset]').forEach((btn) => {
