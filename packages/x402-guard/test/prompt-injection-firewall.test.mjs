@@ -8,7 +8,7 @@ import {
 } from '../src/index.mjs';
 
 test('v0.9.5 inspectPromptInjection & assertToolCallsConfined support Bearer API keys, demo fallback, and PaxiomToolConfinementError', async () => {
-  assert.equal(GUARD_VERSION, '0.9.7');
+  assert.equal(GUARD_VERSION, '0.9.8');
   const seen = [];
   const mockFetch = async (url, init = {}) => {
     seen.push({ url: String(url), headers: init.headers || {}, body: JSON.parse(init.body || '{}') });

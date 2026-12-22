@@ -1,0 +1,39 @@
+name: Publish @paxiom/x402-guard to npm (OIDC Trusted Publisher)
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  npm-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Setup Node.js 22 (with npm 11+ OIDC Trusted Publishing)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Upgrade npm for OIDC Trusted Publisher support
+        run: npm install -g npm@latest
+      - name: Run @paxiom/x402-guard test suite
+        working-directory: packages/x402-guard
+        run: npm test
+      - name: Publish @paxiom/x402-guard with SLSA Provenance
+        working-directory: packages/x402-guard
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          PKG_VER=$(node -p "require('./package.json').version")
+          LIVE_VER=$(npm view @paxiom/x402-guard version 2>/dev/null || echo "none")
+          if [ "$PKG_VER" = "$LIVE_VER" ]; then
+            echo "@paxiom/x402-guard@$PKG_VER already published on npm; skipping."
+            exit 0
+          fi
+          npm publish --provenance --access public

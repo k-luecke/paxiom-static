@@ -1,5 +1,5 @@
 export declare const PAXIOM_PLUGIN_ID = "paxiom";
-export declare const PAXIOM_PLUGIN_VERSION = "0.9.7";
+export declare const PAXIOM_PLUGIN_VERSION = "0.9.8";
 export declare const DEFAULT_PROXY_PORT = 4020;
 
 export type PaxiomModelDefinition = {

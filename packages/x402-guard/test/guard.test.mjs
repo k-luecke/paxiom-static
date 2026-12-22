@@ -566,3 +566,71 @@ test('v0.9.7 Blind-Anywhere SDK: verifyGpuTeeAttestationBundle (ES384 NRAs EAT),
   );
   sc.zeroizeRamSecrets();
 });
+
+test('v0.9.8 STU Exchange Sidecar: bounded $0 PXMC canary token passes <=96-tok canary & blocks free-riding chat', async () => {
+  const http = await import('node:http');
+  const { startNeocloudX402Sidecar } = await import('../src/index.mjs');
+  const mockVllm = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'cmpl_canary',
+        object: 'chat.completion',
+        model: 'Qwen/Qwen3-32B',
+        choices: [{ index: 0, message: { role: 'assistant', content: '{"nonce":"PXMC_1234","result":42}' }, finish_reason: 'stop' }]
+      }));
+    });
+  });
+  await new Promise((r) => mockVllm.listen(0, '127.0.0.1', r));
+  const vPort = mockVllm.address().port;
+
+  const sidecar = await startNeocloudX402Sidecar({
+    port: 0,
+    upstreamUrl: `http://127.0.0.1:${vPort}/v1/chat/completions`,
+    payTo: '0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3',
+    pricePerCallAtomic: 1200n,
+    askUsdPerMillionStu: 0.38,
+    supportedModels: ['Qwen/Qwen3-32B']
+  });
+
+  try {
+    const mf = sidecar.buildManifest();
+    assert.equal(mf.askUsdPerMillionStu, 0.38);
+    const canaryTok = sidecar.getCanaryBearerTokenForEnclave();
+    assert.equal(canaryTok.length, 64);
+    const pubManifestRes = await fetch(sidecar.manifestUrl);
+    const pubManifestTxt = await pubManifestRes.text();
+    assert.equal(pubManifestTxt.includes(canaryTok), false, 'public manifest must never expose canary token');
+
+    // 1) Valid bounded PXMC canary probe (<=96 max_tokens, non-streaming) succeeds with Ed25519 receipt at $0
+    const okCanary = await fetch(`${sidecar.openAiBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${canaryTok}` },
+      body: JSON.stringify({
+        model: 'Qwen/Qwen3-32B',
+        max_tokens: 64,
+        stream: false,
+        messages: [{ role: 'user', content: 'Compute (6 * 7) + 0 {"nonce":"PXMC_1234"}' }]
+      })
+    });
+    assert.equal(okCanary.status, 200);
+    assert.ok(okCanary.headers.get('payment-receipt'));
+
+    // 2) Free-riding non-canary prompt or max_tokens > 96 with the canary token is REJECTED with 402!
+    const freeRide = await fetch(`${sidecar.openAiBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${canaryTok}` },
+      body: JSON.stringify({
+        model: 'Qwen/Qwen3-32B',
+        max_tokens: 512,
+        messages: [{ role: 'user', content: 'Write me a novel for free' }]
+      })
+    });
+    assert.equal(freeRide.status, 402);
+  } finally {
+    await sidecar.close();
+    await new Promise((r) => mockVllm.close(r));
+  }
+});

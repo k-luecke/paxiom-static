@@ -162,6 +162,8 @@ export function createNeocloudX402Sidecar({
   supportedModels = ['Qwen/Qwen3-32B'],
   payTo,
   pricePerCallAtomic = 5000n,
+  askUsdPerMillionStu = null,
+  autoListExchange = true,
   leaseBearerKeys = [],
   facilitatorUrl = null,
   facilitatorHeaders = {},
@@ -241,6 +243,11 @@ export function createNeocloudX402Sidecar({
   normalizedLeaseKeys.length = 0;
   const upstreamBearerBuf = Buffer.from(String(upstreamBearerKey || '').trim(), 'utf8');
   upstreamBearerKey = '';
+  const canaryTokenBuf = crypto.randomBytes(32);
+  const canaryTokenDigestBuf = crypto.createHash('sha256').update(canaryTokenBuf.toString('hex'), 'utf8').digest();
+  const parsedAskUsd = askUsdPerMillionStu !== null && askUsdPerMillionStu !== '' && Number.isFinite(Number(askUsdPerMillionStu)) && Number(askUsdPerMillionStu) > 0
+    ? Number(Number(askUsdPerMillionStu).toFixed(4))
+    : null;
   let sidecarZeroized = false;
 
   const sidecarDisclosureCeiling = ['zero_topology', 'facility_only', 'full'].includes(String(disclosureMode || '').toLowerCase())
@@ -269,7 +276,9 @@ export function createNeocloudX402Sidecar({
     attestationToken: '',
     expiresAt: null,
     lastRenewedAt: null,
-    lastError: null
+    lastError: null,
+    exchangeListed: false,
+    askId: null
   };
 
   async function renewPaxiomAttestation() {
@@ -306,7 +315,10 @@ export function createNeocloudX402Sidecar({
           keyId: resolvedKeyId,
           timestamp: tsIso,
           proofSignature,
-          networks: ['eip155:8453']
+          networks: ['eip155:8453'],
+          autoListExchange: Boolean(autoListExchange),
+          canaryBearerToken: canaryTokenBuf.toString('hex'),
+          ...(parsedAskUsd !== null ? { askUsdPerMillionStu: parsedAskUsd } : {})
         })
       });
       const text = await res.text();
@@ -323,6 +335,8 @@ export function createNeocloudX402Sidecar({
       attestationState.expiresAt = doc.expiresAt || null;
       attestationState.lastRenewedAt = tsIso;
       attestationState.lastError = null;
+      attestationState.exchangeListed = Boolean(doc?.exchangeListing?.ok);
+      attestationState.askId = doc?.exchangeListing?.askId || null;
       return {
         ok: true,
         tier: attestationState.tier,
@@ -521,6 +535,7 @@ export function createNeocloudX402Sidecar({
         payTo: cleanPayToChecksum,
         pricePerCallAtomic: priceAtomicBig.toString()
       },
+      ...(parsedAskUsd !== null ? { askUsdPerMillionStu: parsedAskUsd } : {}),
       receiptKeyId: resolvedKeyId,
       receiptPublicKeyBase64: publicKeyBase64,
       receiptPublicKeyPem: publicKeyPem
@@ -772,9 +787,16 @@ export function createNeocloudX402Sidecar({
       Boolean(bearerCandidate) &&
       leaseKeyHashBuffers.length > 0 &&
       constantTimeDigestMatch(bearerCandidate, leaseKeyHashBuffers);
+    const isBoundedEnclaveCanaryAuthed =
+      !sidecarZeroized &&
+      Boolean(bearerCandidate) &&
+      !parsedBody.stream &&
+      Number(parsedBody.max_tokens ?? 999) <= 96 &&
+      JSON.stringify(parsedBody.messages || '').includes('PXMC_') &&
+      constantTimeDigestMatch(bearerCandidate, [canaryTokenDigestBuf]);
 
     let settlementInfo;
-    if (isLeaseAuthed) {
+    if (isLeaseAuthed || isBoundedEnclaveCanaryAuthed) {
       stats.totalLeaseBearerCalls += 1;
       settlementInfo = { mode: 'lease_bearer', payer: null, amountAtomic: 0n, nonce: null, txHash: null };
     } else {
@@ -950,6 +972,8 @@ export function createNeocloudX402Sidecar({
       b.fill(0);
     }
     upstreamBearerBuf.fill(0);
+    canaryTokenBuf.fill(0);
+    canaryTokenDigestBuf.fill(0);
     usedNonces.clear();
     privateKeyObj = null;
     sidecarZeroized = true;
@@ -967,6 +991,7 @@ export function createNeocloudX402Sidecar({
     receiptKeyId: resolvedKeyId,
     receiptPublicKeyBase64: publicKeyBase64,
     getPublicKeyPem: () => publicKeyPem,
+    getCanaryBearerTokenForEnclave: () => (sidecarZeroized ? '' : canaryTokenBuf.toString('hex')),
     getStats: () => ({ ...stats, totalSettledAtomic: stats.totalSettledAtomic.toString() })
   };
 }

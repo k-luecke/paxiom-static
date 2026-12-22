@@ -1,4 +1,4 @@
-# Turnkey STU Token-Forward & Blind-Anywhere Kubernetes Deployment (@paxiom/x402-guard@0.9.7)
+# Turnkey STU Token-Forward & Blind-Anywhere Kubernetes Deployment (@paxiom/x402-guard@0.9.8)
 # Enables institutional compute exchanges (6-month Standardized Token Unit forwards + spot pools)
 # to route regulated enterprise inference (HIPAA PHI, financial MNPI, proprietary SQL/code) across
 # ANY participating bare-metal or GPU-TEE neocloud pod with zero plaintext VRAM exposure:

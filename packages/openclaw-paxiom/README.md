@@ -23,7 +23,7 @@ openclaw plugins install @paxiom/openclaw-paxiom
 MIT
 
 
-## Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Firewall (`v0.9.7`)
+## Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Firewall (`v0.9.8`)
 
 Protects OpenClaw shell, browser, email, and wallet tools against indirect prompt injection inside `AMD SEV-SNP` encrypted RAM (`0.0%` ETH Zurich AgentDojo breach rate, zero LLM API key handover).
 

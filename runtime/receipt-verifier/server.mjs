@@ -149,7 +149,8 @@ function resolveSafeAuthorityUpstreamBase(rawUrl) {
 function isAuthorityProxyRoute(method, pathname) {
   const isUpstreamExtensionPath =
     pathname.startsWith('/v1/x402/') ||
-    pathname.startsWith('/v1/infer/');
+    pathname.startsWith('/v1/infer/') ||
+    pathname.startsWith('/v1/exchange/');
   if (method === 'POST') return AUTHORITY_PROXY_POST_PATHS.has(pathname) || isUpstreamExtensionPath;
   if (method === 'GET' || method === 'HEAD') return AUTHORITY_PROXY_GET_PATHS.has(pathname) || isUpstreamExtensionPath;
   return false;
@@ -844,7 +845,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'content-type, accept, authorization, payment-authorization, x-api-key, x-paxiom-signature, x-paxiom-timestamp, x-paxiom-byok-provider, x-paxiom-byok-key, x-paxiom-byok-model, x-paxiom-2fa-lease, x-paxiom-2fa-code, x-paxiom-2fa-policy, x-paxiom-geo-policy, x-paxiom-privacy-profile, x-paxiom-execution-posture, x-paxiom-persistence-mode, x-paxiom-disclosure-mode, x-paxiom-blind-routing, x-paxiom-operator-token, stripe-signature, payment-signature, x-payment, mcp-session-id, mcp-protocol-version',
-  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining, X-Paxiom-Metered-Atomic, X-Paxiom-Metered-Usd, X-Paxiom-Credits-Debited, X-Paxiom-2FA-Lease, X-Paxiom-BYOK-Warning, X-Paxiom-Applied-Posture, X-Paxiom-Blind-Routing-Applied, X-Paxiom-STU-Units'
+  'Access-Control-Expose-Headers': 'Payment-Receipt, X-Paxiom-Receipt, X-Paxiom-Attestation, WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, Retry-After, X-Quota-Remaining, X-Paxiom-Metered-Atomic, X-Paxiom-Metered-Usd, X-Paxiom-Credits-Debited, X-Paxiom-2FA-Lease, X-Paxiom-BYOK-Warning, X-Paxiom-Applied-Posture, X-Paxiom-Blind-Routing-Applied, X-Paxiom-STU-Units, X-Paxiom-STU-Remaining, X-Paxiom-Exchange-Fill'
 };
 
 function send(res, status, body, extraHeaders = {}) {
@@ -1751,7 +1752,7 @@ async function proxyAuthorityRequest(
 
   const ctrl = new AbortController();
   const baseProxyTimeoutMs = resolveAuthorityProxyTimeoutMs(env);
-  const isSettlementRoute = pathname.startsWith('/v1/x402/') || pathname.startsWith('/v1/infer/') || pathname === '/v1/chat/completions';
+  const isSettlementRoute = pathname.startsWith('/v1/x402/') || pathname.startsWith('/v1/infer/') || pathname.startsWith('/v1/exchange/') || pathname === '/v1/chat/completions';
   const explicitChatTimeoutRaw = Number(env && env.PAXIOM_CHAT_PROXY_TIMEOUT_MS);
   const defaultSettlementTimeoutMs = isChatProxyPath ? 180_000 : 45_000;
   const proxyTimeoutMs =
@@ -1807,6 +1808,8 @@ async function proxyAuthorityRequest(
         'x-paxiom-applied-posture',
         'x-paxiom-blind-routing-applied',
         'x-paxiom-stu-units',
+        'x-paxiom-stu-remaining',
+        'x-paxiom-exchange-fill',
         'x-paxiom-byok-warning',
         'x-paxiom-receipt',
         'x-payment-response',

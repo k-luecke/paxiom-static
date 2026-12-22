@@ -11,7 +11,7 @@
 
 **[Read the Technical Whitepaper (`PDF`)](https://paxiom.org/whitepaper.pdf)** · **[HTML Whitepaper](https://paxiom.org/whitepaper.html)** · **[4-Model Benchmark Scorecard](https://paxiom.org/benchmarks.html)** · **[1,566 Signed Benchmark Receipts Repo](https://github.com/k-luecke/monad-1-verifiable-benchmarks)** · **[1-Click MetaMask `OPENAI_API_KEY` Checkout](https://paxiom.org/cloud.html#credits)**
 
-Open MIT `paxiom.receipt.v0`, `paxiom.attestation.v0`, and `paxiom.witness.v0` specifications, zero-dependency TypeScript/Node/Workers and Python SDKs, offline Dual-Silicon `AMD SEV-SNP` (`Milan`, `VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v3`) + `AWS NitroTPM v2.0` (`PCR4` Unified Kernel Image) measured-boot enclave verifier, `paxiom.enclave-seal.v2` destination-bound single-use prompt sealer, and 60-second `vLLM`/`SGLang` Neocloud & GPU Broker `x402` seller sidecar (`@paxiom/x402-guard` & `paxiom-x402-guard` `v0.9.7`), Official MCP Registry servers, and OpenAI-compatible verified compute gateway (`https://api.paxiom.org/v1`, featuring **`paxiom/monad-1`**, tenant-isolated Broker Lease Passthrough, and multi-wire Enclave-Isolated `BYOK` at `$0.0005`/call) maintained by **Driftbound Labs LLC** (`https://driftboundlabs.com`).
+Open MIT `paxiom.receipt.v0`, `paxiom.attestation.v0`, and `paxiom.witness.v0` specifications, zero-dependency TypeScript/Node/Workers and Python SDKs, offline Dual-Silicon `AMD SEV-SNP` (`Milan`, `VMPL0`, `DEBUG=0`, `paxiom.sev-snp.v3`) + `AWS NitroTPM v2.0` (`PCR4` Unified Kernel Image) measured-boot enclave verifier, `paxiom.enclave-seal.v2` destination-bound single-use prompt sealer, and 60-second `vLLM`/`SGLang` Neocloud & GPU Broker `x402` seller sidecar (`@paxiom/x402-guard` & `paxiom-x402-guard` `v0.9.8`), Official MCP Registry servers, and OpenAI-compatible verified compute gateway (`https://api.paxiom.org/v1`, featuring **`paxiom/monad-1`**, tenant-isolated Broker Lease Passthrough, and multi-wire Enclave-Isolated `BYOK` at `$0.0005`/call) maintained by **Driftbound Labs LLC** (`https://driftboundlabs.com`).
 
 ---
 
@@ -118,7 +118,7 @@ python3 -m unittest discover -s packages/x402-guard/python/tests -v
 # 3. Public Reference Verifier, MCP Compute Discovery & x402 Preflight Runtime (61 tests)
 cd runtime/receipt-verifier && npm test
 
-# 4. @paxiom/x402-guard v0.9.7 Dual-Silicon SEV-SNP + NitroTPM Verifier, v2 Sealer, Neocloud x402 Sidecar, RVI Witness Verifier & Hooks (20 Node + 9 Python tests)
+# 4. @paxiom/x402-guard v0.9.8 Dual-Silicon SEV-SNP + NitroTPM Verifier, v2 Sealer, Neocloud x402 Sidecar, RVI Witness Verifier & Hooks (20 Node + 9 Python tests)
 cd packages/x402-guard && npm test
 ```
 

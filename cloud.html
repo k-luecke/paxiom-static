@@ -565,6 +565,7 @@ footer a { color: var(--muted); }
       <span>Paxiom</span>
     </a>
     <nav class="topnav" aria-label="Primary">
+      <a href="/exchange.html">Exchange</a>
       <a href="/cloud.html" class="active">Cloud</a>
       <a href="/benchmarks.html">Benchmarks</a>
       <a href="/research.html">Research</a>
@@ -828,7 +829,7 @@ curl -sX POST https://api.paxiom.org/v1/guard/inspect \
 
       <div class="col-block">
         <h3>Claude Code, Cursor, SDK &amp; Remote MCP Hooks</h3>
-<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.7)</span>
+<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.8)</span>
 export PAXIOM_API_KEY="pxm_live_..."
 npx -y @paxiom/x402-guard install-claude-hook
 npx -y @paxiom/x402-guard install-cursor-hook
@@ -933,7 +934,7 @@ npx -y @paxiom/x402-guard neocloud-sidecar \
   --upstream http://127.0.0.1:8000/v1/chat/completions \
   --pay-to 0xYourBaseUsdcTreasury \
   --disclosure-mode zero_topology --port 8402</pre>
-          <p style="font-size:12.5px;color:var(--muted);margin:6px 0 0;">Official Helm chart (<a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/k8s/helm/paxiom-x402" target="_blank" rel="noopener"><code>helm/paxiom-x402</code></a>), OCI image (<code>ghcr.io/k-luecke/paxiom-x402-guard:0.9.7</code>), and SF Compute / Shadeform / Prime Intellect templates: <a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard/examples/brokers" target="_blank" rel="noopener"><code>examples/brokers/</code></a></p>
+          <p style="font-size:12.5px;color:var(--muted);margin:6px 0 0;">Official Helm chart (<a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/k8s/helm/paxiom-x402" target="_blank" rel="noopener"><code>helm/paxiom-x402</code></a>), OCI image (<code>ghcr.io/k-luecke/paxiom-x402-guard:0.9.8</code>), and SF Compute / Shadeform / Prime Intellect templates: <a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard/examples/brokers" target="_blank" rel="noopener"><code>examples/brokers/</code></a></p>
         </div>
         <div class="col-block">
           <h3>2. Export Standardized RVI Bordereau CSV &amp; Verify Offline</h3>

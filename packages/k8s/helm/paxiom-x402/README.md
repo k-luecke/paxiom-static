@@ -16,7 +16,7 @@ helm install paxiom-x402 paxiom/paxiom-x402 \
 
 # Option B: Install directly from GHCR OCI Registry
 helm install paxiom-x402 oci://ghcr.io/k-luecke/charts/paxiom-x402 \
-  --version 0.9.7 \
+  --version 0.9.8 \
   --namespace paxiom-system --create-namespace \
   --set defaults.payTo=0xYourBaseUsdcTreasuryAddress
 ```
@@ -50,7 +50,7 @@ kubectl patch deployment vllm-qwen3 -p '{
 }'
 ```
 
-On Pod creation, the webhook injects `ghcr.io/k-luecke/paxiom-x402-guard:0.9.7` (`<80 ms` boot, `UID 65532`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, `0` third-party npm dependencies) as a native Kubernetes `1.29+` sidecar (`restartPolicy: Always`) on port `8402` forwarding to `127.0.0.1:8000`:
+On Pod creation, the webhook injects `ghcr.io/k-luecke/paxiom-x402-guard:0.9.8` (`<80 ms` boot, `UID 65532`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, `0` third-party npm dependencies) as a native Kubernetes `1.29+` sidecar (`restartPolicy: Always`) on port `8402` forwarding to `127.0.0.1:8000`:
 
 1. **Committed Enterprise / Broker Leases (`$0` Fee):** Requests presenting `Authorization: Bearer <LEASE_KEY>` pass straight to `vLLM` with zero surcharge and receive an `Ed25519` `Payment-Receipt` (`paxiom.receipt.v0`).
 2. **Idle Sub-Hour / Spot Gap Clearing (`x402 v2` Base USDC):** Unleased requests receive an `HTTP 402` challenge (`eip155:8453` Base USDC) and clear via `secp256k1` `ecrecover` + replay protection before touching GPU silicon.
