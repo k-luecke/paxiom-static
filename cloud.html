@@ -728,7 +728,7 @@ footer a { color: var(--muted); }
     </div>
   </section>
 
-  <section class="sec cloud-panel" id="guard" data-cloud-panel="guard">
+  <section class="sec cloud-panel" id="guard" data-cloud-panel="guard" hidden>
     <h2>2. Pre-Execution Tool-Call Firewall &amp; Cloud Audit Vaults</h2>
     <p>Keeping direct connections to Anthropic, OpenAI, Bedrock, or Vertex? Inspect <code>(trustedIntent, untrustedContext, proposedToolCalls)</code> inside AMD SEV-SNP encrypted RAM (1.00 ms median enclave CPU, zero payload retention) before executing privileged MCP, shell, browser, or payment tools (<a href="/confinement.html">read the confinement paper</a>). Pay per call ($0.005 over x402 or $0.0005 from any credit pack above), or add a <strong>Cloud Audit Vault</strong> plan below when you need hosted 90-to-365 day SHA-256 compliance retention and real-time hijack alerts.</p>
 
@@ -811,7 +811,7 @@ footer a { color: var(--muted); }
     <div class="two-col">
       <div class="col-block">
         <h3>HTTP or Headless x402 (<code>POST /v1/guard/inspect</code>)</h3>
-<pre><span class="c"># Pay per call via x402 ($0.005/scan), $5-$250 Credit Packs ($0.0005/scan),</span>
+<pre><span class="c"># Pay per call via x402 ($0.005/scan), $1-$100 Credit Packs ($0.0005/scan),</span>
 <span class="c"># or $49-$499 Audit Vault keys (Enterprise pilots: kyle@paxiom.org)</span>
 curl -sX POST https://api.paxiom.org/v1/guard/inspect \
   -H "Authorization: Bearer $PAXIOM_API_KEY" \
@@ -828,7 +828,7 @@ curl -sX POST https://api.paxiom.org/v1/guard/inspect \
 
       <div class="col-block">
         <h3>Claude Code, Cursor, SDK &amp; Remote MCP Hooks</h3>
-<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.5)</span>
+<pre><span class="c"># 1-command local IDE pre-execution hooks (v0.9.6)</span>
 export PAXIOM_API_KEY="pxm_live_..."
 npx -y @paxiom/x402-guard install-claude-hook
 npx -y @paxiom/x402-guard install-cursor-hook
@@ -873,7 +873,7 @@ app.add_middleware(
     </details>
   </section>
 
-  <section class="sec cloud-panel" id="institutional" data-cloud-panel="institutional">
+  <section class="sec cloud-panel" id="institutional" data-cloud-panel="institutional" hidden>
     <h2>3. GPU Broker &amp; Neocloud Clearing, Actuarial Underwriting Feeds &amp; Bonded DvP</h2>
     <p>Open-core posture: developer SDKs, the 60-second <code>vLLM</code>/<code>SGLang</code> <code>x402</code> sidecar, offline receipt &amp; enclave verification, single-seller lookups (<code>/v1/ratings/seller</code>), and the public Top-25 leaderboard remain <code>$0.00</code>. GPU brokers, neoclouds, SPV debt/RVI underwriters, and liability carriers onboard onto the live clearing rail below (<a href="/underwriting.html">read the infrastructure credit &amp; RVI thesis</a>).</p>
 
@@ -929,11 +929,11 @@ helm install paxiom-x402 paxiom/paxiom-x402 -n paxiom-system --create-namespace 
 
 <span class="c"># Option B (Bare-metal / VM CLI):</span>
 LEASE_BEARER_KEYS="lease_key_1" \
-npx -y @paxiom/x402-guard@0.9.5 neocloud-sidecar \
+npx -y @paxiom/x402-guard neocloud-sidecar \
   --upstream http://127.0.0.1:8000/v1/chat/completions \
   --pay-to 0xYourBaseUsdcTreasury \
   --disclosure-mode zero_topology --port 8402</pre>
-          <p style="font-size:12.5px;color:var(--muted);margin:6px 0 0;">Official Helm chart (<a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/k8s/helm/paxiom-x402" target="_blank" rel="noopener"><code>helm/paxiom-x402</code></a>), OCI image (<code>ghcr.io/k-luecke/paxiom-x402-guard:0.9.5</code>), and SF Compute / Shadeform / Prime Intellect templates: <a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard/examples/brokers" target="_blank" rel="noopener"><code>examples/brokers/</code></a></p>
+          <p style="font-size:12.5px;color:var(--muted);margin:6px 0 0;">Official Helm chart (<a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/k8s/helm/paxiom-x402" target="_blank" rel="noopener"><code>helm/paxiom-x402</code></a>), OCI image (<code>ghcr.io/k-luecke/paxiom-x402-guard:0.9.6</code>), and SF Compute / Shadeform / Prime Intellect templates: <a href="https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard/examples/brokers" target="_blank" rel="noopener"><code>examples/brokers/</code></a></p>
         </div>
         <div class="col-block">
           <h3>2. Export Standardized RVI Bordereau CSV &amp; Verify Offline</h3>
@@ -942,7 +942,7 @@ curl -fsSL "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&a
   -H "Authorization: Bearer pxr_demo_rvi_witness_2027_public_verify"
 
 <span class="c"># Zero-trust offline O(k) Merkle interval witness verification (zero_topology | facility_only | full)</span>
-npx -y @paxiom/x402-guard@0.9.5 verify-rollup \
+npx -y @paxiom/x402-guard verify-rollup \
   "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&amp;includeWitness=true" \
   --rollup-key pxr_demo_rvi_witness_2027_public_verify \
   --disclosure zero_topology</pre>
@@ -977,7 +977,7 @@ npx -y @paxiom/x402-guard proxy \
     </details>
   </section>
 
-  <div class="cloud-panel" data-cloud-panel="quickstart">
+  <div class="cloud-panel" data-cloud-panel="quickstart" hidden>
   <section class="sec" id="quickstart">
     <h2>4. Free GitHub Developer Trial, Enclave BYOK &amp; Local x402 Proxy</h2>
     <p>Developers with a GitHub account at least 180 days old can claim a one-time starter <code>OPENAI_API_KEY</code> for $0.00 to test verified inference, Enclave BYOK ($0.0005/call), or pre-execution confinement before buying a pack.</p>

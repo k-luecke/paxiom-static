@@ -46,7 +46,7 @@ spec:
             sizeLimit: 16Gi
       initContainers:
         - name: paxiom-neocloud-sidecar
-          image: ghcr.io/k-luecke/paxiom-x402-guard:0.9.5
+          image: ghcr.io/k-luecke/paxiom-x402-guard:0.9.6
           imagePullPolicy: IfNotPresent
           restartPolicy: Always
           args:

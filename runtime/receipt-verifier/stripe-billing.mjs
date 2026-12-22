@@ -396,13 +396,19 @@ function decodeMppPaymentAuthCredential(req) {
  * and prepaid `credits_5` / `credits_25`), durable JSONL usage & webhook state, and race-proof
  * Stripe session key claiming (even when the browser lands on `/welcome` before the webhook).
  */
-export function createCommercialKeyStore({ env = process.env, onLedgerMutation = null } = {}) {
+export function createCommercialKeyStore({
+  env = process.env,
+  onLedgerMutation = null,
+  waitForHydration = null
+} = {}) {
   const recordsByDigest = new Map();
   const digestBySubscriptionId = new Map();
   const pendingSessionClaims = new Map();
   const provisionedBySessionId = new Map(); // checkoutSessionId -> keyDigest
   const provisionedByPaymentIntentId = new Map(); // paymentIntentId -> keyDigest
   const revokedKeyDigests = new Set();      // rotated/revoked digests never resurrected
+  const rotatedDigestForward = new Map();   // oldKeyDigest -> newKeyDigest for in-flight holds
+  const activeReservations = new Map();     // reservationId -> hold metadata
   const claimLocks = new Map();             // sid -> Promise mutex
   const claimedSessionIds = new Set();      // destructive 1-time reveal tracker
   const processedEventIds = new Set();
@@ -414,6 +420,29 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
     ? env.PAXIOM_STATE_DIR.trim()
     : null;
   const keysLedgerPath = stateDir ? join(stateDir, 'commercial-keys.jsonl') : null;
+
+  async function awaitInitialHydration() {
+    if (!stateDir && typeof waitForHydration === 'function') {
+      try {
+        await waitForHydration();
+      } catch {
+        // non-fatal hydration wait error
+      }
+    }
+  }
+
+  function resolveLiveRecord(keyDigest) {
+    let cur = keyDigest;
+    for (let hop = 0; hop < 8; hop += 1) {
+      if (!cur) return null;
+      const hit = recordsByDigest.get(cur);
+      if (hit) return hit;
+      const next = rotatedDigestForward.get(cur);
+      if (!next) break;
+      cur = next;
+    }
+    return null;
+  }
 
   function persistMutation(eventRecord) {
     if (typeof onLedgerMutation === 'function') {
@@ -675,6 +704,12 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
       ? pregeneratedApiKey
       : `pxm_live_${crypto.randomBytes(24).toString('hex')}`;
     const digest = sha256Hex(rawApiKey);
+    if (revokedKeyDigests.has(digest.toLowerCase())) {
+      return { apiKey: null, alreadyProvisioned: true, revoked: true, record: null };
+    }
+    if (recordsByDigest.has(digest)) {
+      return { apiKey: null, alreadyProvisioned: true, record: recordsByDigest.get(digest) };
+    }
     const createdAt = new Date(nowMs).toISOString();
     const record = {
       keyDigest: digest,
@@ -1247,19 +1282,253 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
     return Math.max(0, rec.monthlyQuota - rec.usedThisMonth);
   }
 
-  async function authorizeProductRequestAsync(
+  function reserveKeyQuota(
+    keyDigest,
+    {
+      minCreditsRequired = 1,
+      maxHoldCredits = minCreditsRequired,
+      subscriptionHoldUnits = undefined,
+      nowMs = Date.now()
+    } = {}
+  ) {
+    const rec = resolveLiveRecord(keyDigest);
+    if (!rec || !rec.active) {
+      return { ok: false, status: 403, code: 'subscription_inactive' };
+    }
+    const minReq = Math.max(0, Number(minCreditsRequired) || 0);
+    const maxHold = Math.max(minReq, Number(maxHoldCredits) || minReq);
+    const reservationId = crypto.randomUUID();
+
+    if (rec.isPrepaid) {
+      const curRem = typeof rec.creditsRemaining === 'number' ? rec.creditsRemaining : 0;
+      if ((minReq > 0 && curRem < minReq) || (maxHold > 0 && curRem <= 0)) {
+        return {
+          ok: false,
+          status: 429,
+          error: {
+            code: 'prepaid_credits_exhausted',
+            message: `Prepaid credit pack (${rec.plan}) has insufficient credits remaining. Reload instantly via ${DEFAULT_RELOAD_CHECKOUT_URL} or https://paxiom.org/cloud.html#mpp.`,
+            reloadCheckoutUrl: DEFAULT_RELOAD_CHECKOUT_URL
+          }
+        };
+      }
+      const holdCredits = Math.round(Math.max(minReq, Math.min(curRem, maxHold)) * 1_000_000) / 1_000_000;
+      rec.creditsRemaining = Math.max(0, Math.round((curRem - holdCredits) * 1_000_000) / 1_000_000);
+      const availableAtomic = Math.max(0, Math.floor(holdCredits * 1000));
+      activeReservations.set(reservationId, {
+        reservationId,
+        jti: reservationId,
+        keyDigest: rec.keyDigest,
+        isPrepaid: true,
+        holdUnits: holdCredits,
+        periodKey: rec.periodKey,
+        settled: false
+      });
+      return {
+        ok: true,
+        reservationId,
+        jti: reservationId,
+        holdCredits,
+        availableAtomic,
+        remainingQuota: rec.creditsRemaining
+      };
+    }
+
+    const pKey = currentMonthKey(nowMs);
+    if (rec.periodKey !== pKey) {
+      rec.periodKey = pKey;
+      rec.usedThisMonth = 0;
+    }
+    const rawSubHold = subscriptionHoldUnits !== undefined ? Number(subscriptionHoldUnits) : (Number(maxHoldCredits) || 1);
+    const holdUnits = Math.max(1, Math.ceil(rawSubHold || 1));
+    const minMonthlyNeeded = Math.max(minReq, holdUnits);
+    if (minMonthlyNeeded > 0 && rec.usedThisMonth + minMonthlyNeeded > rec.monthlyQuota) {
+      return {
+        ok: false,
+        status: 429,
+        error: {
+          code: 'monthly_quota_exceeded',
+          message: `Monthly plan quota (${rec.monthlyQuota} units on ${rec.plan}) exceeded for ${pKey}. Upgrade via https://paxiom.org/cloud.html.`
+        }
+      };
+    }
+    rec.usedThisMonth += holdUnits;
+    const remainingAfterHold = Math.max(0, rec.monthlyQuota - rec.usedThisMonth);
+    const availableAtomic = Math.max(
+      Math.floor(holdUnits * 1000),
+      Math.floor((holdUnits + remainingAfterHold) * 1000)
+    );
+    activeReservations.set(reservationId, {
+      reservationId,
+      jti: reservationId,
+      keyDigest: rec.keyDigest,
+      isPrepaid: false,
+      holdUnits,
+      periodKey: pKey,
+      settled: false
+    });
+    return {
+      ok: true,
+      reservationId,
+      jti: reservationId,
+      holdCredits: holdUnits,
+      availableAtomic,
+      remainingQuota: remainingAfterHold
+    };
+  }
+
+  function settleKeyReservation(reservationId, actualUnits = 0, nowMs = Date.now()) {
+    if (!reservationId) return 0;
+    const resv = activeReservations.get(reservationId);
+    if (!resv || resv.settled) {
+      const rec = resv ? resolveLiveRecord(resv.keyDigest) : null;
+      if (!rec) return 0;
+      return rec.isPrepaid ? (rec.creditsRemaining ?? 0) : Math.max(0, rec.monthlyQuota - rec.usedThisMonth);
+    }
+    resv.settled = true;
+    activeReservations.delete(reservationId);
+
+    const rec = resolveLiveRecord(resv.keyDigest);
+    if (!rec) return 0;
+    const cleanActual = Math.max(0, Number(actualUnits) || 0);
+
+    if (rec.isPrepaid) {
+      const curRem = typeof rec.creditsRemaining === 'number' ? rec.creditsRemaining : 0;
+      const restoredMinusActual = Math.round((curRem + resv.holdUnits - cleanActual) * 1_000_000) / 1_000_000;
+      rec.creditsRemaining = Math.max(0, Math.min(rec.monthlyQuota, restoredMinusActual));
+      if (cleanActual > 0) {
+        persistMutation({
+          op: 'usage',
+          keyDigest: rec.keyDigest,
+          creditsRemaining: rec.creditsRemaining
+        });
+      }
+      return rec.creditsRemaining;
+    }
+
+    const pKey = currentMonthKey(nowMs);
+    if (rec.periodKey !== pKey) {
+      rec.periodKey = pKey;
+      rec.usedThisMonth = cleanActual;
+    } else {
+      rec.usedThisMonth = Math.max(0, rec.usedThisMonth - resv.holdUnits + cleanActual);
+    }
+    if (cleanActual > 0) {
+      persistMutation({
+        op: 'usage',
+        keyDigest: rec.keyDigest,
+        periodKey: rec.periodKey,
+        usedThisMonth: rec.usedThisMonth
+      });
+    }
+    return Math.max(0, rec.monthlyQuota - rec.usedThisMonth);
+  }
+
+  function releaseKeyReservation(reservationId, nowMs = Date.now()) {
+    if (!reservationId) return null;
+    const resv = activeReservations.get(reservationId);
+    if (!resv || resv.settled) return null;
+    resv.settled = true;
+    activeReservations.delete(reservationId);
+
+    const rec = resolveLiveRecord(resv.keyDigest);
+    if (!rec) return 0;
+    if (rec.isPrepaid) {
+      const curRem = typeof rec.creditsRemaining === 'number' ? rec.creditsRemaining : 0;
+      rec.creditsRemaining = Math.min(
+        rec.monthlyQuota,
+        Math.round((curRem + resv.holdUnits) * 1_000_000) / 1_000_000
+      );
+      return rec.creditsRemaining;
+    }
+
+    const pKey = currentMonthKey(nowMs);
+    if (rec.periodKey === pKey && resv.periodKey === pKey) {
+      rec.usedThisMonth = Math.max(0, rec.usedThisMonth - resv.holdUnits);
+    }
+    return Math.max(0, rec.monthlyQuota - rec.usedThisMonth);
+  }
+
+  function authorizeAndReserveProductRequest(
     req,
     requiredProduct,
-    { consume = 1, requireAvailable = 0, nowMs = Date.now(), fetchImpl = globalThis.fetch } = {}
+    {
+      minCreditsRequired = 1,
+      maxHoldCredits = minCreditsRequired,
+      subscriptionHoldUnits = undefined,
+      nowMs = Date.now()
+    } = {}
   ) {
+    const preCheck = authorizeProductRequest(req, requiredProduct, {
+      consume: 0,
+      requireAvailable: 0,
+      nowMs
+    });
+    if (!preCheck.authorized) return preCheck;
+    const reserved = reserveKeyQuota(preCheck.keyRecord.keyDigest, {
+      minCreditsRequired,
+      maxHoldCredits,
+      subscriptionHoldUnits,
+      nowMs
+    });
+    if (!reserved.ok) {
+      return {
+        authorized: false,
+        status: reserved.status,
+        error: reserved.error || { code: reserved.code || 'quota_exceeded', message: 'Quota exceeded.' }
+      };
+    }
+    return {
+      authorized: true,
+      status: 200,
+      reservationId: reserved.reservationId,
+      jti: reserved.jti,
+      holdCredits: reserved.holdCredits,
+      availableAtomic: reserved.availableAtomic,
+      keyRecord: preCheck.keyRecord,
+      planConfig: preCheck.planConfig,
+      remainingQuota: reserved.remainingQuota
+    };
+  }
+
+  async function ensureCandidateHydrated(req, { fetchImpl = globalThis.fetch, nowMs = Date.now() } = {}) {
     const candidate = extractBearerOrApiKey(req);
     if (candidate && candidate.length <= 256 && candidate.startsWith('pxm_live_')) {
+      await awaitInitialHydration();
       const digestHex = sha256Hex(candidate);
       if (!recordsByDigest.has(digestHex) && !revokedKeyDigests.has(digestHex)) {
         await syncActiveRecordsFromStripe({ fetchImpl, nowMs });
       }
     }
+  }
+
+  async function authorizeProductRequestAsync(
+    req,
+    requiredProduct,
+    { consume = 1, requireAvailable = 0, nowMs = Date.now(), fetchImpl = globalThis.fetch } = {}
+  ) {
+    await ensureCandidateHydrated(req, { fetchImpl, nowMs });
     return authorizeProductRequest(req, requiredProduct, { consume, requireAvailable, nowMs });
+  }
+
+  async function authorizeAndReserveProductRequestAsync(
+    req,
+    requiredProduct,
+    {
+      minCreditsRequired = 1,
+      maxHoldCredits = minCreditsRequired,
+      subscriptionHoldUnits = undefined,
+      nowMs = Date.now(),
+      fetchImpl = globalThis.fetch
+    } = {}
+  ) {
+    await ensureCandidateHydrated(req, { fetchImpl, nowMs });
+    return authorizeAndReserveProductRequest(req, requiredProduct, {
+      minCreditsRequired,
+      maxHoldCredits,
+      subscriptionHoldUnits,
+      nowMs
+    });
   }
 
   async function rotateApiKey(
@@ -1280,6 +1549,7 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
 
     recordsByDigest.delete(oldKeyDigest);
     boundedSetAdd(revokedKeyDigests, oldKeyDigest.toLowerCase());
+    boundedMapSet(rotatedDigestForward, oldKeyDigest, newDigest);
     recordsByDigest.set(newDigest, rotatedRecord);
     if (rotatedRecord.subscriptionId) {
       boundedMapSet(digestBySubscriptionId, rotatedRecord.subscriptionId, newDigest);
@@ -1377,6 +1647,9 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
         checkoutSessionId: sid,
         nowMs
       });
+      if (!provisioned.record) {
+        return { ok: true, handled: false, reason: 'key_revoked_or_unavailable', plan };
+      }
       if (subscriptionId && provisioned.record) {
         syncSubscriptionKeyMetadata(subscriptionId, provisioned.record, { fetchImpl }).catch(() => {});
       } else if (paymentIntentId && provisioned.record && provisioned.record.isPrepaid) {
@@ -1655,8 +1928,15 @@ export function createCommercialKeyStore({ env = process.env, onLedgerMutation =
     claimOrResolveSessionApiKey,
     authorizeProductRequest,
     authorizeProductRequestAsync,
+    authorizeAndReserveProductRequest,
+    authorizeAndReserveProductRequestAsync,
+    reserveKeyQuota,
+    settleKeyReservation,
+    releaseKeyReservation,
     consumeKeyQuota,
     refundKeyQuota,
+    awaitInitialHydration,
+    isKeyDigestRevoked: (digest) => Boolean(digest && revokedKeyDigests.has(String(digest).toLowerCase())),
     hasPaymentIntentBeenRedeemed: (piId) => Boolean(piId && provisionedByPaymentIntentId.has(piId)),
     syncPaymentIntentKeyMetadata,
     syncActiveRecordsFromStripe,
@@ -2269,9 +2549,28 @@ export async function handleMppCreditPackPurchase(
   const candidateKeyPrefix = `${candidateApiKey.slice(0, 13)}...`;
   const candidateTenantId = `tnt_${candidateKeyDigest.slice(0, 24)}`;
 
+  if (keyStore && typeof keyStore.awaitInitialHydration === 'function') {
+    await keyStore.awaitInitialHydration();
+  }
+  if (keyStore && typeof keyStore.isKeyDigestRevoked === 'function' && keyStore.isKeyDigestRevoked(candidateKeyDigest)) {
+    return {
+      ok: false,
+      status: 409,
+      headers: {},
+      body: {
+        ok: false,
+        error: {
+          code: 'payment_intent_already_redeemed',
+          message: 'This Stripe Shared Payment Token / PaymentIntent has already been redeemed for a single-reveal API key.'
+        }
+      }
+    };
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   let piJson = null;
+  let idempotentReplayed = false;
   try {
     const piRes = await fetchImpl(`${stripeApiBase}/v1/payment_intents`, {
       method: 'POST',
@@ -2295,6 +2594,11 @@ export async function handleMppCreditPackPurchase(
       redirect: 'error',
       signal: controller.signal
     });
+    idempotentReplayed = Boolean(
+      piRes.headers &&
+      typeof piRes.headers.get === 'function' &&
+      String(piRes.headers.get('idempotent-replayed') || '').trim().toLowerCase() === 'true'
+    );
     const text = await piRes.text();
     try {
       piJson = text ? JSON.parse(text) : null;
@@ -2356,6 +2660,77 @@ export async function handleMppCreditPackPurchase(
         }
       }
     };
+  }
+
+  const createdSec = Number(piJson.created || 0);
+  const isOlderThan30s = Number.isFinite(createdSec) && createdSec > 0 && Math.floor(Date.now() / 1000) - createdSec > 30;
+  if (piId && stripeSecret && typeof fetchImpl === 'function' && (idempotentReplayed || isOlderThan30s)) {
+    const verifyCtrl = new AbortController();
+    const verifyTimer = setTimeout(() => verifyCtrl.abort(), 8_000);
+    let freshPi = null;
+    try {
+      const freshRes = await fetchImpl(`${stripeApiBase}/v1/payment_intents/${encodeURIComponent(piId)}`, {
+        method: 'GET',
+        headers: { authorization: `Bearer ${stripeSecret}` },
+        redirect: 'error',
+        signal: verifyCtrl.signal
+      });
+      if (freshRes.status < 200 || freshRes.status >= 300) {
+        return {
+          ok: false,
+          status: 502,
+          headers: {},
+          body: {
+            ok: false,
+            error: {
+              code: 'stripe_unreachable',
+              message: 'Could not verify replayed Stripe PaymentIntent redemption metadata.'
+            }
+          }
+        };
+      }
+      const freshText = await freshRes.text();
+      freshPi = freshText ? JSON.parse(freshText) : null;
+    } catch {
+      return {
+        ok: false,
+        status: 502,
+        headers: {},
+        body: {
+          ok: false,
+          error: {
+            code: 'stripe_unreachable',
+            message: 'Upstream Stripe API request failed or timed out.'
+          }
+        }
+      };
+    } finally {
+      clearTimeout(verifyTimer);
+    }
+
+    const freshMeta = (freshPi && freshPi.metadata) || {};
+    const freshDigest = typeof freshMeta.paxiom_key_digest === 'string'
+      ? freshMeta.paxiom_key_digest.trim().toLowerCase()
+      : '';
+    const freshRedeemed = Boolean(
+      freshMeta.paxiom_redeemed === 'true' ||
+      (freshDigest && freshDigest !== candidateKeyDigest) ||
+      (freshDigest && keyStore && typeof keyStore.isKeyDigestRevoked === 'function' && keyStore.isKeyDigestRevoked(freshDigest))
+    );
+    if (!freshPi || freshPi.status !== 'succeeded' || freshRedeemed) {
+      return {
+        ok: false,
+        status: 409,
+        headers: {},
+        body: {
+          ok: false,
+          error: {
+            code: 'payment_intent_already_redeemed',
+            message: 'This Stripe Shared Payment Token / PaymentIntent has already been redeemed for a single-reveal API key.'
+          }
+        }
+      };
+    }
   }
 
   const provisioned = keyStore.provisionApiKey({

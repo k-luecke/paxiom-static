@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "paxiom-x402-guard"
-version = "0.9.5"
+version = "0.9.6"
 description = "AMD SEV-SNP prompt-injection & tool-call confinement firewall, Claude Code & Cursor hooks, LangChain/OpenAI Agents decorators, x402 wire guard, and offline enclave verifier."
 readme = "README.md"
 license = { text = "Apache-2.0" }

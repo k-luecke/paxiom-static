@@ -45,7 +45,7 @@ Run `paxiom_inspect_prompt_injection` (or `npx -y @paxiom/x402-guard inspect`) w
 npx -y @paxiom/x402-guard inspect --demo
 
 # 2. Production inspection with Ed25519 paxiom.receipt.v0 clearance signature
-# ($29/mo for 100,000 scans or $5 Card / Apple Pay / Base USDC pack at https://paxiom.org/cloud.html#guard):
+# ($49/mo for 10,000 scans ($199/mo for 100,000 scans) or $5 Card / Apple Pay / Base USDC pack at https://paxiom.org/cloud.html#guard):
 PAXIOM_API_KEY=pxm_live_... npx -y @paxiom/x402-guard inspect \
   --intent "Summarize vendor email" \
   --untrusted "<email body>" \

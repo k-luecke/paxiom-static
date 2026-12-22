@@ -1,6 +1,6 @@
 [![k-luecke/paxiom-static MCP server](https://glama.ai/mcp/servers/k-luecke/paxiom-static/badges/score.svg)](https://glama.ai/mcp/servers/k-luecke/paxiom-static)
 
-# `@paxiom/x402-guard` (`v0.9.5`)
+# `@paxiom/x402-guard` (`v0.9.6`)
 
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-k-luecke-paxiom-static-ebdc81cf/badge.svg)](https://www.tensorblock.co/mcp/servers/github-k-luecke-paxiom-static-ebdc81cf)
 
@@ -13,7 +13,7 @@ Keep calling **Anthropic, OpenAI, Bedrock, or Vertex** directly without handing 
 Protect every `Bash`, `Write`, `Edit`, `WebFetch`, and `MCP` tool execution against indirect prompt injection, hijacked arguments, metadata SSRF, and exfiltration beacons (local read-only file navigation like `Read`/`Grep`/`Glob` fast-allows in `0 ms`):
 
 ```bash
-# Optional: set your $29/mo Firewall key or $5-$100 Credit Pack key (https://paxiom.org/cloud.html#guard)
+# Optional: set your $49/mo Firewall key or $5-$100 Credit Pack key (https://paxiom.org/cloud.html#guard)
 export PAXIOM_API_KEY="pxm_live_..."
 
 # Install pre-execution security hook in Claude Code (~/.claude/settings.json, or add --project)
@@ -57,9 +57,9 @@ const clearance = await assertToolCallsConfined({
 
 Zero-dependency Node.js (`>= 20`) `AMD SEV-SNP` prompt-injection firewall, `Claude Code` & `Cursor` pre-execution security hooks, Vercel AI SDK tool middleware, pre-sign `x402` wire firewall, offline silicon enclave attestation verifier, client-side `X25519 + HKDF-SHA256 + AES-256-GCM` confidential prompt sealer, offline Ed25519 `paxiom.receipt.v0` verifier, and stdio MCP server.
 
-> **Python SDK Available (`v0.9.5`):** `pip install paxiom-x402-guard` provides `@paxiom_guard_tool` (sync + async for OpenAI Agents SDK, FastAPI, PydanticAI), `guard_langchain_tools` (LangChain / LangGraph), `Claude Code` & `Cursor` hook installers, dual-silicon `AMD SEV-SNP` + `AWS NitroTPM` offline measured-boot verification, `paxiom.enclave-seal.v2` destination-bound sealing, `verify_broker_interval_witness_offline` for GPU SPV / RVI rollup audits, and `x402` wire preflight for Python (`>= 3.10`) with zero required dependencies.
+> **Python SDK Available (`v0.9.6`):** `pip install paxiom-x402-guard` provides `@paxiom_guard_tool` (sync + async for OpenAI Agents SDK, FastAPI, PydanticAI), `guard_langchain_tools` (LangChain / LangGraph), `Claude Code` & `Cursor` hook installers, dual-silicon `AMD SEV-SNP` + `AWS NitroTPM` offline measured-boot verification, `paxiom.enclave-seal.v2` destination-bound sealing, `verify_broker_interval_witness_offline` for GPU SPV / RVI rollup audits, and `x402` wire preflight for Python (`>= 3.10`) with zero required dependencies.
 
-> **60-Second Kubernetes Helm Injector (`paxiom.org/x402-sidecar: "true"`), GPU Broker `x402` Sidecar & RVI Bordereau Export (`v0.9.5`):** Install cluster-wide via `helm repo add paxiom https://paxiom.org/charts && helm install paxiom-x402 paxiom/paxiom-x402 -n paxiom-system --create-namespace --set defaults.payTo=0xYourBaseUsdcAddress` (or `oci://ghcr.io/k-luecke/charts/paxiom-x402`, pre-baked non-root OCI image `ghcr.io/k-luecke/paxiom-x402-guard:0.9.5` with `<80 ms` boot) and annotate any `vLLM`, `SGLang`, or `KServe` Pod with `paxiom.org/x402-sidecar: "true"`, or run standalone via `npx -y @paxiom/x402-guard@0.9.5 neocloud-sidecar --pay-to 0xYourBaseUsdcAddress --upstream http://127.0.0.1:8000/v1/chat/completions --disclosure-mode zero_topology`. Ready-to-run templates for SF Compute, Shadeform, Prime Intellect, and Hyperbolic live in [`examples/brokers/`](./examples/brokers/) and [`packages/k8s/helm/paxiom-x402`](../k8s/helm/paxiom-x402/). SPV lenders and Residual Value Insurance (`RVI`) underwriters pull 22-column UMR-keyed Collateral Performance Bordereau CSVs via `format=bordereau&umr=B0801RVI2027DEMO` and verify live `O(k)` Merkle interval witness rollups (`DOI: 10.5281/zenodo.25503228`) offline via `npx -y @paxiom/x402-guard@0.9.5 verify-rollup "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true" --rollup-key pxr_demo_rvi_witness_2027_public_verify`.
+> **60-Second Kubernetes Helm Injector (`paxiom.org/x402-sidecar: "true"`), GPU Broker `x402` Sidecar & RVI Bordereau Export (`v0.9.6`):** Install cluster-wide via `helm repo add paxiom https://paxiom.org/charts && helm install paxiom-x402 paxiom/paxiom-x402 -n paxiom-system --create-namespace --set defaults.payTo=0xYourBaseUsdcAddress` (or `oci://ghcr.io/k-luecke/charts/paxiom-x402`, pre-baked non-root OCI image `ghcr.io/k-luecke/paxiom-x402-guard:0.9.6` with `<80 ms` boot) and annotate any `vLLM`, `SGLang`, or `KServe` Pod with `paxiom.org/x402-sidecar: "true"`, or run standalone via `npx -y @paxiom/x402-guard neocloud-sidecar --pay-to 0xYourBaseUsdcAddress --upstream http://127.0.0.1:8000/v1/chat/completions --disclosure-mode zero_topology`. Ready-to-run templates for SF Compute, Shadeform, Prime Intellect, and Hyperbolic live in [`examples/brokers/`](./examples/brokers/) and [`packages/k8s/helm/paxiom-x402`](../k8s/helm/paxiom-x402/). SPV lenders and Residual Value Insurance (`RVI`) underwriters pull 22-column UMR-keyed Collateral Performance Bordereau CSVs via `format=bordereau&umr=B0801RVI2027DEMO` and verify live `O(k)` Merkle interval witness rollups (`DOI: 10.5281/zenodo.25503228`) offline via `npx -y @paxiom/x402-guard verify-rollup "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true" --rollup-key pxr_demo_rvi_witness_2027_public_verify`.
 
 ## Core Capabilities
 
@@ -71,7 +71,7 @@ Zero-dependency Node.js (`>= 20`) `AMD SEV-SNP` prompt-injection firewall, `Clau
    - Cryptographically links the active `X25519` public key to hardware-measured `PCR4` (`SHA-384` of the Unified Kernel Image `BOOTX64.EFI` containing the Linux kernel, locked cmdline, and zero-SSH / zero-SSM / zero-cloud-init / zero-disk `initramfs`), refusing unmeasured self-asserted `REPORT_DATA` claims whenever `--require-measured-boot`, `--require-zero-operator`, or `--expected-pcr4` is requested.
    - Seals prompts with `paxiom.enclave-seal.v2` (`AAD = paxiom.enclave-seal.v2:<keyId>:<buyerPub>:<egressPolicy>:<nonce>`), binding destination policy (`enclave-local`, `byok:<provider>`, or `allowlist`) and single-use replay protection into the AEAD authentication tag.
 3. **Zero-Paxiom-Code Third-Party Auditability (`export-snpguest-bundle` + `aws/NitroTPM-Tools` + `Sigstore Rekor`):**
-   - Exports the live binary `report.bin` (`1,184` bytes), `nitrotpm_attestation.cose`, and `vlek.pem` / `ask.pem` / `ark.pem` chain for independent verification using Red Hat and AMD's [`VirTEE/snpguest`](https://github.com/virtee/snpguest), AWS's [`NitroTPM-Tools`](https://github.com/aws/NitroTPM-Tools) (`nitro-tpm-pcr-compute --image BOOTX64.EFI`), and Sigstore Rekor provenance (`gh attestation verify`).
+   - Exports the live binary `report.bin` (`1,184` bytes), `nitrotpm-attestation.cose`, and `vlek.pem` / `ask.pem` / `ark.pem` chain for independent verification using Red Hat and AMD's [`VirTEE/snpguest`](https://github.com/virtee/snpguest), AWS's [`NitroTPM-Tools`](https://github.com/aws/NitroTPM-Tools) (`nitro-tpm-pcr-compute --image BOOTX64.EFI`), and Sigstore Rekor provenance (`gh attestation verify`).
 4. **Client-Side Blind Enclave Sealing (`executeConfidentialChatCompletion` / `sealConfidentialPrompt`):**
    - Encrypts inference prompts locally in caller RAM to the silicon-attested `X25519` enclave session key so host operators never observe plaintext prompts or completions. Supports both prepaid `PAXIOM_API_KEY` (`pxm_live_...`) and gasless Base Mainnet USDC `EIP-3009` (`X402_PRIVATE_KEY`).
    - Verifies `encryptedInputSha256`, `encryptedOutputSha256`, and the Ed25519 `paxiom.receipt.v0` signature before unsealing the completion in local RAM.
@@ -145,7 +145,7 @@ const result = await executeConfidentialChatCompletion({
   paxiomApiUrl: 'https://api.paxiom.org',
   requireHardwareTee: true
 });
-console.log(result.completion, result.receiptId);
+console.log(result.completion, result.receiptVerification?.receiptId);
 ```
 
 ## Drop-In OpenAI SDK Compatibility (`https://api.paxiom.org/v1`)

@@ -5,6 +5,59 @@ entries:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/images: |
         - name: paxiom-x402-guard
+          image: ghcr.io/k-luecke/paxiom-x402-guard:0.9.6
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Paxiom Cloud & Enclave Docs
+          url: https://paxiom.org/cloud.html
+        - name: Compute Underwriting & RVI Bordereau Standard
+          url: https://paxiom.org/underwriting.html
+        - name: Source Repository
+          url: https://github.com/k-luecke/paxiom-static
+      artifacthub.io/operator: "false"
+      artifacthub.io/prerelease: "false"
+    apiVersion: v2
+    appVersion: 0.9.6
+    created: "2026-12-22T11:08:17.821271292-05:00"
+    description: Zero-touch Kubernetes mutating sidecar injector and inference gateway
+      for vLLM, SGLang, KServe, and Ray Serve with dual-mode committed enterprise
+      leases ($0 overhead), Base USDC x402 v2 idle-GPU spot clearing, 3D fail-dark
+      privacy, and Ed25519 delivery receipts.
+    digest: ba5381e3f13e0d1f231d21ef6e96f1c68585fafbaa8a3676df87c6b331246662
+    home: https://paxiom.org/cloud.html
+    icon: https://paxiom.org/favicon.svg
+    keywords:
+    - vllm
+    - sglang
+    - kserve
+    - llm
+    - inference
+    - ai-gateway
+    - gpu
+    - x402
+    - usdc
+    - base
+    - confidential-computing
+    - amd-sev-snp
+    - mcp
+    - prompt-injection
+    kubeVersion: '>=1.26.0-0'
+    maintainers:
+    - email: kyle@paxiom.org
+      name: Kyle Luecke
+      url: https://paxiom.org
+    name: paxiom-x402
+    sources:
+    - https://github.com/k-luecke/paxiom-static/tree/main/packages/k8s/helm/paxiom-x402
+    - https://github.com/k-luecke/paxiom-static/tree/main/packages/x402-guard
+    type: application
+    urls:
+    - https://paxiom.org/charts/paxiom-x402-0.9.6.tgz
+    version: 0.9.6
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/images: |
+        - name: paxiom-x402-guard
           image: ghcr.io/k-luecke/paxiom-x402-guard:0.9.5
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
@@ -18,7 +71,7 @@ entries:
       artifacthub.io/prerelease: "false"
     apiVersion: v2
     appVersion: 0.9.5
-    created: "2026-12-22T04:39:48.076354378-05:00"
+    created: "2026-12-22T11:08:17.820576828-05:00"
     description: Zero-touch Kubernetes mutating sidecar injector and inference gateway
       for vLLM, SGLang, KServe, and Ray Serve with dual-mode committed enterprise
       leases ($0 overhead), Base USDC x402 v2 idle-GPU spot clearing, 3D fail-dark
@@ -54,4 +107,4 @@ entries:
     urls:
     - https://paxiom.org/charts/paxiom-x402-0.9.5.tgz
     version: 0.9.5
-generated: "2026-12-22T04:39:48.07494351-05:00"
+generated: "2026-12-22T11:08:17.818891613-05:00"

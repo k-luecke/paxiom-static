@@ -54,7 +54,7 @@ write_files:
       [Service]
       Type=simple
       EnvironmentFile=/etc/paxiom/sidecar.env
-      ExecStart=/usr/bin/npx -y @paxiom/x402-guard@0.9.5 neocloud-sidecar
+      ExecStart=/usr/bin/npx -y @paxiom/x402-guard neocloud-sidecar
       Restart=always
       RestartSec=3
       LimitCORE=0
@@ -72,6 +72,6 @@ runcmd:
   - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   - apt-get install -y nodejs
   - docker run -d --restart always --gpus all --ipc=host --ulimit core=0 -p 127.0.0.1:8000:8000 --name vllm-loopback vllm/vllm-openai:v0.7.3 --model Qwen/Qwen3-32B-AWQ --enable-prefix-caching
-  - npx -y @paxiom/x402-guard@0.9.5 --help >/dev/null
+  - npx -y @paxiom/x402-guard --help >/dev/null
   - systemctl daemon-reload
   - systemctl enable --now paxiom-neocloud-sidecar.service

@@ -46,9 +46,14 @@ export function signReplicaRequestHeaders({
 }
 
 function parseAuthorizedPublicKeys(env = process.env) {
-  const raw = typeof env.PAXIOM_VAULT_REPLICA_PUBLIC_KEY === 'string' && env.PAXIOM_VAULT_REPLICA_PUBLIC_KEY.trim()
+  const explicit = typeof env.PAXIOM_VAULT_REPLICA_PUBLIC_KEY === 'string' && env.PAXIOM_VAULT_REPLICA_PUBLIC_KEY.trim()
     ? env.PAXIOM_VAULT_REPLICA_PUBLIC_KEY.trim()
-    : DEFAULT_VAULT_REPLICA_PUBLIC_KEY;
+    : '';
+  const useProdDefault =
+    String(env.RENDER || '').trim().toLowerCase() === 'true' ||
+    String(env.PAXIOM_PRODUCTION_DEFAULTS || '').trim().toLowerCase() === 'true';
+  const raw = explicit || (useProdDefault ? DEFAULT_VAULT_REPLICA_PUBLIC_KEY : '');
+  if (!raw) return [];
   const keys = [];
   for (const token of raw.split(',').map((s) => s.trim()).filter(Boolean)) {
     try {
@@ -266,6 +271,7 @@ export function createVaultReplicaHub({ env = process.env } = {}) {
         ok: true,
         bootId,
         needsHydrate: true,
+        gapDetected: false,
         currentSeq: nextSeq,
         ackedSeq,
         entries: []
@@ -313,10 +319,12 @@ export function createVaultReplicaHub({ env = process.env } = {}) {
       pending = collectPending();
     }
 
+    const gapDetected = Boolean(journal.length > 0 && journal[0].seq > ackedSeq + 1);
     return {
       ok: true,
       bootId,
       needsHydrate: false,
+      gapDetected,
       currentSeq: nextSeq,
       ackedSeq,
       entries: pending
@@ -324,9 +332,11 @@ export function createVaultReplicaHub({ env = process.env } = {}) {
   }
 
   function snapshot(nowMs = Date.now()) {
+    const gapDetected = Boolean(journal.length > 0 && journal[0].seq > ackedSeq + 1);
     return {
       connected: isDurable(nowMs),
       hydrated,
+      gapDetected,
       ackedJournalSeq: ackedSeq,
       currentJournalSeq: nextSeq,
       pendingJournalEntries: journal.length

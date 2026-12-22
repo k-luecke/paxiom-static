@@ -896,15 +896,15 @@ function renderTrustBadgeCard(attResult) {
   tierEl.className = `tier-pill ${tier === 'bonded' || tier === 'verified' ? tier : 'unverified'}`;
   tierEl.textContent = `TIER: ${tier.toUpperCase()}`;
 
-  byId('badge-origin').textContent = String(p.origin ?? '—');
-  byId('badge-payto').textContent = String(p.payTo ?? '—');
+  byId('badge-origin').textContent = String(p.origin ?? 'n/a');
+  byId('badge-payto').textContent = String(p.payTo ?? 'n/a');
   byId('badge-organic-score').textContent =
-    typeof p.organicScore === 'number' ? `${p.organicScore} / 100` : '—';
+    typeof p.organicScore === 'number' ? `${p.organicScore} / 100` : 'n/a';
   byId('badge-fulfillment-bps').textContent =
     typeof p.fulfillmentBps === 'number'
       ? `${p.fulfillmentBps} bps (${(p.fulfillmentBps / 100).toFixed(2)}%)`
-      : '—';
-  byId('badge-expires-at').textContent = String(p.expiresAt ?? '—');
+      : 'n/a';
+  byId('badge-expires-at').textContent = String(p.expiresAt ?? 'n/a');
 
   const sigEl = byId('badge-sig-verdict');
   sigEl.textContent = attResult.signatureVerdict;
@@ -972,7 +972,7 @@ async function runVerification() {
       : attInspection.reason;
 
     if (digestHeading) digestHeading.textContent = 'Attestation Signing Input Digest (SHA-256)';
-    hashEl.textContent = attInspection.attestationHash || '—';
+    hashEl.textContent = attInspection.attestationHash || 'n/a';
     renderCheckRows(checksGrid, ATTESTATION_CHECK_LABELS, attInspection.checks);
 
     if (decodedHeading) {
@@ -1034,7 +1034,7 @@ async function runVerification() {
     badgeEl.textContent = 'MALFORMED INPUT';
     timingEl.textContent = `${(performance.now() - t0).toFixed(2)} ms · local parse`;
     summaryEl.textContent = String((err && err.message) || err);
-    hashEl.textContent = '—';
+    hashEl.textContent = 'n/a';
     checksGrid.replaceChildren();
     decodedPre.textContent = '';
     explainPre.textContent = '';
@@ -1057,7 +1057,7 @@ async function runVerification() {
         badgeEl.textContent = 'INVALID OUTPUT JSON';
         timingEl.textContent = `${(performance.now() - t0).toFixed(2)} ms · local parse`;
         summaryEl.textContent = `Delivered output could not be parsed as JSON for jcs-sha256 verification: ${(err && err.message) || err}`;
-        hashEl.textContent = '—';
+        hashEl.textContent = 'n/a';
         checksGrid.replaceChildren();
         decodedPre.textContent = JSON.stringify(receipt, null, 2);
         explainPre.textContent = '';
@@ -1087,7 +1087,7 @@ async function runVerification() {
   badgeEl.textContent = result.valid ? '✓ VERIFIED' : `✗ ${String(result.trustState).toUpperCase()}`;
   timingEl.textContent = `${elapsedMs} ms · WebCrypto Ed25519 · ${sourceFormat}`;
   summaryEl.textContent = result.summary;
-  hashEl.textContent = result.receiptHash || '—';
+  hashEl.textContent = result.receiptHash || 'n/a';
 
   renderCheckRows(checksGrid, CHECK_LABELS, result.checks);
 

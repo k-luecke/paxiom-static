@@ -22,7 +22,10 @@ import { pathToFileURL } from 'node:url';
 import { signReplicaRequestHeaders } from './vault-replica.mjs';
 
 const MAX_HYDRATE_ENTRIES_PER_TENANT = 5000;
-const HYDRATE_CHUNK_TARGET_BYTES = 96 * 1024; // <100 KiB per signed POST (well below 256 KiB server cap)
+const MAX_HYDRATE_SETTLED_TX_HASHES_PER_TENANT = 25_000;
+const MAX_SETTLED_TX_HASHES_PER_CHUNK = 800;
+const HYDRATE_CHUNK_TARGET_BYTES = 96 * 1024; // strictly < 96 KiB per signed POST (well below 256 KiB server cap)
+const HYDRATE_ENVELOPE_RESERVE_BYTES = 1024;
 
 function fsyncAppendLine(filePath, obj) {
   const line = JSON.stringify(obj) + '\n';
@@ -139,14 +142,15 @@ export function createLocalReplicaDiskStore(stateDir) {
 
   function buildHydrationChunks(targetBootId) {
     const chunks = [];
+    const maxPayloadContentBytes = HYDRATE_CHUNK_TARGET_BYTES - HYDRATE_ENVELOPE_RESERVE_BYTES;
     const billingEvents = readJsonLines(billingPath);
 
-    // 1. Chunk billing events
+    // 1. Chunk billing events strictly below 96 KiB
     let curBilling = [];
     let curBytes = 0;
     for (const ev of billingEvents) {
       const sz = Buffer.byteLength(JSON.stringify(ev), 'utf8') + 2;
-      if (curBilling.length > 0 && curBytes + sz > HYDRATE_CHUNK_TARGET_BYTES) {
+      if (curBilling.length > 0 && curBytes + sz >= maxPayloadContentBytes) {
         chunks.push({ bootId: targetBootId, billingEvents: curBilling, tenants: {}, done: false });
         curBilling = [];
         curBytes = 0;
@@ -167,47 +171,91 @@ export function createLocalReplicaDiskStore(stateDir) {
       );
       if (allEntries.length === 0) continue;
       const tenantId = tenantIdMap[slug] || allEntries[0].tenantId || slug;
-      const settledTxHashes = [];
+      const rawSettledTxHashes = [];
       for (const e of allEntries) {
         if (e.settlementUpgraded && e.summary && e.summary.transactionHash && e.summary.network) {
-          settledTxHashes.push(`${String(e.summary.network)}:${String(e.summary.transactionHash).toLowerCase()}`);
+          rawSettledTxHashes.push(`${String(e.summary.network)}:${String(e.summary.transactionHash).toLowerCase()}`);
         }
       }
+      const settledTxHashes = rawSettledTxHashes.slice(-MAX_HYDRATE_SETTLED_TX_HASHES_PER_TENANT);
       const tailEntries = allEntries.slice(-MAX_HYDRATE_ENTRIES_PER_TENANT);
 
-      // Send a tenant's contiguous tail slice (splitting across chunks if >96 KiB)
+      // Chunk settledTxHashes into <= 800 hashes (< 96 KiB per chunk)
+      const hashBatches = [];
+      let curHashes = [];
+      let curHashBytes = 0;
+      for (const txKey of settledTxHashes) {
+        const sz = Buffer.byteLength(JSON.stringify(txKey), 'utf8') + 2;
+        if (
+          curHashes.length > 0 &&
+          (curHashes.length >= MAX_SETTLED_TX_HASHES_PER_CHUNK || curHashBytes + sz >= maxPayloadContentBytes)
+        ) {
+          hashBatches.push({ hashes: curHashes, bytes: curHashBytes });
+          curHashes = [];
+          curHashBytes = 0;
+        }
+        curHashes.push(txKey);
+        curHashBytes += sz;
+      }
+      if (curHashes.length > 0) {
+        hashBatches.push({ hashes: curHashes, bytes: curHashBytes });
+      }
+
+      // Emit all full settledTxHashes chunks upfront, keeping a small final hash batch to piggyback on the first entry chunk if it fits < 96 KiB
+      let pendingHashes = [];
+      let pendingHashBytes = 0;
+      if (hashBatches.length > 0) {
+        for (let i = 0; i < hashBatches.length - 1; i += 1) {
+          chunks.push({
+            bootId: targetBootId,
+            billingEvents: [],
+            tenants: {
+              [tenantId]: {
+                entries: [],
+                settledTxHashes: hashBatches[i].hashes
+              }
+            },
+            done: false
+          });
+        }
+        const lastHashBatch = hashBatches[hashBatches.length - 1];
+        pendingHashes = lastHashBatch.hashes;
+        pendingHashBytes = lastHashBatch.bytes;
+      }
+
+      // Send a tenant's contiguous tail slice (splitting across chunks strictly < 96 KiB)
       let sliceBatch = [];
-      let sliceBytes = 0;
-      let sentSettled = false;
+      let sliceBytes = pendingHashBytes;
       for (const entry of tailEntries) {
         const sz = Buffer.byteLength(JSON.stringify(entry), 'utf8') + 2;
-        if (sliceBatch.length > 0 && sliceBytes + sz > HYDRATE_CHUNK_TARGET_BYTES) {
+        if ((sliceBatch.length > 0 || pendingHashes.length > 0) && sliceBytes + sz >= maxPayloadContentBytes) {
           chunks.push({
             bootId: targetBootId,
             billingEvents: [],
             tenants: {
               [tenantId]: {
                 entries: sliceBatch,
-                settledTxHashes: sentSettled ? [] : settledTxHashes
+                settledTxHashes: pendingHashes
               }
             },
             done: false
           });
-          sentSettled = true;
+          pendingHashes = [];
+          pendingHashBytes = 0;
           sliceBatch = [];
           sliceBytes = 0;
         }
         sliceBatch.push(entry);
         sliceBytes += sz;
       }
-      if (sliceBatch.length > 0) {
+      if (sliceBatch.length > 0 || pendingHashes.length > 0) {
         chunks.push({
           bootId: targetBootId,
           billingEvents: [],
           tenants: {
             [tenantId]: {
               entries: sliceBatch,
-              settledTxHashes: sentSettled ? [] : settledTxHashes
+              settledTxHashes: pendingHashes
             }
           },
           done: false

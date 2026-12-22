@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { verifyReceipt, RECEIPT_VERSION } from '../../standards/receipts/v0/src/verify.mjs';
@@ -41,7 +42,13 @@ import {
   buildPinnedHttpsRequestOptions,
   runX402Preflight
 } from './x402-preflight.mjs';
-import { handleMcpHttpRequest, buildMcpServerCard, isPublicInferenceLive, isPublicOpenAtSatisfied } from './mcp-http.mjs';
+import {
+  handleMcpHttpRequest,
+  buildMcpServerCard,
+  isPublicInferenceLive,
+  isPublicOpenAtSatisfied,
+  resolveVerifiedOperatorBypassToken
+} from './mcp-http.mjs';
 import {
   verifyStripeWebhookSignature,
   createCommercialKeyStore,
@@ -142,8 +149,7 @@ function resolveSafeAuthorityUpstreamBase(rawUrl) {
 function isAuthorityProxyRoute(method, pathname) {
   const isUpstreamExtensionPath =
     pathname.startsWith('/v1/x402/') ||
-    pathname.startsWith('/v1/infer/') ||
-    pathname.startsWith('/v1/internal/');
+    pathname.startsWith('/v1/infer/');
   if (method === 'POST') return AUTHORITY_PROXY_POST_PATHS.has(pathname) || isUpstreamExtensionPath;
   if (method === 'GET' || method === 'HEAD') return AUTHORITY_PROXY_GET_PATHS.has(pathname) || isUpstreamExtensionPath;
   return false;
@@ -240,9 +246,7 @@ let cachedAuthorityX402ManifestAtMs = 0;
 
 async function buildPublicInferenceX402Manifest(env, fetchImpl, reqHeaders = {}) {
   const nowMs = Date.now();
-  const opTok = String(
-    (reqHeaders && (reqHeaders['x-paxiom-operator-token'] || reqHeaders['X-Paxiom-Operator-Token'])) || ''
-  ).trim();
+  const opTok = resolveVerifiedOperatorBypassToken(env, reqHeaders);
   const authorityOrigin = resolveSafeAuthorityUpstreamBase(env && env.PAXIOM_AUTHORITY_UPSTREAM_URL);
   if (authorityOrigin && typeof fetchImpl === 'function') {
     if (!opTok && cachedAuthorityX402Manifest && nowMs - cachedAuthorityX402ManifestAtMs < 15_000) {
@@ -347,6 +351,94 @@ try {
   // Fallback when runtime directory is deployed standalone without static site root
 }
 
+function cleanValidatedIpLiteral(rawInput) {
+  if (typeof rawInput !== 'string') return null;
+  let s = rawInput.trim();
+  if (!s) return null;
+  const bracketMatch = /^\[([^\]]+)\](?::\d+)?$/.exec(s);
+  if (bracketMatch) {
+    s = bracketMatch[1];
+  } else {
+    const v4PortMatch = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(s);
+    if (v4PortMatch) s = v4PortMatch[1];
+  }
+  const pctIdx = s.indexOf('%');
+  if (pctIdx > 0) s = s.slice(0, pctIdx);
+  if (/^::ffff:/i.test(s)) {
+    const tail = s.slice(7);
+    if (net.isIP(tail) === 4) {
+      return tail;
+    }
+  }
+  const ver = net.isIP(s);
+  if (ver === 4) return s;
+  if (ver === 6) {
+    const hextets = expandIpv6Hextets(s);
+    if (
+      hextets &&
+      hextets[0] === '0000' &&
+      hextets[1] === '0000' &&
+      hextets[2] === '0000' &&
+      hextets[3] === '0000' &&
+      hextets[4] === '0000' &&
+      hextets[5] === 'ffff'
+    ) {
+      const hi = parseInt(hextets[6], 16);
+      const lo = parseInt(hextets[7], 16);
+      return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    }
+    return s.toLowerCase();
+  }
+  return null;
+}
+
+function expandIpv6Hextets(v6Addr) {
+  if (typeof v6Addr !== 'string' || net.isIP(v6Addr) !== 6) return null;
+  let work = v6Addr.trim().toLowerCase();
+  const lastColon = work.lastIndexOf(':');
+  if (lastColon >= 0 && work.slice(lastColon + 1).includes('.')) {
+    const v4Tail = work.slice(lastColon + 1);
+    if (net.isIP(v4Tail) !== 4) return null;
+    const octets = v4Tail.split('.').map((n) => Number(n));
+    const h6 = (((octets[0] & 0xff) << 8) | (octets[1] & 0xff)).toString(16);
+    const h7 = (((octets[2] & 0xff) << 8) | (octets[3] & 0xff)).toString(16);
+    const prefix = work.slice(0, lastColon);
+    work = prefix.endsWith(':') ? `${prefix}${h6}:${h7}` : `${prefix}:${h6}:${h7}`;
+  }
+  let parts;
+  if (work.includes('::')) {
+    const halves = work.split('::');
+    if (halves.length !== 2) return null;
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves[1] ? halves[1].split(':') : [];
+    const fillCount = 8 - (left.length + right.length);
+    if (fillCount < 1) return null;
+    parts = [...left, ...Array(fillCount).fill('0'), ...right];
+  } else {
+    parts = work.split(':');
+  }
+  if (parts.length !== 8) return null;
+  return parts.map((p) => p.padStart(4, '0'));
+}
+
+export function normalizeRateLimitIpKey(rawIp) {
+  const cleaned = cleanValidatedIpLiteral(String(rawIp || ''));
+  if (!cleaned) {
+    return String(rawIp || 'unknown').trim().slice(0, 64) || 'unknown';
+  }
+  if (net.isIP(cleaned) === 4) {
+    return cleaned;
+  }
+  const hextets = expandIpv6Hextets(cleaned);
+  if (!hextets) return cleaned;
+  const isLoopbackV6 =
+    hextets.slice(0, 7).every((h) => h === '0000') && (hextets[7] === '0001' || hextets[7] === '0000');
+  if (isLoopbackV6) {
+    return hextets[7] === '0001' ? '::1' : '::';
+  }
+  return `${hextets[0]}:${hextets[1]}:${hextets[2]}:${hextets[3]}::/64`;
+}
+
 /**
  * Zero-dependency, bounded O(1)-memory per-IP rate limiter.
  */
@@ -362,12 +454,27 @@ export function createBoundedRateLimiter({
     }
   }
 
-  return function checkLimit(bucketKey, limitPerWindow, nowMs = Date.now()) {
+  return function checkLimit(bucketKey, limitPerWindow, nowMs = Date.now(), units = 1) {
     if (!Number.isFinite(limitPerWindow) || limitPerWindow <= 0) {
       return { allowed: true, limit: 0, remaining: 0, retryAfterSeconds: 0 };
     }
-    let entry = buckets.get(bucketKey);
+    const cleanUnits = Math.max(1, Math.trunc(Number(units) || 1));
+    const colonIdx = typeof bucketKey === 'string' ? bucketKey.indexOf(':') : -1;
+    const normalizedKey =
+      colonIdx > 0
+        ? `${bucketKey.slice(0, colonIdx)}:${normalizeRateLimitIpKey(bucketKey.slice(colonIdx + 1))}`
+        : bucketKey;
+
+    let entry = buckets.get(normalizedKey);
     if (!entry || entry.resetAt <= nowMs) {
+      if (cleanUnits > limitPerWindow) {
+        return {
+          allowed: false,
+          limit: limitPerWindow,
+          remaining: 0,
+          retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000))
+        };
+      }
       if (buckets.size >= maxBuckets) {
         sweepExpired(nowMs);
         if (buckets.size >= maxBuckets) {
@@ -375,17 +482,17 @@ export function createBoundedRateLimiter({
           if (oldestKey !== undefined) buckets.delete(oldestKey);
         }
       }
-      entry = { count: 1, resetAt: nowMs + windowMs };
-      buckets.set(bucketKey, entry);
+      entry = { count: cleanUnits, resetAt: nowMs + windowMs };
+      buckets.set(normalizedKey, entry);
       return {
         allowed: true,
         limit: limitPerWindow,
-        remaining: Math.max(0, limitPerWindow - 1),
+        remaining: Math.max(0, limitPerWindow - cleanUnits),
         retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000))
       };
     }
 
-    if (entry.count >= limitPerWindow) {
+    if (entry.count + cleanUnits > limitPerWindow) {
       return {
         allowed: false,
         limit: limitPerWindow,
@@ -394,7 +501,7 @@ export function createBoundedRateLimiter({
       };
     }
 
-    entry.count += 1;
+    entry.count += cleanUnits;
     return {
       allowed: true,
       limit: limitPerWindow,
@@ -407,7 +514,7 @@ export function createBoundedRateLimiter({
 export function resolveClientIp(req, env) {
   if (req && req.headers) {
     if (isFlagEnabled(env.TRUST_CLOUDFLARE)) {
-      const cfIp = String(req.headers['cf-connecting-ip'] || '').trim();
+      const cfIp = cleanValidatedIpLiteral(String(req.headers['cf-connecting-ip'] || ''));
       if (cfIp) return cfIp.slice(0, 64);
     }
     const trustProxy = isFlagEnabled(env.RENDER) || isFlagEnabled(env.TRUST_PROXY);
@@ -418,12 +525,16 @@ export function resolveClientIp(req, env) {
         if (parts.length > 0) {
           const hops = Math.max(1, Number(env.TRUSTED_PROXY_HOPS) || 1);
           const idx = Math.max(0, parts.length - hops);
-          return parts[idx].slice(0, 64);
+          const cleanedXff = cleanValidatedIpLiteral(parts[idx]);
+          if (cleanedXff) return cleanedXff.slice(0, 64);
         }
       }
     }
   }
-  return String((req && req.socket && req.socket.remoteAddress) || 'local').slice(0, 64);
+  const rawSocket = String((req && req.socket && req.socket.remoteAddress) || '').trim();
+  if (!rawSocket) return 'local';
+  const cleanedSocket = cleanValidatedIpLiteral(rawSocket);
+  return (cleanedSocket || rawSocket).slice(0, 64);
 }
 
 function parseRateLimit(rawVal, defaultLimit) {
@@ -1474,24 +1585,32 @@ async function handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats
   return send(res, 200, report, extraHeaders);
 }
 
-async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search, env, fetchImpl, keyStore = null }) {
+async function proxyAuthorityRequest(
+  req,
+  res,
+  { upstreamBase, pathname, search, env, fetchImpl, keyStore = null, preReadBodyText = undefined }
+) {
   const method = req.method || 'GET';
   let rawBodyText;
   const isChatProxyPath = pathname === '/v1/chat/completions' || pathname === '/v1/x402/chat/completions';
   const proxyBodyCap = isChatProxyPath ? MAX_CHAT_BODY_BYTES : MAX_BODY_BYTES;
   if (method === 'POST') {
-    try {
-      rawBodyText = await readBody(req, proxyBodyCap);
-    } catch (err) {
-      if (err && err.code === 'body_too_large') {
-        return send(
-          res,
-          413,
-          { ok: false, error: { code: 'body_too_large', message: `Request body exceeds ${proxyBodyCap / 1024} KiB` } },
-          { connection: 'close' }
-        );
+    if (typeof preReadBodyText === 'string') {
+      rawBodyText = preReadBodyText;
+    } else {
+      try {
+        rawBodyText = await readBody(req, proxyBodyCap);
+      } catch (err) {
+        if (err && err.code === 'body_too_large') {
+          return send(
+            res,
+            413,
+            { ok: false, error: { code: 'body_too_large', message: `Request body exceeds ${proxyBodyCap / 1024} KiB` } },
+            { connection: 'close' }
+          );
+        }
+        return send(res, 400, { ok: false, error: { code: 'read_error', message: 'Failed to read request body' } });
       }
-      return send(res, 400, { ok: false, error: { code: 'read_error', message: 'Failed to read request body' } });
     }
   }
 
@@ -1524,7 +1643,6 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     'x-api-key',
     'payment-signature',
     'x-payment',
-    'cf-ipcountry',
     'x-paxiom-signature',
     'x-paxiom-timestamp',
     'x-paxiom-byok-key',
@@ -1538,13 +1656,22 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     'x-paxiom-execution-posture',
     'x-paxiom-persistence-mode',
     'x-paxiom-disclosure-mode',
-    'x-paxiom-operator-token',
     'user-agent'
   ]) {
     const val = req.headers && req.headers[hName];
     if (val !== undefined && val !== null && String(val).trim() !== '') {
       forwardHeaders[hName] = Array.isArray(val) ? String(val[0]) : String(val);
     }
+  }
+  if (isFlagEnabled(env.TRUST_CLOUDFLARE)) {
+    const cfCountry = req.headers && req.headers['cf-ipcountry'];
+    if (cfCountry !== undefined && cfCountry !== null && String(cfCountry).trim() !== '') {
+      forwardHeaders['cf-ipcountry'] = Array.isArray(cfCountry) ? String(cfCountry[0]).trim() : String(cfCountry).trim();
+    }
+  }
+  const verifiedOpTok = resolveVerifiedOperatorBypassToken(env, req.headers || {});
+  if (verifiedOpTok) {
+    forwardHeaders['x-paxiom-operator-token'] = verifiedOpTok;
   }
 
   const isGuardInspectRoute =
@@ -1565,25 +1692,6 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
   let minCreditsRequired = 0.35;
 
   if (apiKeyCandidate && apiKeyCandidate.startsWith('pxm_live_') && keyStore) {
-    minCreditsRequired = isGuardInspectRoute
-      ? 0.5
-      : (pathname === '/v1/chat/completions' || pathname === '/v1/x402/chat/completions')
-        ? 0.35
-        : pathname === '/v1/infer/fast'
-          ? 12.5
-          : 35;
-    stripeInferenceAuth = await keyStore.authorizeProductRequestAsync(
-      req,
-      isGuardInspectRoute ? 'guard_firewall' : 'inference',
-      {
-        consume: 0,
-        requireAvailable: minCreditsRequired,
-        fetchImpl
-      }
-    );
-    if (!stripeInferenceAuth.authorized) {
-      return send(res, stripeInferenceAuth.status, { ok: false, error: stripeInferenceAuth.error });
-    }
     const meterSecret = String(
       (env && (env.PAXIOM_ENCLAVE_RPC_TOKEN || env.PAXIOM_INGEST_HMAC_SECRET)) || ''
     ).trim();
@@ -1593,9 +1701,37 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
         error: { code: 'gateway_meter_not_configured', message: 'Inference metering secret is not configured.' }
       });
     }
-    const availableAtomic = Math.max(0, Math.floor(Number(stripeInferenceAuth.remainingQuota || 0) * 1000));
+    minCreditsRequired = isGuardInspectRoute
+      ? 0.5
+      : (pathname === '/v1/chat/completions' || pathname === '/v1/x402/chat/completions')
+        ? 0.35
+        : pathname === '/v1/infer/fast'
+           ? 12.5
+           : 35;
+    const maxHoldCredits = isGuardInspectRoute
+      ? 0.5
+      : (pathname === '/v1/chat/completions' || pathname === '/v1/x402/chat/completions')
+        ? 25
+        : pathname === '/v1/infer/fast'
+          ? 25
+          : 70;
+    stripeInferenceAuth = await keyStore.authorizeAndReserveProductRequestAsync(
+      req,
+      isGuardInspectRoute ? 'guard_firewall' : 'inference',
+      {
+        minCreditsRequired,
+        maxHoldCredits,
+        ...(isGuardInspectRoute ? { subscriptionHoldUnits: 1 } : {}),
+        fetchImpl
+      }
+    );
+    if (!stripeInferenceAuth.authorized) {
+      return send(res, stripeInferenceAuth.status, { ok: false, error: stripeInferenceAuth.error });
+    }
+    const availableAtomic = Math.max(0, Number(stripeInferenceAuth.availableAtomic) || 0);
     const claimsB64 = Buffer.from(
       JSON.stringify({
+        jti: stripeInferenceAuth.jti || crypto.randomUUID(),
         tenantId: stripeInferenceAuth.keyRecord.tenantId,
         keyPrefix: stripeInferenceAuth.keyRecord.keyPrefix,
         plan: stripeInferenceAuth.keyRecord.plan,
@@ -1625,7 +1761,11 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
         : isSettlementRoute && !(env && env.PAXIOM_AUTHORITY_PROXY_TIMEOUT_MS)
           ? Math.max(baseProxyTimeoutMs, defaultSettlementTimeoutMs)
           : baseProxyTimeoutMs;
-  const maxProxyResponseBytes = isChatProxyPath ? MAX_CHAT_RESPONSE_BYTES : MAX_BODY_BYTES;
+  const isLargeResponseProxyPath =
+    isChatProxyPath ||
+    pathname === '/v1/partner/rollup' ||
+    pathname === '/v1/directory/feed';
+  const maxProxyResponseBytes = isLargeResponseProxyPath ? MAX_CHAT_RESPONSE_BYTES : MAX_BODY_BYTES;
   const timer = setTimeout(() => ctrl.abort(), proxyTimeoutMs);
   if (timer && typeof timer.unref === 'function') timer.unref();
 
@@ -1680,7 +1820,7 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
       }
     }
 
-    if (stripeInferenceAuth && Number(upRes.status) === 200) {
+    const computeCreditsToConsume = () => {
       const rawMeterHdr = upRes.headers && upRes.headers.get('x-paxiom-metered-atomic');
       const hasExplicitMeter = rawMeterHdr !== null && rawMeterHdr !== undefined && rawMeterHdr !== '';
       const meteredAtomicRaw = hasExplicitMeter ? Number(rawMeterHdr) : NaN;
@@ -1688,19 +1828,10 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
         Number.isFinite(meteredAtomicRaw) && meteredAtomicRaw >= 0
           ? meteredAtomicRaw
           : minCreditsRequired * 1000;
-      const creditsToConsume =
-        isGuardInspectRoute && !stripeInferenceAuth.keyRecord.isPrepaid
-          ? 1
-          : Math.round(meteredAtomic) / 1000;
-      if (creditsToConsume > 0) {
-        const newRemaining = keyStore.consumeKeyQuota(
-          stripeInferenceAuth.keyRecord.keyDigest,
-          creditsToConsume
-        );
-        outHeaders['x-quota-remaining'] = String(newRemaining);
-      }
-      outHeaders['x-paxiom-credits-debited'] = String(creditsToConsume);
-    }
+      if (hasExplicitMeter && meteredAtomic === 0) return 0;
+      if (isGuardInspectRoute && !stripeInferenceAuth.keyRecord.isPrepaid) return 1;
+      return Math.round(meteredAtomic) / 1000;
+    };
 
     const isSseStream =
       method !== 'HEAD' &&
@@ -1709,6 +1840,31 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
       typeof upRes.body.getReader === 'function';
 
     if (isSseStream) {
+      let sseCreditsToConsume = 0;
+      if (stripeInferenceAuth && Number(upRes.status) === 200) {
+        sseCreditsToConsume = computeCreditsToConsume();
+        const projectedRemaining = stripeInferenceAuth.keyRecord.isPrepaid
+          ? Math.max(
+              0,
+              Math.min(
+                stripeInferenceAuth.keyRecord.monthlyQuota,
+                Math.round(
+                  (Number(stripeInferenceAuth.remainingQuota || 0) +
+                    Number(stripeInferenceAuth.holdCredits || 0) -
+                    sseCreditsToConsume) *
+                    1_000_000
+                ) / 1_000_000
+              )
+            )
+          : Math.max(
+              0,
+              Number(stripeInferenceAuth.remainingQuota || 0) +
+                Number(stripeInferenceAuth.holdCredits || 0) -
+                sseCreditsToConsume
+            );
+        outHeaders['x-quota-remaining'] = String(projectedRemaining);
+        outHeaders['x-paxiom-credits-debited'] = String(sseCreditsToConsume);
+      }
       res.writeHead(Number(upRes.status) || 200, outHeaders);
       const reader = upRes.body.getReader();
       let streamedTotal = 0;
@@ -1722,6 +1878,9 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
           break;
         }
         res.write(buf);
+      }
+      if (stripeInferenceAuth && Number(upRes.status) === 200) {
+        keyStore.settleKeyReservation(stripeInferenceAuth.reservationId, sseCreditsToConsume);
       }
       return res.end();
     }
@@ -1757,6 +1916,16 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
       }
     }
 
+    if (stripeInferenceAuth && Number(upRes.status) === 200) {
+      const creditsToConsume = computeCreditsToConsume();
+      const newRemaining = keyStore.settleKeyReservation(
+        stripeInferenceAuth.reservationId,
+        creditsToConsume
+      );
+      outHeaders['x-quota-remaining'] = String(newRemaining);
+      outHeaders['x-paxiom-credits-debited'] = String(creditsToConsume);
+    }
+
     res.writeHead(Number(upRes.status) || 502, outHeaders);
     return res.end(method === 'HEAD' ? undefined : upBodyBuf);
   } catch {
@@ -1779,6 +1948,9 @@ async function proxyAuthorityRequest(req, res, { upstreamBase, pathname, search,
     });
   } finally {
     clearTimeout(timer);
+    if (stripeInferenceAuth && stripeInferenceAuth.reservationId && keyStore && typeof keyStore.releaseKeyReservation === 'function') {
+      keyStore.releaseKeyReservation(stripeInferenceAuth.reservationId);
+    }
   }
 }
 
@@ -2357,16 +2529,18 @@ export function createHandler({
   const checkRateLimit = createBoundedRateLimiter({
     windowMs: Math.max(1000, Number(env.RATE_LIMIT_WINDOW_MS) || 60_000)
   });
+  const dailyWindowMs = Math.max(1000, Number(env.RATE_LIMIT_DAILY_WINDOW_MS) || 86_400_000);
   const checkDailyRateLimit = createBoundedRateLimiter({
-    windowMs: Math.max(1000, Number(env.RATE_LIMIT_DAILY_WINDOW_MS) || 86_400_000)
+    windowMs: dailyWindowMs
   });
+  const microTrialGlobalDay = { count: 0, resetAt: 0 };
 
-  function tryConsumeInferenceMicroTrial(ip, bucketPrefix, perIpDailyCap) {
-    const cleanIp = String(ip || 'unknown');
+  function tryConsumeInferenceMicroTrial(ip, bucketPrefix, perIpDailyCap, nowMs = Date.now()) {
+    const ipKey = normalizeRateLimitIpKey(ip || 'unknown');
     const perMinCap = Math.max(1, Number(env.RATE_LIMIT_MICRO_TRIAL_PER_MIN) || 2);
     const globalDailyCap = Math.max(1, Number(env.PAXIOM_MICRO_TRIAL_GLOBAL_DAILY_CAP) || 150);
 
-    const rlMin = checkRateLimit(`${bucketPrefix}_min:${cleanIp}`, perMinCap);
+    const rlMin = checkRateLimit(`${bucketPrefix}_min:${ipKey}`, perMinCap, nowMs);
     if (!rlMin.allowed) {
       return {
         allowed: false,
@@ -2377,7 +2551,7 @@ export function createHandler({
       };
     }
 
-    const rlIpDay = checkDailyRateLimit(`${bucketPrefix}_day:${cleanIp}`, perIpDailyCap);
+    const rlIpDay = checkDailyRateLimit(`${bucketPrefix}_day:${ipKey}`, perIpDailyCap, nowMs);
     if (!rlIpDay.allowed) {
       return {
         allowed: false,
@@ -2388,29 +2562,35 @@ export function createHandler({
       };
     }
 
-    const rlGlobalDay = checkDailyRateLimit('micro_trial_global_day:all', globalDailyCap);
-    if (!rlGlobalDay.allowed) {
+    if (microTrialGlobalDay.resetAt <= nowMs) {
+      microTrialGlobalDay.count = 0;
+      microTrialGlobalDay.resetAt = nowMs + dailyWindowMs;
+    }
+    if (microTrialGlobalDay.count >= globalDailyCap) {
       return {
         allowed: false,
         reason: 'global_daily_circuit_breaker',
-        retryAfterSeconds: rlGlobalDay.retryAfterSeconds,
+        retryAfterSeconds: Math.max(1, Math.ceil((microTrialGlobalDay.resetAt - nowMs) / 1000)),
         limit: globalDailyCap,
         remainingToday: 0
       };
     }
+    microTrialGlobalDay.count += 1;
 
     return {
       allowed: true,
       remainingToday: Math.max(0, rlIpDay.remaining),
-      globalRemainingToday: Math.max(0, rlGlobalDay.remaining)
+      globalRemainingToday: Math.max(0, globalDailyCap - microTrialGlobalDay.count)
     };
   }
   const replicaHub = createVaultReplicaHub({ env });
   let lastVaultJournalSeq = 0;
   let activeRegisteredSevVpcOrigin = '';
+  const hasLocalStateDir = Boolean(typeof env.PAXIOM_STATE_DIR === 'string' && env.PAXIOM_STATE_DIR.trim());
   const keyStore = explicitKeyStore || createCommercialKeyStore({
     env,
-    onLedgerMutation: (ev) => replicaHub.recordBillingEvent(ev)
+    onLedgerMutation: (ev) => replicaHub.recordBillingEvent(ev),
+    waitForHydration: hasLocalStateDir ? null : () => replicaHub.waitForInitialHydration(2500)
   });
   const portalLoginResolver = createStripePortalLoginResolver({ env, fetchImpl });
   const vault = explicitVault || createCloudAuditVault({
@@ -2434,6 +2614,7 @@ export function createHandler({
       else if (ev.tool === 'submit_fraud_proof') stats.discovery.mcpToolCalls.submit_fraud_proof += 1;
       else if (ev.tool === 'list_verified_compute_models') stats.discovery.mcpToolCalls.list_verified_compute_models += 1;
       else if (ev.tool === 'execute_verified_chat_completion') stats.discovery.mcpToolCalls.execute_verified_chat_completion += 1;
+      else if (ev.tool === 'inspect_prompt_injection') stats.discovery.mcpToolCalls.inspect_prompt_injection += 1;
     }
   };
 
@@ -2449,6 +2630,34 @@ export function createHandler({
     if (isRead && path === '/') {
       if (method === 'GET') stats.discovery.rootIndexReads += 1;
       return send(res, 200, buildRootServiceIndex(env));
+    }
+    if (isRead && (path === '/v1' || path === '/v1/')) {
+      if (!isPublicOpenAtSatisfied(env, req.headers || {})) {
+        return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
+      }
+      const v1Payload = {
+        ok: true,
+        apiVersion: 'v1',
+        openaiCompatibleBaseUrl: 'https://api.paxiom.org/v1',
+        endpoints: {
+          models: 'GET /v1/models',
+          chatCompletions: 'POST /v1/chat/completions',
+          guardInspect: 'POST /v1/guard/inspect',
+          enclaveAttestation: 'GET /v1/x402/enclave/public-key',
+          playgroundTry: 'POST /v1/x402/playground/try',
+          partnerRollup: 'GET /v1/partner/rollup'
+        },
+        docs: 'https://paxiom.org/cloud.html'
+      };
+      if (method === 'HEAD') {
+        res.writeHead(200, {
+          'content-type': 'application/json',
+          'x-content-type-options': 'nosniff',
+          ...CORS
+        });
+        return res.end();
+      }
+      return send(res, 200, v1Payload);
     }
     if (isRead && path === '/openapi.json') {
       if (method === 'GET') stats.discovery.openApiReads += 1;
@@ -2614,10 +2823,10 @@ export function createHandler({
       });
     }
     if (path === '/mcp') {
+      const mcpClientIp = resolveClientIp(req, env);
+      const mcpLimit = parseRateLimit(env.RATE_LIMIT_MCP_PER_MIN, 120);
       if (method === 'POST') {
-        const ip = resolveClientIp(req, env);
-        const limit = parseRateLimit(env.RATE_LIMIT_MCP_PER_MIN, 120);
-        const rl = checkRateLimit(`mcp:${ip}`, limit);
+        const rl = checkRateLimit(`mcp:${mcpClientIp}`, mcpLimit);
         if (!rl.allowed) {
           return send(res, 429, {
             jsonrpc: '2.0',
@@ -2633,7 +2842,6 @@ export function createHandler({
           });
         }
       }
-      const mcpClientIp = resolveClientIp(req, env);
       const mcpDailyCap = Math.max(1, Number(env.RATE_LIMIT_MCP_TRIAL_PER_DAY) || 2);
       return await handleMcpHttpRequest(req, res, {
         env,
@@ -2643,6 +2851,8 @@ export function createHandler({
         onMcpEvent,
         keyStore,
         clientIp: mcpClientIp,
+        chargeBatchRateLimit: (extraItems) =>
+          checkRateLimit(`mcp:${mcpClientIp}`, mcpLimit, Date.now(), extraItems),
         tryConsumeMcpTrial: (ipArg) => {
           const gate = tryConsumeInferenceMicroTrial(ipArg || mcpClientIp, 'mcp_trial', mcpDailyCap);
           if (gate.allowed) {
@@ -3023,22 +3233,6 @@ export function createHandler({
       }, { 'cache-control': 'no-store' });
     }
     if (method === 'POST' && path === '/v1/billing/dev-trial') {
-      const authUpstream = String((env && env.PAXIOM_AUTHORITY_UPSTREAM_URL) || '').trim().replace(/\/+$/, '');
-      if (authUpstream && !(env && env.PAXIOM_MAX_DEV_TRIALS)) {
-        try {
-          const upSandbox = await fetchImpl(`${authUpstream}/v1/x402/sandbox/claim`, {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              ...(req.headers?.authorization ? { authorization: String(req.headers.authorization) } : {})
-            }
-          });
-          const sbJson = await upSandbox.json().catch(() => ({ ok: false }));
-          return send(res, upSandbox.status, sbJson, { 'cache-control': 'no-store' });
-        } catch {
-          return send(res, 502, { ok: false, error: { code: 'sandbox_upstream_unreachable', message: 'Authority sandbox controller is temporarily unreachable.' } });
-        }
-      }
       const ip = resolveClientIp(req, env);
       const rl = checkRateLimit(`billing_dev_trial:${ip}`, 6);
       if (!rl.allowed) {
@@ -3051,9 +3245,9 @@ export function createHandler({
       }
       let rawBodyText = '';
       try {
-        rawBodyText = await readBody(req);
+        rawBodyText = await readBody(req, 16384);
       } catch (err) {
-        if (err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
+        if (err && err.code === 'body_too_large') return send(res, 413, errBody('body_too_large', 'Body too large'), { connection: 'close' });
         return send(res, 400, errBody('read_error', 'Failed to read request body'));
       }
       let parsed = {};
@@ -3062,6 +3256,35 @@ export function createHandler({
           parsed = JSON.parse(rawBodyText);
         } catch {
           return send(res, 400, { ok: false, error: { code: 'invalid_json', message: 'Request body must be valid JSON when provided.' } });
+        }
+      }
+      const authUpstream = resolveSafeAuthorityUpstreamBase(env && env.PAXIOM_AUTHORITY_UPSTREAM_URL);
+      if (authUpstream && !(env && env.PAXIOM_MAX_DEV_TRIALS)) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 10_000);
+        if (timer && typeof timer.unref === 'function') timer.unref();
+        try {
+          const upSandbox = await fetchImpl(`${authUpstream}/v1/x402/sandbox/claim`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json',
+              'x-forwarded-for': ip,
+              ...(req.headers?.authorization ? { authorization: String(req.headers.authorization) } : {})
+            },
+            ...(rawBodyText ? { body: rawBodyText } : {}),
+            redirect: 'manual',
+            signal: ctrl.signal
+          });
+          if (!upSandbox || (upSandbox.status >= 300 && upSandbox.status < 400)) {
+            return send(res, 502, { ok: false, error: { code: 'sandbox_upstream_unreachable', message: 'Authority sandbox controller is temporarily unreachable.' } });
+          }
+          const sbJson = await upSandbox.json().catch(() => ({ ok: false }));
+          return send(res, upSandbox.status, sbJson, { 'cache-control': 'no-store' });
+        } catch {
+          return send(res, 502, { ok: false, error: { code: 'sandbox_upstream_unreachable', message: 'Authority sandbox controller is temporarily unreachable.' } });
+        } finally {
+          clearTimeout(timer);
         }
       }
       const headerTok = extractBearerOrApiKey(req);
@@ -3110,19 +3333,25 @@ export function createHandler({
         hydratedBilling = keyStore.hydrateLedgerEvents(parsed.billingEvents);
       }
       let hydratedVaultEntries = 0;
+      const tenantErrors = [];
       if (parsed.tenants && typeof parsed.tenants === 'object' && !Array.isArray(parsed.tenants) && typeof vault.hydrateTenant === 'function') {
         for (const [tenantId, tenantPayload] of Object.entries(parsed.tenants)) {
-          const payloadObj = Array.isArray(tenantPayload)
-            ? { entries: tenantPayload, settledTxHashes: [] }
-            : (tenantPayload || {});
-          const hydRes = vault.hydrateTenant(tenantId, payloadObj);
-          if (!hydRes.ok) {
-            return send(res, 400, {
-              ok: false,
-              error: { code: hydRes.reason || 'hydrate_failed', message: `Failed to hydrate tenant ${tenantId}: ${hydRes.reason}` }
-            });
+          try {
+            const payloadObj = Array.isArray(tenantPayload)
+              ? { entries: tenantPayload, settledTxHashes: [] }
+              : (tenantPayload || {});
+            const hydRes = vault.hydrateTenant(tenantId, payloadObj);
+            if (!hydRes || !hydRes.ok) {
+              tenantErrors.push({
+                tenantId,
+                code: (hydRes && hydRes.reason) || 'hydrate_failed'
+              });
+            } else {
+              hydratedVaultEntries += hydRes.hydratedCount || 0;
+            }
+          } catch {
+            tenantErrors.push({ tenantId, code: 'hydrate_exception' });
           }
-          hydratedVaultEntries += hydRes.hydratedCount || 0;
         }
       }
       if (parsed.done === true) {
@@ -3135,7 +3364,8 @@ export function createHandler({
         hydrated: snap.hydrated,
         currentSeq: snap.currentJournalSeq,
         hydratedBilling,
-        hydratedVaultEntries
+        hydratedVaultEntries,
+        ...(tenantErrors.length > 0 ? { tenantErrors } : {})
       }, { 'cache-control': 'no-store' });
     }
 
@@ -3433,8 +3663,14 @@ export function createHandler({
           const skHash = crypto.createHash('sha256').update(sk, 'utf8').digest();
           return crypto.timingSafeEqual(skHash, presentedHash);
         }));
-        const auth = matchesStatic ? { authorized: true } : await keyStore.authorizeProductRequestAsync(req, null, { consume: 0, fetchImpl });
+        let auth = matchesStatic ? { authorized: true } : await keyStore.authorizeProductRequestAsync(req, null, { consume: 0, fetchImpl });
+        if (auth.authorized && auth.keyRecord && auth.keyRecord.isPrepaid) {
+          auth = keyStore.authorizeProductRequest(req, null, { consume: 0, requireAvailable: 1 });
+        }
         if (!auth.authorized) {
+          if (auth.status === 429 || auth.status === 403) {
+            return send(res, auth.status, { ok: false, error: auth.error }, { 'cache-control': 'no-store' });
+          }
           return send(
             res,
             402,
@@ -3747,6 +3983,7 @@ export function createHandler({
       stats.commercial.playgroundTryCalls += 1;
       const claimsB64 = Buffer.from(
         JSON.stringify({
+          jti: crypto.randomUUID(),
           tenantId: 'public_playground_trial',
           keyPrefix: 'pxm_trial',
           plan: 'playground_free',
@@ -3756,9 +3993,7 @@ export function createHandler({
         'utf8'
       ).toString('base64url');
       const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
-      const opTok = String(
-        (req.headers && (req.headers['x-paxiom-operator-token'] || req.headers['X-Paxiom-Operator-Token'])) || ''
-      ).trim();
+      const opTok = resolveVerifiedOperatorBypassToken(env, req.headers || {});
 
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 45_000);
@@ -3770,6 +4005,7 @@ export function createHandler({
           headers: {
             'content-type': 'application/json',
             accept: 'application/json',
+            'x-forwarded-for': ip,
             'x-paxiom-gateway-meter': `${claimsB64}.${macB64}`,
             'x-paxiom-persistence-mode': 'ephemeral_ram',
             'x-paxiom-disclosure-mode': 'zero_topology',
@@ -3840,7 +4076,11 @@ export function createHandler({
         clearTimeout(timer);
       }
     }
+    let preReadProxyBodyText;
     if (method === 'POST' && path === '/v1/guard/demo-preview') {
+      if (!authorityUpstreamBase) {
+        return send(res, 404, errBody('not_found', `No route for ${method} ${path}`));
+      }
       const ip = resolveClientIp(req, env);
       const demoLimit = Number(env.RATE_LIMIT_GUARD_DEMO_PER_MIN) || 6;
       const demoDailyLimit = Number(env.RATE_LIMIT_GUARD_DEMO_PER_DAY) || 25;
@@ -3854,7 +4094,7 @@ export function createHandler({
             ok: false,
             error: {
               code: 'demo_rate_limit_exceeded',
-              message: `Interactive demo preview is capped at ${demoLimit} scans/min (${demoDailyLimit}/day) per IP. Export PAXIOM_API_KEY from https://paxiom.org/cloud.html#guard ($5 credit pack for 10,000 scans or $29/mo Starter for 100,000 scans + Audit Vault).`,
+              message: `Interactive demo preview is capped at ${demoLimit} scans/min (${demoDailyLimit}/day) per IP. Export PAXIOM_API_KEY from https://paxiom.org/cloud.html#guard ($5 credit pack for 10,000 scans or $49/mo Starter for 10,000 scans ($199/mo Pro for 100,000 scans) + Audit Vault).`,
               upgradeUrl: 'https://paxiom.org/cloud.html#guard',
               subscribeUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter',
               creditPackUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5'
@@ -3867,6 +4107,19 @@ export function createHandler({
           }
         );
       }
+      try {
+        preReadProxyBodyText = await readBody(req, 8192);
+      } catch (err) {
+        if (err && err.code === 'body_too_large') {
+          return send(
+            res,
+            413,
+            { ok: false, error: { code: 'body_too_large', message: 'Demo preview request body exceeds 8 KiB cap.' } },
+            { connection: 'close' }
+          );
+        }
+        return send(res, 400, { ok: false, error: { code: 'read_error', message: 'Failed to read request body' } });
+      }
       const rlDay = checkDailyRateLimit(`guard_demo_day:${ip}`, demoDailyLimit);
       if (!rlDay.allowed) {
         stats.commercial.guardDemoRateLimited += 1;
@@ -3878,7 +4131,7 @@ export function createHandler({
             ok: false,
             error: {
               code: 'demo_daily_quota_exceeded',
-              message: `Free daily trial (${demoDailyLimit} scans/day per IP) reached. Export PAXIOM_API_KEY from https://paxiom.org/cloud.html#guard ($5 credit pack for 10,000 scans or $29/mo Starter for 100,000 scans + Audit Vault).`,
+              message: `Free daily trial (${demoDailyLimit} scans/day per IP) reached. Export PAXIOM_API_KEY from https://paxiom.org/cloud.html#guard ($5 credit pack for 10,000 scans or $49/mo Starter for 10,000 scans ($199/mo Pro for 100,000 scans) + Audit Vault).`,
               upgradeUrl: 'https://paxiom.org/cloud.html#guard',
               subscribeUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter',
               creditPackUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5'
@@ -3903,7 +4156,8 @@ export function createHandler({
         search,
         env,
         fetchImpl,
-        keyStore
+        keyStore,
+        preReadBodyText: preReadProxyBodyText
       });
     }
 

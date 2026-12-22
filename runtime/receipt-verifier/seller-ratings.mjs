@@ -161,19 +161,22 @@ export function lookupSellerRating({ domain, origin, payTo } = {}, env = process
 
   const normalizedDomain = normalizeSellerDomain(domain || origin || '');
   if (normalizedDomain) {
-    let rec = domainsMap[normalizedDomain];
+    let rec = Object.hasOwn(domainsMap, normalizedDomain) ? domainsMap[normalizedDomain] : null;
     let matchedDomain = normalizedDomain;
     if (!rec && normalizedDomain.startsWith('www.')) {
       const stripped = normalizedDomain.slice(4);
-      if (domainsMap[stripped]) {
+      if (Object.hasOwn(domainsMap, stripped) && domainsMap[stripped]) {
         rec = domainsMap[stripped];
         matchedDomain = stripped;
       }
-    } else if (!rec && domainsMap[`www.${normalizedDomain}`]) {
-      rec = domainsMap[`www.${normalizedDomain}`];
-      matchedDomain = `www.${normalizedDomain}`;
+    } else if (!rec) {
+      const wwwDomain = `www.${normalizedDomain}`;
+      if (Object.hasOwn(domainsMap, wwwDomain) && domainsMap[wwwDomain]) {
+        rec = domainsMap[wwwDomain];
+        matchedDomain = wwwDomain;
+      }
     }
-    if (rec) {
+    if (rec && typeof rec === 'object' && !Array.isArray(rec)) {
       return {
         ok: true,
         found: true,
@@ -184,9 +187,9 @@ export function lookupSellerRating({ domain, origin, payTo } = {}, env = process
   }
 
   const normalizedWallet = normalizeWalletAddress(payTo || '');
-  if (normalizedWallet) {
+  if (normalizedWallet && Object.hasOwn(walletsMap, normalizedWallet)) {
     const entry = walletsMap[normalizedWallet];
-    if (typeof entry === 'string' && domainsMap[entry]) {
+    if (typeof entry === 'string' && Object.hasOwn(domainsMap, entry) && domainsMap[entry]) {
       const expanded = expandDomainRecord(entry, domainsMap[entry], dataset);
       return {
         ok: true,
@@ -195,7 +198,7 @@ export function lookupSellerRating({ domain, origin, payTo } = {}, env = process
         rating: { ...expanded, payTo: normalizedWallet }
       };
     }
-    if (entry && typeof entry === 'object') {
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
       return {
         ok: true,
         found: true,

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Paxiom | API Reference, Protocol Spec &amp; SDKs</title>
-<meta name="description" content="Public HTTP reference verifier, pre-execution confinement API, 247.8M-tx x402 ratings index, MCP server, and @paxiom/x402-guard (v0.8.0) &amp; @paxiom/receipts (v0.7.2) SDKs.">
+<meta name="description" content="Public HTTP reference verifier, pre-execution confinement API, 247.8M-tx x402 ratings index, MCP server, and @paxiom/x402-guard (v0.9.6) &amp; @paxiom/receipts (v0.7.2) SDKs.">
 <meta property="og:title" content="Paxiom | API Reference, Protocol Spec &amp; SDKs">
 <meta property="og:description" content="Issue and verify Ed25519 delivery receipts offline, inspect tool calls inside AMD SEV-SNP memory, and query empirical x402 seller ratings.">
 <meta property="og:url" content="https://paxiom.org/api.html">
@@ -101,7 +101,7 @@ footer a { color: var(--muted); }
 
   <section class="sec" id="sdk">
     <h2>1. Zero-Dependency SDKs, Buyer Guard &amp; MCP</h2>
-    <p><strong>Buyer firewall, local OpenAI-to-x402 proxy, IDE hooks &amp; dual-silicon enclave verifier</strong> (<a href="https://www.npmjs.com/package/@paxiom/x402-guard" target="_blank" rel="noopener noreferrer"><code>@paxiom/x402-guard</code></a> v0.9.5 and <a href="https://pypi.org/project/paxiom-x402-guard/" target="_blank" rel="noopener noreferrer"><code>paxiom-x402-guard</code></a> v0.9.5):</p>
+    <p><strong>Buyer firewall, local OpenAI-to-x402 proxy, IDE hooks &amp; dual-silicon enclave verifier</strong> (<a href="https://www.npmjs.com/package/@paxiom/x402-guard" target="_blank" rel="noopener noreferrer"><code>@paxiom/x402-guard</code></a> v0.9.6 and <a href="https://pypi.org/project/paxiom-x402-guard/" target="_blank" rel="noopener noreferrer"><code>paxiom-x402-guard</code></a> v0.9.6):</p>
 <pre>npx -y @paxiom/x402-guard proxy --port 4020 --model paxiom/monad-1
 npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
 pip install paxiom-x402-guard</pre>

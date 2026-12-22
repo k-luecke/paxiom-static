@@ -737,7 +737,7 @@ function initCloudTabs() {
   }
 
   globalThis.addEventListener('hashchange', () => syncFromHash({ scroll: true }));
-  syncFromHash({ scroll: false });
+  syncFromHash({ scroll: Boolean(globalThis.location?.hash) });
 }
 
 function initWalletCheckout() {

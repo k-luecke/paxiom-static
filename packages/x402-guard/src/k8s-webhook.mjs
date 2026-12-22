@@ -12,7 +12,8 @@ import tls from 'node:tls';
 
 import {
   SUPPORTED_DISCLOSURE_MODES,
-  SUPPORTED_NEOCLOUD_HARDWARE_MODES
+  SUPPORTED_NEOCLOUD_HARDWARE_MODES,
+  isBlockedMetadataHost
 } from './neocloud-sidecar.mjs';
 
 const PKG_VERSION = JSON.parse(
@@ -90,7 +91,7 @@ function validateHttpsPublicOrigin(rawOrigin) {
   return parsed.origin.toLowerCase();
 }
 
-function validateLoopbackOrHttpUpstream(rawUrl) {
+function validateLoopbackUpstreamOnly(rawUrl) {
   const trimmed = String(rawUrl || '').trim();
   let parsed;
   try {
@@ -101,11 +102,30 @@ function validateLoopbackOrHttpUpstream(rawUrl) {
   if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) {
     return null;
   }
-  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === '169.254.169.254' || host === 'metadata.google.internal' || host === '100.100.100.200') {
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
     return null;
   }
   return parsed.toString();
+}
+
+function validateSafeHttpsFacilitatorUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'none') return '';
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    return null;
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+  if (isBlockedMetadataHost(host) || host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+    return null;
+  }
+  return parsed.toString().replace(/\/+$/, '');
 }
 
 export function buildSidecarContainerSpec({
@@ -126,6 +146,7 @@ export function buildSidecarContainerSpec({
   facilitatorUrl = 'https://facilitator.payai.network',
   leaseSecretName = '',
   leaseSecretKey = 'LEASE_BEARER_KEYS',
+  leaseSecretOptional = true,
   publicOrigin = '',
   autoRegister = false,
   paxiomApiUrl = 'https://api.paxiom.org'
@@ -162,7 +183,7 @@ export function buildSidecarContainerSpec({
         secretKeyRef: {
           name: leaseSecretName,
           key: leaseSecretKey || 'LEASE_BEARER_KEYS',
-          optional: true
+          optional: Boolean(leaseSecretOptional)
         }
       }
     });
@@ -301,7 +322,7 @@ export function buildSidecarInjectionPatch(pod, defaults = {}) {
   const rawUpstreamUrl = annotations[PAXIOM_K8S_ANNOTATIONS.UPSTREAM_URL]
     ? String(annotations[PAXIOM_K8S_ANNOTATIONS.UPSTREAM_URL]).trim()
     : `http://127.0.0.1:${upstreamPort}/v1/chat/completions`;
-  const upstreamUrl = validateLoopbackOrHttpUpstream(rawUpstreamUrl);
+  const upstreamUrl = validateLoopbackUpstreamOnly(rawUpstreamUrl);
   if (!upstreamUrl) {
     return {
       mutated: false,
@@ -377,13 +398,16 @@ export function buildSidecarInjectionPatch(pod, defaults = {}) {
     ? !isFalsyAnnotation(annotations[PAXIOM_K8S_ANNOTATIONS.NATIVE_SIDECAR])
     : (defaults.nativeSidecar !== false);
 
-  const facilitatorCandidate = String(
-    annotations[PAXIOM_K8S_ANNOTATIONS.FACILITATOR_URL] ?? defaults.facilitatorUrl ?? 'https://facilitator.payai.network'
-  ).trim();
-  const facilitatorOriginCheck = facilitatorCandidate ? validateLoopbackOrHttpUpstream(facilitatorCandidate) : '';
-  const facilitatorUrl = facilitatorOriginCheck && facilitatorOriginCheck.startsWith('https://')
-    ? facilitatorOriginCheck.replace(/\/+$/, '')
-    : 'https://facilitator.payai.network';
+  const allowPodFac = Boolean(defaults.allowPodFacilitatorOverride);
+  const rawFacSetting = allowPodFac && annotations[PAXIOM_K8S_ANNOTATIONS.FACILITATOR_URL] !== undefined
+    ? String(annotations[PAXIOM_K8S_ANNOTATIONS.FACILITATOR_URL]).trim()
+    : (defaults.facilitatorUrl !== undefined ? String(defaults.facilitatorUrl).trim() : 'https://facilitator.payai.network');
+  const validatedFac = validateSafeHttpsFacilitatorUrl(rawFacSetting);
+  const facilitatorUrl = validatedFac === null ? 'https://facilitator.payai.network' : validatedFac;
+  const hasExplicitPodLeaseSecret = Boolean(
+    annotations[PAXIOM_K8S_ANNOTATIONS.LEASE_SECRET_NAME] &&
+    String(annotations[PAXIOM_K8S_ANNOTATIONS.LEASE_SECRET_NAME]).trim()
+  );
 
   const sidecarContainer = buildSidecarContainerSpec({
     sidecarImage: sanitizeEnvText(defaults.sidecarImage, DEFAULT_SIDECAR_IMAGE, 256),
@@ -403,6 +427,7 @@ export function buildSidecarInjectionPatch(pod, defaults = {}) {
     facilitatorUrl,
     leaseSecretName: leaseSecretCandidate,
     leaseSecretKey,
+    leaseSecretOptional: !hasExplicitPodLeaseSecret,
     publicOrigin: publicOrigin || '',
     autoRegister,
     paxiomApiUrl: sanitizeEnvText(defaults.paxiomApiUrl, 'https://api.paxiom.org', 256)

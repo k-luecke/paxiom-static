@@ -1,6 +1,20 @@
 {{- if .Values.standaloneGateway.enabled }}
 {{- $fullname := include "paxiom-x402.fullname" . -}}
 {{- $leaseSecret := include "paxiom-x402.leaseSecretName" . -}}
+{{- $upstreamSecret := printf "%s-upstream-auth" $fullname -}}
+{{- if .Values.standaloneGateway.upstreamBearerKey }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $upstreamSecret }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "paxiom-x402.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  UPSTREAM_BEARER_KEY: {{ .Values.standaloneGateway.upstreamBearerKey | quote }}
+---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,6 +34,7 @@ spec:
         {{- include "paxiom-x402.labels" . | nindent 8 }}
         {{- include "paxiom-x402.gatewaySelectorLabels" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -47,8 +62,13 @@ spec:
               value: {{ (.Values.standaloneGateway.service.port | default 8402) | quote }}
             - name: UPSTREAM_VLLM_URL
               value: {{ .Values.standaloneGateway.upstreamUrl | quote }}
+            {{- if .Values.standaloneGateway.upstreamBearerKey }}
             - name: UPSTREAM_BEARER_KEY
-              value: {{ .Values.standaloneGateway.upstreamBearerKey | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $upstreamSecret }}
+                  key: UPSTREAM_BEARER_KEY
+            {{- end }}
             - name: PAY_TO
               value: {{ required "defaults.payTo is required when standaloneGateway.enabled=true" .Values.defaults.payTo | quote }}
             - name: PRICE_ATOMIC
@@ -65,6 +85,8 @@ spec:
               value: {{ .Values.defaults.disclosureMode | quote }}
             - name: HARDWARE_MODE
               value: {{ .Values.defaults.hardwareMode | quote }}
+            - name: GPU_TEE_ATTESTED
+              value: {{ ternary "true" "false" .Values.defaults.gpuTeeAttested | quote }}
             - name: FACILITATOR_URL
               value: {{ .Values.defaults.facilitatorUrl | quote }}
             {{- if .Values.clearinghouse.publicOrigin }}

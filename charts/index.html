@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'self'; form-action 'none';">
+<title>Paxiom Official Helm Chart Repository (paxiom-x402)</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fonts.css">
+<style>
+  body { font-family: 'DM Sans', system-ui, sans-serif; max-width: 780px; margin: 48px auto; padding: 0 20px; color: #18181B; background: #FAFAF8; line-height: 1.6; }
+  h1 { font-size: 26px; margin-bottom: 8px; }
+  p { color: #52525B; font-size: 15px; }
+  pre { background: #18181B; color: #F4F4F5; padding: 16px; border-radius: 6px; overflow-x: auto; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.55; }
+  a { color: #1E3A8A; }
+</style>
+</head>
+<body>
+  <h1>Paxiom Official Kubernetes Helm Repository</h1>
+  <p>Zero-touch mutating sidecar injector and inference gateway (<code>paxiom/paxiom-x402</code> <code>v0.9.6</code>) for <code>vLLM</code>, <code>SGLang</code>, <code>KServe</code>, and <code>Ray Serve</code> GPU clusters.</p>
+  <pre># 1. Add the Paxiom Helm repository (or install directly via oci://ghcr.io/k-luecke/charts/paxiom-x402)
+helm repo add paxiom https://paxiom.org/charts
+helm repo update
+
+# 2. Install the cluster-wide sidecar injector
+helm install paxiom-x402 paxiom/paxiom-x402 \
+  --namespace paxiom-system --create-namespace \
+  --set defaults.payTo=0xYourBaseUsdcTreasury \
+  --set defaults.disclosureMode=zero_topology
+
+# 3. Annotate any vLLM / SGLang / KServe workload
+kubectl patch deployment my-vllm -p '{"spec":{"template":{"metadata":{"annotations":{"paxiom.org/x402-sidecar":"true"}}}}}'</pre>
+  <p>Direct artifacts: <a href="/charts/index.yaml">index.yaml</a> &middot; <a href="/charts/artifacthub-repo.yml">artifacthub-repo.yml</a> &middot; <a href="/cloud.html">Paxiom Cloud Docs</a> &middot; <a href="/underwriting.html">Compute Underwriting</a></p>
+</body>
+</html>

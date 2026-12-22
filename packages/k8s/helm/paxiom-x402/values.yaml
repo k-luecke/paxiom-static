@@ -8,7 +8,7 @@ fullnameOverride: ""
 
 image:
   repository: ghcr.io/k-luecke/paxiom-x402-guard
-  tag: "0.9.5"
+  tag: "0.9.6"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -27,6 +27,7 @@ defaults:
   disclosureMode: "zero_topology"
   # Honest hardware attestation label: gateway_tee_only | gpu_tee_verified
   hardwareMode: "gateway_tee_only"
+  gpuTeeAttested: false
   facilitatorUrl: "https://facilitator.payai.network"
   # Use Kubernetes 1.29+ native sidecar containers (initContainers with restartPolicy: Always).
   # Set false only on legacy Kubernetes 1.26-1.28 clusters.

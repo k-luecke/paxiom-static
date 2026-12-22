@@ -1,5 +1,5 @@
 // Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
-// @paxiom/x402-guard v0.9.5: AMD SEV-SNP Prompt-Injection Firewall, Claude Code & Cursor Pre-Tool Hooks,
+// @paxiom/x402-guard v0.9.6: AMD SEV-SNP Prompt-Injection Firewall, Claude Code & Cursor Pre-Tool Hooks,
 // Vercel AI SDK Tool Middleware, Pre-Sign Wire Firewall, Offline Silicon Verifier, Neocloud x402 Sidecar & Ed25519 Receipt Verifier.
 
 import crypto from 'node:crypto';
@@ -27,7 +27,7 @@ export {
   verifyNitroTpmAttestationOffline
 };
 
-export const GUARD_VERSION = '0.9.5';
+export const GUARD_VERSION = '0.9.6';
 export const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 export const BASE_USDC_CHECKSUM = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000n;
@@ -1290,11 +1290,17 @@ export async function inspectPromptInjection({
     const body = JSON.parse(rawText);
     const receiptHdr = res.headers.get('payment-receipt') || res.headers.get('x-paxiom-receipt') || null;
     let receiptVerification = null;
-    if (!useDemo && verifyReceipt && receiptHdr) {
+    if (!useDemo && verifyReceipt) {
+      if (!receiptHdr) {
+        throw new Error('Guard clearance receipt verification failed: missing_payment_receipt');
+      }
       const pinnedKeys = await resolveTrustedKeys();
       receiptVerification = verifyPaxiomReceiptOffline(receiptHdr, rawText, {
         trustedPublicKeysBase64: pinnedKeys
       });
+      if (!receiptVerification?.valid) {
+        throw new Error(`Guard clearance receipt verification failed: ${receiptVerification?.reason || 'invalid_receipt'}`);
+      }
     }
     return {
       ...body,
@@ -1343,11 +1349,18 @@ export async function inspectPromptInjection({
   }
   const body = JSON.parse(paidText);
   const receiptHdr = paidRes.headers.get('payment-receipt') || paidRes.headers.get('x-paxiom-receipt') || null;
-  const receiptVerification = verifyReceipt && receiptHdr
-    ? verifyPaxiomReceiptOffline(receiptHdr, paidText, {
-        trustedPublicKeysBase64: await resolveTrustedKeys()
-      })
-    : null;
+  let receiptVerification = null;
+  if (verifyReceipt) {
+    if (!receiptHdr) {
+      throw new Error('Guard clearance receipt verification failed: missing_payment_receipt');
+    }
+    receiptVerification = verifyPaxiomReceiptOffline(receiptHdr, paidText, {
+      trustedPublicKeysBase64: await resolveTrustedKeys()
+    });
+    if (!receiptVerification?.valid) {
+      throw new Error(`Guard clearance receipt verification failed: ${receiptVerification?.reason || 'invalid_receipt'}`);
+    }
+  }
   return {
     ...body,
     paymentReceiptHeader: receiptHdr,
@@ -1377,6 +1390,7 @@ import {
   SUPPORTED_DISCLOSURE_MODES,
   SUPPORTED_EXECUTION_POSTURES,
   SUPPORTED_NEOCLOUD_HARDWARE_MODES,
+  isBlockedMetadataHost,
   SUPPORTED_PERSISTENCE_MODES,
   SUPPORTED_PRIVACY_PROFILES,
   buildConsumerPrivacyPostureHeaders,
@@ -1392,6 +1406,7 @@ export {
   SUPPORTED_DISCLOSURE_MODES,
   SUPPORTED_EXECUTION_POSTURES,
   SUPPORTED_NEOCLOUD_HARDWARE_MODES,
+  isBlockedMetadataHost,
   SUPPORTED_PERSISTENCE_MODES,
   SUPPORTED_PRIVACY_PROFILES,
   buildConsumerPrivacyPostureHeaders,

@@ -6,7 +6,7 @@ import {
 } from '@paxiom/x402-guard';
 
 export const PAXIOM_PLUGIN_ID = 'paxiom';
-export const PAXIOM_PLUGIN_VERSION = '0.9.5';
+export const PAXIOM_PLUGIN_VERSION = '0.9.6';
 export const DEFAULT_PROXY_PORT = 4020;
 
 export const PAXIOM_OPENCLAW_MODELS = Object.freeze([

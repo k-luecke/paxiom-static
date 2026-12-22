@@ -2,8 +2,8 @@ apiVersion: v2
 name: paxiom-x402
 description: Zero-touch Kubernetes mutating sidecar injector and inference gateway for vLLM, SGLang, KServe, and Ray Serve with dual-mode committed enterprise leases ($0 overhead), Base USDC x402 v2 idle-GPU spot clearing, 3D fail-dark privacy, and Ed25519 delivery receipts.
 type: application
-version: 0.9.5
-appVersion: "0.9.5"
+version: 0.9.6
+appVersion: "0.9.6"
 kubeVersion: ">=1.26.0-0"
 home: https://paxiom.org/cloud.html
 icon: https://paxiom.org/favicon.svg
@@ -36,7 +36,7 @@ annotations:
   artifacthub.io/prerelease: "false"
   artifacthub.io/images: |
     - name: paxiom-x402-guard
-      image: ghcr.io/k-luecke/paxiom-x402-guard:0.9.5
+      image: ghcr.io/k-luecke/paxiom-x402-guard:0.9.6
   artifacthub.io/links: |
     - name: Paxiom Cloud & Enclave Docs
       url: https://paxiom.org/cloud.html

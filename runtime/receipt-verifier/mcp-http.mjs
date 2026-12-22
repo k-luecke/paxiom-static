@@ -29,6 +29,7 @@ export const SUPPORTED_MCP_HTTP_VERSIONS = new Set([
   '2024-11-05'
 ]);
 export const MAX_MCP_BATCH_SIZE = 32;
+export const MAX_MCP_BATCH_TOOL_CALLS = 8;
 
 export const REMOTE_MCP_SERVER_INFO = Object.freeze({
   name: 'io.github.k-luecke/paxiom-receipts',
@@ -480,10 +481,46 @@ function resolveRemoteAuthorityApiOrigin(env = {}) {
 }
 
 const REMOTE_MCP_UPSTREAM_TIMEOUT_MS = 15000;
+const REMOTE_MCP_CHAT_TIMEOUT_MS = 120000;
 const MAX_REMOTE_MCP_UPSTREAM_BYTES = 1024 * 1024;
 
-async function queryRemoteSellerReputation(rawSellerOrigin, { baseUrl, apiKey, fetchImpl } = {}) {
-  const apiOrigin = resolveSafeApiOrigin(baseUrl || DEFAULT_PAXIOM_API_URL);
+function isPrivateVpcHttpOrigin(originStr) {
+  return Boolean(
+    typeof originStr === 'string' &&
+    /^http:\/\/(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(?::\d+)?(?:\/|$)/i.test(originStr)
+  );
+}
+
+async function readBoundedResponseText(res, maxBytes, label) {
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const buf = Buffer.from(value);
+      total += buf.length;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        throw new Error(`${label} response exceeded ${maxBytes} bytes`);
+      }
+      chunks.push(buf);
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  }
+  if (typeof res.text === 'function') {
+    const txt = await res.text();
+    if (Buffer.byteLength(txt, 'utf8') > maxBytes) {
+      throw new Error(`${label} response exceeded ${maxBytes} bytes`);
+    }
+    return txt;
+  }
+  return '';
+}
+
+async function queryRemoteSellerReputation(rawSellerOrigin, { baseUrl, apiKey, clientIp, fetchImpl } = {}) {
+  const apiOrigin = resolveTrustedVpcAuthorityOrigin(baseUrl) || resolveSafeApiOrigin(baseUrl || DEFAULT_PAXIOM_API_URL);
   const sellerOrigin = resolveSafeApiOrigin(rawSellerOrigin).toLowerCase();
   const effectiveFetch = fetchImpl || globalThis.fetch;
   if (typeof effectiveFetch !== 'function') {
@@ -494,9 +531,13 @@ async function queryRemoteSellerReputation(rawSellerOrigin, { baseUrl, apiKey, f
   if (apiKey !== undefined && apiKey !== null && String(apiKey).trim() !== '') {
     headers['x-api-key'] = String(apiKey).trim();
   }
+  if (clientIp && String(clientIp).trim()) {
+    headers['x-forwarded-for'] = String(clientIp).trim();
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REMOTE_MCP_UPSTREAM_TIMEOUT_MS);
+  if (timer && typeof timer.unref === 'function') timer.unref();
   let status = 0;
   let bodyText = '';
   try {
@@ -513,28 +554,7 @@ async function queryRemoteSellerReputation(rawSellerOrigin, { baseUrl, apiKey, f
       throw new Error(`Refusing HTTP ${res.status} redirect from reputation endpoint`);
     }
     status = Number(res.status) || 0;
-    if (res.body && typeof res.body.getReader === 'function') {
-      const reader = res.body.getReader();
-      const chunks = [];
-      let total = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const buf = Buffer.from(value);
-        total += buf.length;
-        if (total > MAX_REMOTE_MCP_UPSTREAM_BYTES) {
-          try { await reader.cancel(); } catch { /* ignore */ }
-          throw new Error(`Reputation response exceeded ${MAX_REMOTE_MCP_UPSTREAM_BYTES} bytes`);
-        }
-        chunks.push(buf);
-      }
-      bodyText = Buffer.concat(chunks).toString('utf8');
-    } else if (typeof res.text === 'function') {
-      bodyText = await res.text();
-      if (Buffer.byteLength(bodyText, 'utf8') > MAX_REMOTE_MCP_UPSTREAM_BYTES) {
-        throw new Error(`Reputation response exceeded ${MAX_REMOTE_MCP_UPSTREAM_BYTES} bytes`);
-      }
-    }
+    bodyText = await readBoundedResponseText(res, MAX_REMOTE_MCP_UPSTREAM_BYTES, 'Reputation');
   } finally {
     clearTimeout(timer);
   }
@@ -571,6 +591,85 @@ async function queryRemoteSellerReputation(rawSellerOrigin, { baseUrl, apiKey, f
       (typeof bodyJson.origin === 'string' && bodyJson.origin) ||
       sellerOrigin,
     reputation: repSummary
+  };
+}
+
+async function submitVpcFraudProofDirect(
+  fraudPayload,
+  { vpcOrigin, apiKey, clientIp, fetchImpl } = {}
+) {
+  const sellerOrigin = resolveSafeApiOrigin(fraudPayload.origin).toLowerCase();
+  const effectiveFetch = fetchImpl || globalThis.fetch;
+  if (typeof effectiveFetch !== 'function') {
+    throw new TypeError('No fetch implementation available');
+  }
+  const headers = {
+    'content-type': 'application/json',
+    accept: 'application/json'
+  };
+  if (apiKey !== undefined && apiKey !== null && String(apiKey).trim() !== '') {
+    headers['x-api-key'] = String(apiKey).trim();
+  }
+  if (clientIp && String(clientIp).trim()) {
+    headers['x-forwarded-for'] = String(clientIp).trim();
+  }
+  const bodyObj = {
+    ...fraudPayload,
+    origin: sellerOrigin
+  };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REMOTE_MCP_UPSTREAM_TIMEOUT_MS);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  let status = 0;
+  let bodyText = '';
+  try {
+    const res = await effectiveFetch(`${vpcOrigin}/v1/reputation/fraud-proof`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyObj),
+      redirect: 'manual',
+      signal: controller.signal
+    });
+    if (res.status >= 300 && res.status < 400) {
+      throw new Error(`Refusing HTTP ${res.status} redirect from fraud-proof endpoint`);
+    }
+    status = Number(res.status) || 0;
+    bodyText = await readBoundedResponseText(res, MAX_REMOTE_MCP_UPSTREAM_BYTES, 'Fraud proof');
+  } finally {
+    clearTimeout(timer);
+  }
+
+  let bodyJson = null;
+  try {
+    bodyJson = bodyText ? JSON.parse(bodyText) : null;
+  } catch {
+    bodyJson = null;
+  }
+
+  const isObj = Boolean(bodyJson && typeof bodyJson === 'object' && !Array.isArray(bodyJson));
+  if (status < 200 || status >= 300 || !isObj) {
+    return {
+      ...(isObj ? bodyJson : {}),
+      ok: false,
+      status,
+      slashed: false,
+      refundVoucher: null,
+      reputation: (isObj && bodyJson.reputation) || null,
+      error: (isObj && bodyJson.error) || { code: 'fraud_proof_http_error', message: `HTTP ${status}` }
+    };
+  }
+
+  return {
+    ...bodyJson,
+    ok: bodyJson.ok !== false,
+    status,
+    slashed: Boolean(bodyJson.slashed),
+    ...(status === 202 || bodyJson.disputeRecorded !== undefined
+      ? { disputeRecorded: Boolean(bodyJson.disputeRecorded ?? (status === 202)) }
+      : {}),
+    refundVoucher: bodyJson.refundVoucher ?? null,
+    reputation: bodyJson.reputation ?? null
   };
 }
 
@@ -656,26 +755,21 @@ export function parsePublicOpenAtMs(rawVal) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function isPublicOpenAtSatisfied(env = {}, reqHeaders = {}, nowMs = Date.now()) {
-  const openAtMs = parsePublicOpenAtMs(env.PAXIOM_PUBLIC_OPEN_AT);
-  if (openAtMs === null || nowMs >= openAtMs) return true;
+export function resolveVerifiedOperatorBypassToken(env = {}, reqHeaders = {}) {
   const supplied = String(
     (reqHeaders && (reqHeaders['x-paxiom-operator-token'] || reqHeaders['X-Paxiom-Operator-Token'])) || ''
   ).trim();
-  if (!supplied) return false;
+  const expected = String((env && env.PAXIOM_OPERATOR_BYPASS_TOKEN) || '').trim();
+  if (!supplied || !expected) return '';
   const supDigest = crypto.createHash('sha256').update(supplied, 'utf8').digest();
-  for (const cand of [
-    env.PAXIOM_OPERATOR_BYPASS_TOKEN,
-    env.PAXIOM_ADMIN_BEARER_TOKEN,
-    env.PAXIOM_DESK_ADMIN_TOKEN,
-    env.PAXIOM_ENCLAVE_RPC_TOKEN
-  ]) {
-    const cleanCand = String(cand || '').trim();
-    if (!cleanCand) continue;
-    const expDigest = crypto.createHash('sha256').update(cleanCand, 'utf8').digest();
-    if (crypto.timingSafeEqual(supDigest, expDigest)) return true;
-  }
-  return false;
+  const expDigest = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(supDigest, expDigest) ? supplied : '';
+}
+
+export function isPublicOpenAtSatisfied(env = {}, reqHeaders = {}, nowMs = Date.now()) {
+  const openAtMs = parsePublicOpenAtMs(env.PAXIOM_PUBLIC_OPEN_AT);
+  if (openAtMs === null || nowMs >= openAtMs) return true;
+  return Boolean(resolveVerifiedOperatorBypassToken(env, reqHeaders));
 }
 
 export function isPublicInferenceLive(env = {}, reqHeaders = {}, nowMs = Date.now()) {
@@ -916,7 +1010,9 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
         toolName === 'check_seller_reputation' ||
         toolName === 'submit_fraud_proof' ||
         (inferLiveNow &&
-          (toolName === 'list_verified_compute_models' || toolName === 'execute_verified_chat_completion')))
+          (toolName === 'list_verified_compute_models' ||
+            toolName === 'execute_verified_chat_completion' ||
+            toolName === 'inspect_prompt_injection')))
     ) {
       onMcpEvent({ kind: 'tool', tool: toolName });
     }
@@ -1105,6 +1201,7 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
         return queryRemoteSellerReputation(args.origin, {
           baseUrl: resolveRemoteAuthorityApiOrigin(env),
           apiKey: env.PAXIOM_API_KEY,
+          clientIp: runtimeOpts.clientIp,
           fetchImpl: runtimeOpts.fetchImpl
         }).then(
           (out) => {
@@ -1158,29 +1255,75 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
             content: [{ type: 'text', text: 'Missing required object argument: receipt' }]
           });
         }
-        return submitFraudProof(
-          {
-            origin: args.origin,
-            receipt: args.receipt,
-            ...(Object.hasOwn(args, 'observedOutput') ? { observedOutput: args.observedOutput } : {}),
-            ...(typeof args.observedBodyBase64 === 'string' ? { observedBodyBase64: args.observedBodyBase64 } : {}),
-            ...(typeof args.witnessToken === 'string' ||
-            (args.witnessToken && typeof args.witnessToken === 'object' && !Array.isArray(args.witnessToken))
-              ? { witnessToken: args.witnessToken }
-              : {}),
-            ...(typeof args.buyerRecipient === 'string' && args.buyerRecipient.trim()
-              ? { buyerRecipient: args.buyerRecipient.trim() }
-              : {}),
-            ...(args.fraudEvidence && typeof args.fraudEvidence === 'object' && !Array.isArray(args.fraudEvidence)
-              ? { fraudEvidence: args.fraudEvidence }
-              : {})
-          },
-          {
-            baseUrl: resolveRemoteAuthorityApiOrigin(env),
+        const fraudPayload = {
+          origin: args.origin,
+          receipt: args.receipt,
+          ...(Object.hasOwn(args, 'observedOutput') ? { observedOutput: args.observedOutput } : {}),
+          ...(typeof args.observedBodyBase64 === 'string' ? { observedBodyBase64: args.observedBodyBase64 } : {}),
+          ...(typeof args.witnessToken === 'string' ||
+          (args.witnessToken && typeof args.witnessToken === 'object' && !Array.isArray(args.witnessToken))
+            ? { witnessToken: args.witnessToken }
+            : {}),
+          ...(typeof args.buyerRecipient === 'string' && args.buyerRecipient.trim()
+            ? { buyerRecipient: args.buyerRecipient.trim() }
+            : {}),
+          ...(args.fraudEvidence && typeof args.fraudEvidence === 'object' && !Array.isArray(args.fraudEvidence)
+            ? { fraudEvidence: args.fraudEvidence }
+            : {})
+        };
+        const vpcOrigin = resolveTrustedVpcAuthorityOrigin(env && env.PAXIOM_AUTHORITY_UPSTREAM_URL);
+        if (isPrivateVpcHttpOrigin(vpcOrigin)) {
+          return submitVpcFraudProofDirect(fraudPayload, {
+            vpcOrigin,
             apiKey: env.PAXIOM_API_KEY,
+            clientIp: runtimeOpts.clientIp,
             fetchImpl: runtimeOpts.fetchImpl
-          }
-        ).then(
+          }).then(
+            (out) =>
+              jsonRpcResult(id, {
+                isError: !out.ok,
+                content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+                structuredContent: out
+              }),
+            (err) =>
+              jsonRpcResult(id, {
+                isError: true,
+                content: [{ type: 'text', text: `Tool error: ${(err && err.message) || err}` }]
+              })
+          );
+        }
+        const baseFetch = runtimeOpts.fetchImpl || globalThis.fetch;
+        const wrappedFraudFetch =
+          typeof baseFetch === 'function'
+            ? async (url, init = {}) => {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), REMOTE_MCP_UPSTREAM_TIMEOUT_MS);
+                if (timer && typeof timer.unref === 'function') timer.unref();
+                try {
+                  const mergedHeaders = {
+                    ...(init.headers || {}),
+                    ...(runtimeOpts.clientIp ? { 'x-forwarded-for': String(runtimeOpts.clientIp) } : {})
+                  };
+                  const res = await baseFetch(url, {
+                    ...init,
+                    headers: mergedHeaders,
+                    redirect: 'manual',
+                    signal: init.signal || ctrl.signal
+                  });
+                  if (res && res.status >= 300 && res.status < 400) {
+                    throw new Error(`Refusing HTTP ${res.status} redirect from fraud-proof endpoint`);
+                  }
+                  return res;
+                } finally {
+                  clearTimeout(timer);
+                }
+              }
+            : baseFetch;
+        return submitFraudProof(fraudPayload, {
+          baseUrl: resolveRemoteAuthorityApiOrigin(env),
+          apiKey: env.PAXIOM_API_KEY,
+          fetchImpl: wrappedFraudFetch
+        }).then(
           (out) =>
             jsonRpcResult(id, {
               isError: !out.ok,
@@ -1198,11 +1341,7 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
       if (inferLiveNow && toolName === 'list_verified_compute_models') {
         const upstreamBase = resolveRemoteAuthorityApiOrigin(env);
         const fImpl = runtimeOpts.fetchImpl || globalThis.fetch;
-        const opTok = String(
-          (runtimeOpts.reqHeaders &&
-            (runtimeOpts.reqHeaders['x-paxiom-operator-token'] || runtimeOpts.reqHeaders['X-Paxiom-Operator-Token'])) ||
-            ''
-        ).trim();
+        const opTok = resolveVerifiedOperatorBypassToken(env, runtimeOpts.reqHeaders || {});
         const fallbackCatalog = {
           ok: true,
           openaiBaseUrl: 'https://api.paxiom.org/v1',
@@ -1222,15 +1361,22 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
             structuredContent: fallbackCatalog
           });
         }
-        return fImpl(`${upstreamBase}/v1/models`, {
-          method: 'GET',
-          headers: {
-            accept: 'application/json',
-            ...(opTok ? { 'x-paxiom-operator-token': opTok } : {})
-          }
-        })
-          .then(async (r) => {
-            if (r.status === 200) {
+        return (async () => {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), REMOTE_MCP_UPSTREAM_TIMEOUT_MS);
+          if (timer && typeof timer.unref === 'function') timer.unref();
+          try {
+            const r = await fImpl(`${upstreamBase}/v1/models`, {
+              method: 'GET',
+              headers: {
+                accept: 'application/json',
+                ...(runtimeOpts.clientIp ? { 'x-forwarded-for': String(runtimeOpts.clientIp) } : {}),
+                ...(opTok ? { 'x-paxiom-operator-token': opTok } : {})
+              },
+              redirect: 'manual',
+              signal: ctrl.signal
+            });
+            if (r && r.status === 200) {
               const catalog = await r.json();
               const out = { ...fallbackCatalog, models: catalog.data || [], clearing: catalog.paxiomClearing || null };
               return jsonRpcResult(id, {
@@ -1244,14 +1390,16 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
               content: [{ type: 'text', text: JSON.stringify(fallbackCatalog, null, 2) }],
               structuredContent: fallbackCatalog
             });
-          })
-          .catch(() =>
-            jsonRpcResult(id, {
+          } catch {
+            return jsonRpcResult(id, {
               isError: false,
               content: [{ type: 'text', text: JSON.stringify(fallbackCatalog, null, 2) }],
               structuredContent: fallbackCatalog
-            })
-          );
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+        })();
       }
 
       if (inferLiveNow && toolName === 'execute_verified_chat_completion') {
@@ -1269,14 +1417,11 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
             content: [{ type: 'text', text: 'HTTP fetch unavailable in this runtime.' }]
           });
         }
-        const opTok = String(
-          (runtimeOpts.reqHeaders &&
-            (runtimeOpts.reqHeaders['x-paxiom-operator-token'] || runtimeOpts.reqHeaders['X-Paxiom-Operator-Token'])) ||
-            ''
-        ).trim();
+        const opTok = resolveVerifiedOperatorBypassToken(env, runtimeOpts.reqHeaders || {});
         const reqHeadersOut = {
           'content-type': 'application/json',
           accept: 'application/json',
+          ...(runtimeOpts.clientIp ? { 'x-forwarded-for': String(runtimeOpts.clientIp) } : {}),
           ...(opTok ? { 'x-paxiom-operator-token': opTok } : {})
         };
         const rawApiKey = typeof args.apiKey === 'string' ? args.apiKey.trim() : '';
@@ -1287,11 +1432,23 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
           let stripeChatAuth = null;
           let freeTrialGate = null;
 
-          if (rawApiKey && rawApiKey.startsWith('pxm_live_') && runtimeOpts.keyStore && !rawPaymentSig) {
-            stripeChatAuth = await runtimeOpts.keyStore.authorizeProductRequestAsync(
+          if (rawApiKey && rawApiKey.startsWith('pxm_live_') && !rawPaymentSig) {
+            if (!runtimeOpts.keyStore || meterSecret.length < 16) {
+              const err503 = {
+                ok: false,
+                status: 503,
+                error: { code: 'gateway_meter_not_configured', message: 'Inference metering secret is not configured.' }
+              };
+              return jsonRpcResult(id, {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(err503, null, 2) }],
+                structuredContent: err503
+              });
+            }
+            stripeChatAuth = await runtimeOpts.keyStore.authorizeAndReserveProductRequestAsync(
               { headers: { authorization: `Bearer ${rawApiKey}` } },
               'inference',
-              { consume: 0, requireAvailable: 0.35, fetchImpl: fImpl }
+              { minCreditsRequired: 0.35, maxHoldCredits: 25, fetchImpl: fImpl }
             );
             if (!stripeChatAuth.authorized) {
               return jsonRpcResult(id, {
@@ -1300,26 +1457,23 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
                 structuredContent: { ok: false, status: stripeChatAuth.status, error: stripeChatAuth.error }
               });
             }
-            if (meterSecret.length >= 16) {
-              const availableAtomic = Math.max(0, Math.floor(Number(stripeChatAuth.remainingQuota || 0) * 1000));
-              const claimsB64 = Buffer.from(
-                JSON.stringify({
-                  tenantId: stripeChatAuth.keyRecord.tenantId,
-                  keyPrefix: stripeChatAuth.keyRecord.keyPrefix,
-                  plan: stripeChatAuth.keyRecord.plan,
-                  ...(stripeChatAuth.keyRecord.brokerId ? { brokerId: stripeChatAuth.keyRecord.brokerId } : {}),
-                  ...(stripeChatAuth.keyRecord.leaseId ? { leaseId: stripeChatAuth.keyRecord.leaseId } : {}),
-                  availableAtomic,
-                  tsMs: Date.now()
-                }),
-                'utf8'
-              ).toString('base64url');
-              const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
-              reqHeadersOut['x-paxiom-gateway-meter'] = `${claimsB64}.${macB64}`;
-            } else {
-              reqHeadersOut.authorization = `Bearer ${rawApiKey}`;
-            }
-          } else if (rawApiKey) {
+            const availableAtomic = Math.max(0, Number(stripeChatAuth.availableAtomic) || 0);
+            const claimsB64 = Buffer.from(
+              JSON.stringify({
+                jti: stripeChatAuth.jti || crypto.randomUUID(),
+                tenantId: stripeChatAuth.keyRecord.tenantId,
+                keyPrefix: stripeChatAuth.keyRecord.keyPrefix,
+                plan: stripeChatAuth.keyRecord.plan,
+                ...(stripeChatAuth.keyRecord.brokerId ? { brokerId: stripeChatAuth.keyRecord.brokerId } : {}),
+                ...(stripeChatAuth.keyRecord.leaseId ? { leaseId: stripeChatAuth.keyRecord.leaseId } : {}),
+                availableAtomic,
+                tsMs: Date.now()
+              }),
+              'utf8'
+            ).toString('base64url');
+            const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
+            reqHeadersOut['x-paxiom-gateway-meter'] = `${claimsB64}.${macB64}`;
+          } else if (rawApiKey && !rawApiKey.startsWith('pxm_live_') && !rawPaymentSig) {
             reqHeadersOut.authorization = `Bearer ${rawApiKey}`;
           }
 
@@ -1327,112 +1481,131 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
             reqHeadersOut['payment-signature'] = rawPaymentSig;
           }
 
-          if (
-            !rawApiKey &&
-            !rawPaymentSig &&
-            meterSecret.length >= 16 &&
-            !(env && env.PAXIOM_MCP_FREE_TRIAL_DISABLED === 'true') &&
-            typeof runtimeOpts.tryConsumeMcpTrial === 'function'
-          ) {
-            const candidateGate = runtimeOpts.tryConsumeMcpTrial(runtimeOpts.clientIp || 'unknown');
-            if (candidateGate && candidateGate.allowed) {
-              freeTrialGate = candidateGate;
-              const claimsB64 = Buffer.from(
-                JSON.stringify({
-                  tenantId: 'mcp_first_call_trial',
-                  keyPrefix: 'pxm_mcp_trial',
-                  plan: 'mcp_free_trial',
-                  availableAtomic: 4000,
-                  tsMs: Date.now()
-                }),
-                'utf8'
-              ).toString('base64url');
-              const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
-              reqHeadersOut['x-paxiom-gateway-meter'] = `${claimsB64}.${macB64}`;
-              reqHeadersOut['x-paxiom-persistence-mode'] = 'ephemeral_ram';
-              reqHeadersOut['x-paxiom-disclosure-mode'] = 'zero_topology';
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), REMOTE_MCP_CHAT_TIMEOUT_MS);
+          if (timer && typeof timer.unref === 'function') timer.unref();
+
+          try {
+            if (
+              !rawApiKey &&
+              !rawPaymentSig &&
+              meterSecret.length >= 16 &&
+              !(env && env.PAXIOM_MCP_FREE_TRIAL_DISABLED === 'true') &&
+              typeof runtimeOpts.tryConsumeMcpTrial === 'function'
+            ) {
+              const candidateGate = runtimeOpts.tryConsumeMcpTrial(runtimeOpts.clientIp || 'unknown');
+              if (candidateGate && candidateGate.allowed) {
+                freeTrialGate = candidateGate;
+                const claimsB64 = Buffer.from(
+                  JSON.stringify({
+                    jti: crypto.randomUUID(),
+                    tenantId: 'mcp_first_call_trial',
+                    keyPrefix: 'pxm_mcp_trial',
+                    plan: 'mcp_free_trial',
+                    availableAtomic: 4000,
+                    tsMs: Date.now()
+                  }),
+                  'utf8'
+                ).toString('base64url');
+                const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
+                reqHeadersOut['x-paxiom-gateway-meter'] = `${claimsB64}.${macB64}`;
+                reqHeadersOut['x-paxiom-persistence-mode'] = 'ephemeral_ram';
+                reqHeadersOut['x-paxiom-disclosure-mode'] = 'zero_topology';
+              }
             }
-          }
 
-          const requestedMaxTokens = Number.isInteger(args.max_tokens) && args.max_tokens > 0 ? args.max_tokens : 512;
-          const effectiveMaxTokens = freeTrialGate ? Math.min(160, requestedMaxTokens) : requestedMaxTokens;
-          const effectiveModel = freeTrialGate
-            ? 'paxiom/monad-1'
-            : (typeof args.model === 'string' && args.model.trim() ? args.model.trim() : 'paxiom/monad-1');
+            const requestedMaxTokens = Number.isInteger(args.max_tokens) && args.max_tokens > 0 ? args.max_tokens : 512;
+            const effectiveMaxTokens = freeTrialGate ? Math.min(160, requestedMaxTokens) : requestedMaxTokens;
+            const effectiveModel = freeTrialGate
+              ? 'paxiom/monad-1'
+              : (typeof args.model === 'string' && args.model.trim() ? args.model.trim() : 'paxiom/monad-1');
 
-          const bodyPayload = JSON.stringify({
-            model: effectiveModel,
-            messages: args.messages,
-            max_tokens: effectiveMaxTokens,
-            temperature: typeof args.temperature === 'number' ? args.temperature : 0.2
-          });
-
-          const r = await fImpl(`${upstreamBase}/v1/chat/completions`, {
-            method: 'POST',
-            headers: reqHeadersOut,
-            body: bodyPayload
-          });
-          const text = await r.text();
-          let parsedBody = null;
-          try { parsedBody = JSON.parse(text); } catch { parsedBody = { raw: text }; }
-          if (r.status === 402) {
-            const out402 = {
-              ok: false,
-              paymentRequired: true,
-              status: 402,
-              endpoint: 'https://api.paxiom.org/v1/chat/completions',
-              browserWalletCheckoutUrl: 'https://paxiom.org/cloud.html',
-              instantCardOrApplePayUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5',
-              freeLivePlaygroundUrl: 'https://paxiom.org/cloud.html#playground',
-              cliBuyCreditsCommand: 'X402_PRIVATE_KEY=0x... npx -y @paxiom/x402-guard@0.9.5 buy-credits --usd 5',
-              cliGithubTrialCommand: 'curl -fsSL -X POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"',
-              challenge: parsedBody
-            };
-            return jsonRpcResult(id, {
-              isError: false,
-              content: [{ type: 'text', text: JSON.stringify(out402, null, 2) }],
-              structuredContent: out402
+            const bodyPayload = JSON.stringify({
+              model: effectiveModel,
+              messages: args.messages,
+              max_tokens: effectiveMaxTokens,
+              temperature: typeof args.temperature === 'number' ? args.temperature : 0.2
             });
-          }
 
-          let quotaRemainingAtomic = r.headers.get('x-quota-remaining') || null;
-          if (stripeChatAuth && r.status === 200 && runtimeOpts.keyStore) {
-            const rawMeterHdr = r.headers.get('x-paxiom-metered-atomic');
-            const meteredAtomicRaw = rawMeterHdr !== null && rawMeterHdr !== '' ? Number(rawMeterHdr) : NaN;
-            const meteredAtomic = Number.isFinite(meteredAtomicRaw) && meteredAtomicRaw >= 0 ? meteredAtomicRaw : 350;
-            const creditsToConsume = Math.round(meteredAtomic) / 1000;
-            if (creditsToConsume > 0) {
-              const newRemaining = runtimeOpts.keyStore.consumeKeyQuota(
-                stripeChatAuth.keyRecord.keyDigest,
+            const r = await fImpl(`${upstreamBase}/v1/chat/completions`, {
+              method: 'POST',
+              headers: reqHeadersOut,
+              body: bodyPayload,
+              redirect: 'manual',
+              signal: ctrl.signal
+            });
+            if (r.status >= 300 && r.status < 400) {
+              throw new Error(`Refusing HTTP ${r.status} redirect from chat completions endpoint`);
+            }
+            const text = await readBoundedResponseText(r, 8 * 1024 * 1024, 'Chat completion');
+            let parsedBody = null;
+            try { parsedBody = JSON.parse(text); } catch { parsedBody = { raw: text }; }
+            if (r.status === 402) {
+              const out402 = {
+                ok: false,
+                paymentRequired: true,
+                status: 402,
+                endpoint: 'https://api.paxiom.org/v1/chat/completions',
+                browserWalletCheckoutUrl: 'https://paxiom.org/cloud.html',
+                instantCardOrApplePayUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5',
+                freeLivePlaygroundUrl: 'https://paxiom.org/cloud.html#playground',
+                cliBuyCreditsCommand: 'X402_PRIVATE_KEY=0x... npx -y @paxiom/x402-guard@0.9.5 buy-credits --usd 5',
+                cliGithubTrialCommand: 'curl -fsSL -X POST https://api.paxiom.org/v1/x402/sandbox/claim -H "Authorization: Bearer $(gh auth token)"',
+                challenge: parsedBody
+              };
+              return jsonRpcResult(id, {
+                isError: false,
+                content: [{ type: 'text', text: JSON.stringify(out402, null, 2) }],
+                structuredContent: out402
+              });
+            }
+
+            let quotaRemainingAtomic = r.headers.get('x-quota-remaining') || null;
+            let quotaRemainingCredits = null;
+            if (stripeChatAuth && r.status === 200 && runtimeOpts.keyStore) {
+              const rawMeterHdr = r.headers.get('x-paxiom-metered-atomic');
+              const hasExplicitMeter = rawMeterHdr !== null && rawMeterHdr !== undefined && rawMeterHdr !== '';
+              const meteredAtomicRaw = hasExplicitMeter ? Number(rawMeterHdr) : NaN;
+              const meteredAtomic = Number.isFinite(meteredAtomicRaw) && meteredAtomicRaw >= 0 ? meteredAtomicRaw : 350;
+              const creditsToConsume = Math.round(meteredAtomic) / 1000;
+              const newRemaining = runtimeOpts.keyStore.settleKeyReservation(
+                stripeChatAuth.reservationId,
                 creditsToConsume
               );
-              quotaRemainingAtomic = String(newRemaining);
+              quotaRemainingAtomic = String(Math.round(Number(newRemaining) * 1000));
+              quotaRemainingCredits = String(newRemaining);
+            }
+
+            const out = {
+              ok: r.status === 200,
+              status: r.status,
+              paymentReceiptHeader: r.headers.get('payment-receipt') || r.headers.get('x-paxiom-receipt') || null,
+              quotaRemainingAtomic,
+              ...(quotaRemainingCredits !== null ? { quotaRemainingCredits } : {}),
+              ...(freeTrialGate
+                ? {
+                    trial: {
+                      freeTrialApplied: true,
+                      maxTokensCap: 160,
+                      trialsRemainingToday: freeTrialGate.remainingToday,
+                      instantCardOrApplePayUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5',
+                      creditPacksAndUsdcUrl: 'https://paxiom.org/cloud.html#credits'
+                    }
+                  }
+                : {}),
+              response: parsedBody
+            };
+            return jsonRpcResult(id, {
+              isError: r.status >= 400,
+              content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+              structuredContent: out
+            });
+          } finally {
+            clearTimeout(timer);
+            if (stripeChatAuth && stripeChatAuth.reservationId && runtimeOpts.keyStore) {
+              runtimeOpts.keyStore.releaseKeyReservation(stripeChatAuth.reservationId);
             }
           }
-
-          const out = {
-            ok: r.status === 200,
-            status: r.status,
-            paymentReceiptHeader: r.headers.get('payment-receipt') || r.headers.get('x-paxiom-receipt') || null,
-            quotaRemainingAtomic,
-            ...(freeTrialGate
-              ? {
-                  trial: {
-                    freeTrialApplied: true,
-                    maxTokensCap: 160,
-                    trialsRemainingToday: freeTrialGate.remainingToday,
-                    instantCardOrApplePayUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=credits_5',
-                    creditPacksAndUsdcUrl: 'https://paxiom.org/cloud.html#credits'
-                  }
-                }
-              : {}),
-            response: parsedBody
-          };
-          return jsonRpcResult(id, {
-            isError: r.status >= 400,
-            content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
-            structuredContent: out
-          });
         })().catch((err) =>
           jsonRpcResult(id, {
             isError: true,
@@ -1460,25 +1633,36 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
             content: [{ type: 'text', text: 'HTTP fetch unavailable in this runtime.' }]
           });
         }
-        const opTok = String(
-          (runtimeOpts.reqHeaders &&
-            (runtimeOpts.reqHeaders['x-paxiom-operator-token'] || runtimeOpts.reqHeaders['X-Paxiom-Operator-Token'])) ||
-            ''
-        ).trim();
+        const opTok = resolveVerifiedOperatorBypassToken(env, runtimeOpts.reqHeaders || {});
         const reqHeadersOut = {
           'content-type': 'application/json',
           accept: 'application/json',
+          ...(runtimeOpts.clientIp ? { 'x-forwarded-for': String(runtimeOpts.clientIp) } : {}),
           ...(opTok ? { 'x-paxiom-operator-token': opTok } : {})
         };
         const rawApiKey = typeof args.apiKey === 'string' ? args.apiKey.trim() : '';
+        const rawPaymentSig = typeof args.paymentSignature === 'string' ? args.paymentSignature.trim() : '';
+        const meterSecret = String((env && (env.PAXIOM_ENCLAVE_RPC_TOKEN || env.PAXIOM_INGEST_HMAC_SECRET)) || '').trim();
         let stripeGuardAuth = null;
 
         return (async () => {
-          if (rawApiKey && rawApiKey.startsWith('pxm_live_') && runtimeOpts.keyStore) {
-            stripeGuardAuth = await runtimeOpts.keyStore.authorizeProductRequestAsync(
+          if (rawApiKey && rawApiKey.startsWith('pxm_live_') && !rawPaymentSig) {
+            if (!runtimeOpts.keyStore || meterSecret.length < 16) {
+              const err503 = {
+                ok: false,
+                status: 503,
+                error: { code: 'gateway_meter_not_configured', message: 'Inference metering secret is not configured.' }
+              };
+              return jsonRpcResult(id, {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(err503, null, 2) }],
+                structuredContent: err503
+              });
+            }
+            stripeGuardAuth = await runtimeOpts.keyStore.authorizeAndReserveProductRequestAsync(
               { headers: { authorization: `Bearer ${rawApiKey}` } },
               'guard_firewall',
-              { consume: 0, requireAvailable: 0.5, fetchImpl: fImpl }
+              { minCreditsRequired: 0.5, maxHoldCredits: 0.5, subscriptionHoldUnits: 1, fetchImpl: fImpl }
             );
             if (!stripeGuardAuth.authorized) {
               return jsonRpcResult(id, {
@@ -1487,29 +1671,27 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
                 structuredContent: { ok: false, status: stripeGuardAuth.status, error: stripeGuardAuth.error }
               });
             }
-            const meterSecret = String((env && (env.PAXIOM_ENCLAVE_RPC_TOKEN || env.PAXIOM_INGEST_HMAC_SECRET)) || '').trim();
-            if (meterSecret.length >= 16) {
-              const availableAtomic = Math.max(0, Math.floor(Number(stripeGuardAuth.remainingQuota || 0) * 1000));
-              const claimsB64 = Buffer.from(
-                JSON.stringify({
-                  tenantId: stripeGuardAuth.keyRecord.tenantId,
-                  keyPrefix: stripeGuardAuth.keyRecord.keyPrefix,
-                  plan: stripeGuardAuth.keyRecord.plan,
-                  availableAtomic,
-                  tsMs: Date.now()
-                }),
-                'utf8'
-              ).toString('base64url');
-              const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
-              reqHeadersOut['x-paxiom-gateway-meter'] = `${claimsB64}.${macB64}`;
-            } else {
-              reqHeadersOut.authorization = `Bearer ${rawApiKey}`;
-            }
-          } else if (rawApiKey) {
+            const availableAtomic = Math.max(0, Number(stripeGuardAuth.availableAtomic) || 0);
+            const claimsB64 = Buffer.from(
+              JSON.stringify({
+                jti: stripeGuardAuth.jti || crypto.randomUUID(),
+                tenantId: stripeGuardAuth.keyRecord.tenantId,
+                keyPrefix: stripeGuardAuth.keyRecord.keyPrefix,
+                plan: stripeGuardAuth.keyRecord.plan,
+                ...(stripeGuardAuth.keyRecord.brokerId ? { brokerId: stripeGuardAuth.keyRecord.brokerId } : {}),
+                ...(stripeGuardAuth.keyRecord.leaseId ? { leaseId: stripeGuardAuth.keyRecord.leaseId } : {}),
+                availableAtomic,
+                tsMs: Date.now()
+              }),
+              'utf8'
+            ).toString('base64url');
+            const macB64 = crypto.createHmac('sha256', meterSecret).update(claimsB64, 'utf8').digest('base64url');
+            reqHeadersOut['x-paxiom-gateway-meter'] = `${claimsB64}.${macB64}`;
+          } else if (rawApiKey && !rawApiKey.startsWith('pxm_live_') && !rawPaymentSig) {
             reqHeadersOut.authorization = `Bearer ${rawApiKey}`;
           }
-          if (typeof args.paymentSignature === 'string' && args.paymentSignature.trim()) {
-            reqHeadersOut['payment-signature'] = args.paymentSignature.trim();
+          if (rawPaymentSig) {
+            reqHeadersOut['payment-signature'] = rawPaymentSig;
           }
 
           const bodyPayload = JSON.stringify({
@@ -1519,45 +1701,70 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
             ...(args.policy && typeof args.policy === 'object' ? { policy: args.policy } : {})
           });
 
-          const r = await fImpl(`${upstreamBase}/v1/guard/inspect`, {
-            method: 'POST',
-            headers: reqHeadersOut,
-            body: bodyPayload
-          });
-          const text = await r.text();
-          let parsedBody = null;
-          try { parsedBody = JSON.parse(text); } catch { parsedBody = { raw: text }; }
-          if (r.status === 402) {
-            const out402 = {
-              ok: false,
-              paymentRequired: true,
-              status: 402,
-              endpoint: 'https://api.paxiom.org/v1/guard/inspect',
-              cardAndWalletCheckoutUrl: 'https://paxiom.org/cloud.html#guard',
-              guardSubscriptionCheckoutUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter',
-              challenge: parsedBody
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), REMOTE_MCP_UPSTREAM_TIMEOUT_MS);
+          if (timer && typeof timer.unref === 'function') timer.unref();
+
+          try {
+            const r = await fImpl(`${upstreamBase}/v1/guard/inspect`, {
+              method: 'POST',
+              headers: reqHeadersOut,
+              body: bodyPayload,
+              redirect: 'manual',
+              signal: ctrl.signal
+            });
+            if (r.status >= 300 && r.status < 400) {
+              throw new Error(`Refusing HTTP ${r.status} redirect from guard inspect endpoint`);
+            }
+            const text = await readBoundedResponseText(r, MAX_REMOTE_MCP_UPSTREAM_BYTES, 'Guard inspection');
+            let parsedBody = null;
+            try { parsedBody = JSON.parse(text); } catch { parsedBody = { raw: text }; }
+            if (r.status === 402) {
+              const out402 = {
+                ok: false,
+                paymentRequired: true,
+                status: 402,
+                endpoint: 'https://api.paxiom.org/v1/guard/inspect',
+                cardAndWalletCheckoutUrl: 'https://paxiom.org/cloud.html#guard',
+                guardSubscriptionCheckoutUrl: 'https://api.paxiom.org/v1/billing/checkout-redirect?plan=guard_starter',
+                challenge: parsedBody
+              };
+              return jsonRpcResult(id, {
+                isError: false,
+                content: [{ type: 'text', text: JSON.stringify(out402, null, 2) }],
+                structuredContent: out402
+              });
+            }
+            if (stripeGuardAuth && r.status === 200 && runtimeOpts.keyStore) {
+              const rawMeterHdr = r.headers.get('x-paxiom-metered-atomic');
+              const hasExplicitMeter = rawMeterHdr !== null && rawMeterHdr !== undefined && rawMeterHdr !== '';
+              const meteredAtomicRaw = hasExplicitMeter ? Number(rawMeterHdr) : NaN;
+              const meteredAtomic = Number.isFinite(meteredAtomicRaw) && meteredAtomicRaw >= 0 ? meteredAtomicRaw : 500;
+              const unitsToConsume =
+                hasExplicitMeter && meteredAtomic === 0
+                  ? 0
+                  : stripeGuardAuth.keyRecord.isPrepaid
+                    ? Math.round(meteredAtomic) / 1000
+                    : 1;
+              runtimeOpts.keyStore.settleKeyReservation(stripeGuardAuth.reservationId, unitsToConsume);
+            }
+            const out = {
+              ok: r.status === 200,
+              status: r.status,
+              paymentReceipt: r.headers.get('payment-receipt') || r.headers.get('x-paxiom-receipt') || null,
+              inspection: parsedBody
             };
             return jsonRpcResult(id, {
-              isError: false,
-              content: [{ type: 'text', text: JSON.stringify(out402, null, 2) }],
-              structuredContent: out402
+              isError: r.status >= 400,
+              content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+              structuredContent: out
             });
+          } finally {
+            clearTimeout(timer);
+            if (stripeGuardAuth && stripeGuardAuth.reservationId && runtimeOpts.keyStore) {
+              runtimeOpts.keyStore.releaseKeyReservation(stripeGuardAuth.reservationId);
+            }
           }
-          if (stripeGuardAuth && r.status === 200 && runtimeOpts.keyStore) {
-            const unitsToConsume = stripeGuardAuth.keyRecord.isPrepaid ? 0.5 : 1;
-            runtimeOpts.keyStore.consumeKeyQuota(stripeGuardAuth.keyRecord.keyDigest, unitsToConsume);
-          }
-          const out = {
-            ok: r.status === 200,
-            status: r.status,
-            paymentReceipt: r.headers.get('payment-receipt') || r.headers.get('x-paxiom-receipt') || null,
-            inspection: parsedBody
-          };
-          return jsonRpcResult(id, {
-            isError: r.status >= 400,
-            content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
-            structuredContent: out
-          });
         })().catch((err) =>
           jsonRpcResult(id, {
             isError: true,
@@ -1599,7 +1806,8 @@ export async function handleMcpHttpRequest(
     onMcpEvent = null,
     keyStore = null,
     clientIp = null,
-    tryConsumeMcpTrial = null
+    tryConsumeMcpTrial = null,
+    chargeBatchRateLimit = null
   }
 ) {
   const sendJson = (status, payload, extraHeaders = {}) => {
@@ -1677,6 +1885,34 @@ export async function handleMcpHttpRequest(
     }
     if (parsed.length > MAX_MCP_BATCH_SIZE) {
       return sendJson(400, jsonRpcError(null, -32600, `JSON-RPC batch exceeds maximum size (${MAX_MCP_BATCH_SIZE})`));
+    }
+    const batchToolCallCount = parsed.reduce(
+      (acc, item) => acc + (item && typeof item === 'object' && item.method === 'tools/call' ? 1 : 0),
+      0
+    );
+    if (batchToolCallCount > MAX_MCP_BATCH_TOOL_CALLS) {
+      return sendJson(
+        400,
+        jsonRpcError(null, -32600, `JSON-RPC batch exceeds maximum tools/call executions (${MAX_MCP_BATCH_TOOL_CALLS})`)
+      );
+    }
+    if (parsed.length > 1 && typeof chargeBatchRateLimit === 'function') {
+      const rlExtra = chargeBatchRateLimit(parsed.length - 1);
+      if (rlExtra && !rlExtra.allowed) {
+        return sendJson(
+          429,
+          jsonRpcError(
+            null,
+            -32000,
+            `Rate limit exceeded (${rlExtra.limit} requests/min per IP). Retry after ${rlExtra.retryAfterSeconds}s.`
+          ),
+          {
+            'Retry-After': String(rlExtra.retryAfterSeconds),
+            'X-RateLimit-Limit': String(rlExtra.limit),
+            'X-RateLimit-Remaining': '0'
+          }
+        );
+      }
     }
     const responses = [];
     for (const item of parsed) {

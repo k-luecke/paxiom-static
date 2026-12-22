@@ -35,12 +35,10 @@ services:
     restart: unless-stopped
 
   paxiom-sidecar:
-    image: node:22-alpine
+    image: ghcr.io/k-luecke/paxiom-x402-guard:0.9.6
     command:
-      - "npx"
-      - "-y"
-      - "@paxiom/x402-guard@0.9.5"
       - "neocloud-sidecar"
+    read_only: true
     depends_on:
       - vllm
     ports:

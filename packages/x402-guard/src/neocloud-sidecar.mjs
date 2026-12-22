@@ -34,11 +34,13 @@ export const SUPPORTED_NEOCLOUD_HARDWARE_MODES = Object.freeze([
 
 const MAX_REPLAY_CACHE_ENTRIES = 100_000;
 
-function isBlockedMetadataHost(rawHost) {
-  const host = String(rawHost || '').replace(/^\[|\]$/g, '').toLowerCase();
+export function isBlockedMetadataHost(rawHost) {
+  const host = String(rawHost || '').replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   if (!host) return true;
   if (
     host === '169.254.169.254' ||
+    host === '169.254.170.2' ||
+    host === 'fd00:ec2::254' ||
     host === 'metadata.google.internal' ||
     host === 'metadata' ||
     host === '100.100.100.200'
@@ -51,7 +53,20 @@ function isBlockedMetadataHost(rawHost) {
     if (parts[0] === 169 && parts[1] === 254) return true;
     if (parts[0] === 0) return true;
   } else if (ipVer === 6) {
-    if (host.startsWith('fe80:') || host.startsWith('::ffff:169.254.')) return true;
+    if (
+      host === '::' ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fe90:') ||
+      host.startsWith('fea0:') ||
+      host.startsWith('feb0:') ||
+      host === 'fd00:ec2::254' ||
+      host.startsWith('::ffff:169.254.') ||
+      host.startsWith('::ffff:0.') ||
+      /^::ffff:a9fe:[0-9a-f]{1,4}$/.test(host) ||
+      /^::ffff:0:[0-9a-f]{1,4}$/.test(host)
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -80,12 +95,11 @@ function assertSafeUpstreamUrl(rawUrl, label = 'upstreamUrl', { requireHttpsNonL
   return parsed.toString();
 }
 
-function constantTimeBearerMatch(candidate, allowedTokens) {
+function constantTimeDigestMatch(candidate, allowedDigestBuffers) {
   const candDigest = crypto.createHash('sha256').update(String(candidate || ''), 'utf8').digest();
   let matched = false;
-  for (const tok of allowedTokens) {
-    const tokDigest = crypto.createHash('sha256').update(String(tok || ''), 'utf8').digest();
-    if (crypto.timingSafeEqual(candDigest, tokDigest)) {
+  for (const tokDigest of allowedDigestBuffers) {
+    if (Buffer.isBuffer(tokDigest) && tokDigest.length === candDigest.length && crypto.timingSafeEqual(candDigest, tokDigest)) {
       matched = true;
     }
   }
@@ -161,7 +175,7 @@ export function createNeocloudX402Sidecar({
   upstreamTimeoutMs = 90_000
 } = {}) {
   const cleanUpstreamUrl = assertSafeUpstreamUrl(upstreamUrl, 'upstreamUrl');
-  const cleanFacilitatorUrl = facilitatorUrl
+  const cleanFacilitatorUrl = facilitatorUrl && String(facilitatorUrl).trim().toLowerCase() !== 'none'
     ? assertSafeUpstreamUrl(facilitatorUrl, 'facilitatorUrl', { requireHttpsNonLoopback: true }).replace(/\/+$/, '')
     : null;
   const cleanPaxiomApiUrl = paxiomApiUrl
@@ -220,7 +234,9 @@ export function createNeocloudX402Sidecar({
   const leaseKeyHashBuffers = normalizedLeaseKeys.map((k) =>
     crypto.createHash('sha256').update(k, 'utf8').digest()
   );
+  normalizedLeaseKeys.length = 0;
   const upstreamBearerBuf = Buffer.from(String(upstreamBearerKey || '').trim(), 'utf8');
+  upstreamBearerKey = '';
   let sidecarZeroized = false;
 
   const sidecarDisclosureCeiling = ['zero_topology', 'facility_only', 'full'].includes(String(disclosureMode || '').toLowerCase())
@@ -232,6 +248,7 @@ export function createNeocloudX402Sidecar({
     : ['Qwen/Qwen3-32B'];
 
   const usedNonces = new Set();
+  const inFlightNonces = new Set();
   const stats = {
     totalSettledX402Calls: 0,
     totalLeaseBearerCalls: 0,
@@ -410,13 +427,52 @@ export function createNeocloudX402Sidecar({
     return Buffer.from(JSON.stringify(signedReceipt), 'utf8').toString('base64');
   }
 
+  function buildPublicTopologyFields() {
+    if (sidecarDisclosureCeiling === 'zero_topology') {
+      return {
+        operatorEntity: 'paxiom-neocloud-sidecar',
+        disclosureMode: 'zero_topology',
+        topologyBlinded: true
+      };
+    }
+    if (sidecarDisclosureCeiling === 'facility_only') {
+      return {
+        operatorEntity,
+        disclosureMode: 'facility_only',
+        routingBlinded: true
+      };
+    }
+    return {
+      operatorEntity,
+      regionZone: resolvedZone,
+      gridZone: resolvedZone,
+      country: resolvedCountry,
+      disclosureMode: 'full'
+    };
+  }
+
   function build402Challenge(resourceUrl) {
+    const descLabel = sidecarDisclosureCeiling === 'zero_topology'
+      ? `Paxiom-compatible neocloud inference (${resolvedHwMode})`
+      : sidecarDisclosureCeiling === 'facility_only'
+        ? `Paxiom-compatible neocloud inference (${operatorEntity}, ${resolvedHwMode})`
+        : `Paxiom-compatible neocloud inference (${operatorEntity}, ${resolvedZone}, ${resolvedHwMode})`;
+    const extraFields = sidecarDisclosureCeiling === 'zero_topology'
+      ? { hardwareMode: resolvedHwMode, disclosureMode: 'zero_topology' }
+      : sidecarDisclosureCeiling === 'facility_only'
+        ? { operatorEntity, hardwareMode: resolvedHwMode, disclosureMode: 'facility_only' }
+        : {
+            operatorEntity,
+            regionZone: resolvedZone,
+            gridZone: resolvedZone,
+            hardwareMode: resolvedHwMode
+          };
     return {
       x402Version: 2,
       error: 'Payment required',
       resource: {
         url: resourceUrl,
-        description: `Paxiom-compatible neocloud inference (${operatorEntity}, ${resolvedZone}, ${resolvedHwMode})`,
+        description: descLabel,
         mimeType: 'application/json'
       },
       accepts: [
@@ -431,10 +487,7 @@ export function createNeocloudX402Sidecar({
             name: 'USD Coin',
             version: '2',
             assetTransferMethod: 'eip3009',
-            operatorEntity,
-            regionZone: resolvedZone,
-            gridZone: resolvedZone,
-            hardwareMode: resolvedHwMode
+            ...extraFields
           }
         }
       ]
@@ -446,10 +499,7 @@ export function createNeocloudX402Sidecar({
       ok: true,
       schemaVersion: 'paxiom.neocloud.manifest.v1',
       sidecarVersion: GUARD_VERSION,
-      operatorEntity,
-      regionZone: resolvedZone,
-      gridZone: resolvedZone,
-      country: resolvedCountry,
+      ...buildPublicTopologyFields(),
       gpuTeeAttested: Boolean(gpuTeeAttested),
       hardwareMode: resolvedHwMode,
       supportedModels: [...normalizedModels],
@@ -550,34 +600,49 @@ export function createNeocloudX402Sidecar({
     }
 
     const nonceKey = `${recovered}:${String(auth.nonce).toLowerCase()}`;
-    if (usedNonces.has(nonceKey)) {
+    if (usedNonces.has(nonceKey) || inFlightNonces.has(nonceKey)) {
       stats.totalReplayBlocks += 1;
       return { ok: false, status: 409, reason: 'eip3009_nonce_replay' };
     }
 
+    inFlightNonces.add(nonceKey);
     let settleTxHash = null;
-    if (cleanFacilitatorUrl) {
-      const fRes = await fetchImpl(`${cleanFacilitatorUrl}/settle`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...facilitatorHeaders
-        },
-        redirect: 'error',
-        body: JSON.stringify({
-          x402Version: inspected.x402Version,
-          paymentPayload: inspected.decodedPayload,
-          paymentRequirements: build402Challenge(cleanUpstreamUrl).accepts[0]
-        })
-      });
-      const fJson = await fRes.json().catch(() => null);
-      if (!fRes.ok || !fJson || (fJson.success === false && !fJson.transaction)) {
-        return { ok: false, status: 402, reason: fJson?.error || `facilitator_http_${fRes.status}` };
+    try {
+      if (cleanFacilitatorUrl) {
+        const settleCtrl = new AbortController();
+        const settleTimer = setTimeout(() => settleCtrl.abort(), 15_000);
+        if (settleTimer && typeof settleTimer.unref === 'function') settleTimer.unref();
+        let fRes;
+        try {
+          fRes = await fetchImpl(`${cleanFacilitatorUrl}/settle`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              ...facilitatorHeaders
+            },
+            redirect: 'error',
+            signal: settleCtrl.signal,
+            body: JSON.stringify({
+              x402Version: inspected.x402Version,
+              paymentPayload: inspected.decodedPayload,
+              paymentRequirements: build402Challenge(cleanUpstreamUrl).accepts[0]
+            })
+          });
+        } catch (err) {
+          return { ok: false, status: 502, reason: err?.name === 'AbortError' ? 'facilitator_settle_timeout' : 'facilitator_unreachable' };
+        } finally {
+          clearTimeout(settleTimer);
+        }
+        const fJson = await fRes.json().catch(() => null);
+        settleTxHash = String(fJson?.transaction || fJson?.txHash || fJson?.transactionHash || '').trim() || null;
+        if (!fRes.ok || !fJson || fJson.success !== true || !settleTxHash) {
+          return { ok: false, status: 402, reason: fJson?.errorReason || fJson?.error || `facilitator_http_${fRes.status}` };
+        }
       }
-      settleTxHash = fJson.transaction || fJson.txHash || null;
+      rememberUsedNonce(nonceKey);
+    } finally {
+      inFlightNonces.delete(nonceKey);
     }
-
-    rememberUsedNonce(nonceKey);
     stats.totalSettledX402Calls += 1;
     stats.totalSettledAtomic += amountBig;
     return {
@@ -608,6 +673,10 @@ export function createNeocloudX402Sidecar({
   }
 
   async function handleHttp(req, res) {
+    if (sidecarZeroized || !privateKeyObj) {
+      res.writeHead(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(JSON.stringify({ ok: false, error: 'sidecar_zeroized' }));
+    }
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
     const pathname = urlObj.pathname;
     const method = String(req.method || 'GET').toUpperCase();
@@ -616,9 +685,7 @@ export function createNeocloudX402Sidecar({
       const body = JSON.stringify({
         ok: true,
         sidecarVersion: GUARD_VERSION,
-        operatorEntity,
-        regionZone: resolvedZone,
-        gridZone: resolvedZone,
+        ...buildPublicTopologyFields(),
         hardwareMode: resolvedHwMode,
         attestation: {
           enabled: attestationState.enabled,
@@ -654,12 +721,13 @@ export function createNeocloudX402Sidecar({
     }
 
     if ((method === 'GET' || method === 'HEAD') && (pathname === '/v1/models' || pathname === '/models')) {
+      const modelOwner = sidecarDisclosureCeiling === 'zero_topology' ? 'paxiom-neocloud-sidecar' : operatorEntity;
       const body = JSON.stringify({
         object: 'list',
         data: normalizedModels.map((id) => ({
           id,
           object: 'model',
-          owned_by: operatorEntity,
+          owned_by: modelOwner,
           hardware_mode: resolvedHwMode
         }))
       });
@@ -691,9 +759,10 @@ export function createNeocloudX402Sidecar({
     const rawAuth = String(req.headers.authorization || '').trim();
     const bearerCandidate = /^Bearer\s+/i.test(rawAuth) ? rawAuth.replace(/^Bearer\s+/i, '').trim() : '';
     const isLeaseAuthed =
+      !sidecarZeroized &&
       Boolean(bearerCandidate) &&
-      normalizedLeaseKeys.length > 0 &&
-      constantTimeBearerMatch(bearerCandidate, normalizedLeaseKeys);
+      leaseKeyHashBuffers.length > 0 &&
+      constantTimeDigestMatch(bearerCandidate, leaseKeyHashBuffers);
 
     let settlementInfo;
     if (isLeaseAuthed) {
@@ -735,7 +804,9 @@ export function createNeocloudX402Sidecar({
         accept: parsedBody.stream ? 'text/event-stream, application/json' : 'application/json',
         'user-agent': `paxiom-neocloud-x402-sidecar/${GUARD_VERSION}`
       };
-      if (upstreamBearerKey) upHeaders.authorization = `Bearer ${upstreamBearerKey}`;
+      if (!sidecarZeroized && upstreamBearerBuf.length > 0) {
+        upHeaders.authorization = `Bearer ${upstreamBearerBuf.toString('utf8')}`;
+      }
 
       const upRes = await fetchImpl(cleanUpstreamUrl, {
         method: 'POST',
@@ -766,11 +837,9 @@ export function createNeocloudX402Sidecar({
         const ncReceipt = signLegacySidecarReceipt({
           schema: 'paxiom.neocloud.receipt.v1',
           tsIso: new Date().toISOString(),
-          operatorEntity,
-          regionZone: resolvedZone,
-          gridZone: resolvedZone,
+          ...buildPublicTopologyFields(),
           hardwareMode: resolvedHwMode,
-          modelRequested: requestedModel,
+          ...(sidecarDisclosureCeiling === 'full' ? { modelRequested: requestedModel } : {}),
           settlementMode: settlementInfo.mode,
           amountAtomic: settlementInfo.amountAtomic.toString()
         });
@@ -787,7 +856,7 @@ export function createNeocloudX402Sidecar({
           'payment-receipt': paxiomReceiptHdr,
           'x-paxiom-neocloud-receipt': ncReceipt,
           'x-paxiom-hardware-mode': resolvedHwMode,
-          'x-paxiom-grid-zone': resolvedZone,
+          ...(sidecarDisclosureCeiling === 'full' ? { 'x-paxiom-grid-zone': resolvedZone } : {}),
           ...(attestationState.attestationToken ? { 'x-paxiom-attestation': attestationState.attestationToken } : {}),
           ...(paymentRespHeader ? { 'payment-response': paymentRespHeader } : {})
         });
@@ -820,11 +889,9 @@ export function createNeocloudX402Sidecar({
       const ncReceipt = signLegacySidecarReceipt({
         schema: 'paxiom.neocloud.receipt.v1',
         tsIso: new Date().toISOString(),
-        operatorEntity,
-        regionZone: resolvedZone,
-        gridZone: resolvedZone,
+        ...buildPublicTopologyFields(),
         hardwareMode: resolvedHwMode,
-        modelExecuted: exactModel,
+        ...(sidecarDisclosureCeiling === 'full' ? { modelExecuted: exactModel } : {}),
         settlementMode: settlementInfo.mode,
         amountAtomic: settlementInfo.amountAtomic.toString()
       });
@@ -842,7 +909,7 @@ export function createNeocloudX402Sidecar({
         'payment-receipt': paxiomReceiptHdr,
         'x-paxiom-neocloud-receipt': ncReceipt,
         'x-paxiom-hardware-mode': resolvedHwMode,
-        'x-paxiom-grid-zone': resolvedZone,
+        ...(sidecarDisclosureCeiling === 'full' ? { 'x-paxiom-grid-zone': resolvedZone } : {}),
         ...(attestationState.attestationToken ? { 'x-paxiom-attestation': attestationState.attestationToken } : {}),
         ...(paymentRespHeader ? { 'payment-response': paymentRespHeader } : {})
       });

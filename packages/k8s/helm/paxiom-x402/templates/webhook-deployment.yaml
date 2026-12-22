@@ -20,6 +20,7 @@ spec:
         {{- include "paxiom-x402.labels" . | nindent 8 }}
         {{- include "paxiom-x402.webhookSelectorLabels" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -74,6 +75,8 @@ spec:
               value: {{ .Values.defaults.disclosureMode | quote }}
             - name: DEFAULT_HARDWARE_MODE
               value: {{ .Values.defaults.hardwareMode | quote }}
+            - name: DEFAULT_GPU_TEE_ATTESTED
+              value: {{ ternary "true" "false" .Values.defaults.gpuTeeAttested | quote }}
             - name: DEFAULT_FACILITATOR_URL
               value: {{ .Values.defaults.facilitatorUrl | quote }}
             - name: DEFAULT_LEASE_SECRET_NAME

@@ -1,10 +1,10 @@
-# GPU Compute Broker & RVI Collateral Templates (`@paxiom/x402-guard@0.9.5`)
+# GPU Compute Broker & RVI Collateral Templates (`@paxiom/x402-guard@0.9.6`)
 
 Drop-in deployment templates that convert raw brokered GPU slices into dual-mode **Paxiom Fail-Dark Enterprise Leases + Base USDC `x402 v2` Spot Clearing** in under 60 seconds, with zero external npm dependencies and offline-verifiable interval witnesses.
 
 ## 0. Native Kubernetes Helm Chart & Zero-Touch Pod Annotation (`paxiom.org/x402-sidecar: "true"`)
 
-Install once per cluster (zero `cert-manager` prerequisite, pre-baked non-root OCI image `ghcr.io/k-luecke/paxiom-x402-guard:0.9.5` with `<80 ms` cold start and `0` runtime npm network calls), then annotate any existing `vLLM`, `SGLang`, `KServe`, or `Ray Serve` workload:
+Install once per cluster (zero `cert-manager` prerequisite, pre-baked non-root OCI image `ghcr.io/k-luecke/paxiom-x402-guard:0.9.6` with `<80 ms` cold start and `0` runtime npm network calls), then annotate any existing `vLLM`, `SGLang`, `KServe`, or `Ray Serve` workload:
 
 ```bash
 helm repo add paxiom https://paxiom.org/charts && helm repo update
@@ -50,7 +50,7 @@ curl -fsSL "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&f
   -H "Authorization: Bearer pxr_demo_rvi_witness_2027_public_verify"
 
 # 2. Independently verify the underlying 4-leaf salted Merkle witness & receipt root offline (zero topology leaked)
-npx -y @paxiom/x402-guard@0.9.5 verify-rollup \
+npx -y @paxiom/x402-guard verify-rollup \
   "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true" \
   --rollup-key pxr_demo_rvi_witness_2027_public_verify \
   --disclosure zero_topology

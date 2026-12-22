@@ -25,9 +25,24 @@ import {
 
 export const GENESIS_CHAIN_HASH = '0'.repeat(64);
 const DEFAULT_MAX_ENTRIES_PER_TENANT = 10_000;
+const MAX_SETTLED_TX_HASHES_PER_TENANT = 25_000;
 const MAX_DISK_EXPORT_ENTRIES = 250_000;
 const MAX_IN_MEMORY_TENANTS = 1024;
 const ALERT_WEBHOOK_TIMEOUT_MS = 5000;
+
+function addBoundedSettledTxHash(setObj, txKey) {
+  if (setObj.has(txKey)) {
+    setObj.delete(txKey);
+    setObj.add(txKey);
+    return;
+  }
+  while (setObj.size >= MAX_SETTLED_TX_HASHES_PER_TENANT) {
+    const oldest = setObj.values().next().value;
+    if (oldest === undefined) break;
+    setObj.delete(oldest);
+  }
+  setObj.add(txKey);
+}
 
 const ANOMALY_TRUST_STATES = new Set([
   'invalid_json',
@@ -254,7 +269,10 @@ export function createCloudAuditVault({
                 const netCfg = getSupportedNetworkConfig(String(parsed.summary.network || ''));
                 const netKey = netCfg ? netCfg.caip2 : String(parsed.summary.network || '').toLowerCase();
                 if (netKey) {
-                  settledTxHashes.add(`${netKey}:${String(parsed.summary.transactionHash).toLowerCase()}`);
+                  addBoundedSettledTxHash(
+                    settledTxHashes,
+                    `${netKey}:${String(parsed.summary.transactionHash).toLowerCase()}`
+                  );
                 }
               }
             }
@@ -311,7 +329,7 @@ export function createCloudAuditVault({
           const netCfg = getSupportedNetworkConfig(rawNet);
           const netKey = netCfg ? netCfg.caip2 : rawNet.toLowerCase();
           if (netKey && rawTx) {
-            tenantState.settledTxHashes.add(`${netKey}:${rawTx.toLowerCase()}`);
+            addBoundedSettledTxHash(tenantState.settledTxHashes, `${netKey}:${rawTx.toLowerCase()}`);
           }
         }
       }
@@ -346,7 +364,10 @@ export function createCloudAuditVault({
         const netCfg = getSupportedNetworkConfig(String(parsed.summary.network || ''));
         const netKey = netCfg ? netCfg.caip2 : String(parsed.summary.network || '').toLowerCase();
         if (netKey) {
-          tenantState.settledTxHashes.add(`${netKey}:${String(parsed.summary.transactionHash).toLowerCase()}`);
+          addBoundedSettledTxHash(
+            tenantState.settledTxHashes,
+            `${netKey}:${String(parsed.summary.transactionHash).toLowerCase()}`
+          );
         }
       }
     }
@@ -455,7 +476,7 @@ export function createCloudAuditVault({
             });
             if (onchain && onchain.settled) {
               if (settledTxKey) {
-                tenantState.settledTxHashes.add(settledTxKey);
+                addBoundedSettledTxHash(tenantState.settledTxHashes, settledTxKey);
               }
               settlementStatus = 'verified_settled';
               trustState = hasOutput ? 'verified' : 'valid_signature_only';

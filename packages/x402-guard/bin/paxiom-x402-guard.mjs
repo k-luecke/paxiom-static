@@ -330,9 +330,12 @@ Usage:
     const target = args[1];
     if (!target || target.startsWith('-')) {
       console.error('Error: pass a /v1/partner/rollup URL or local JSON file path.');
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
-    const kIdx = args.indexOf('--rollup-key');
+    let kIdx = args.indexOf('--rollup-key');
+    if (kIdx < 0) kIdx = args.indexOf('--token');
+    if (kIdx < 0) kIdx = args.indexOf('--api-key');
     const rollupKey = kIdx >= 0 && args[kIdx + 1] ? args[kIdx + 1] : (process.env.PAXIOM_ROLLUP_KEY || '');
     const dIdx = args.indexOf('--disclosure');
     const disclosure = dIdx >= 0 && args[dIdx + 1] ? args[dIdx + 1] : '';
@@ -340,12 +343,14 @@ Usage:
       const res = await fetchAndVerifyBrokerRollup(target, { rollupKey, disclosure });
       const { rollup: _omitFullRollup, ...summary } = res;
       console.log(JSON.stringify(args.includes('--full') ? res : summary, null, 2));
-      process.exit(res.valid ? 0 : 2);
+      process.exitCode = res.valid ? 0 : 2;
+      return;
     }
     const parsed = JSON.parse(fs.readFileSync(path.resolve(target), 'utf8'));
     const res = verifyBrokerIntervalWitnessOffline(parsed);
     console.log(JSON.stringify(res, null, 2));
-    process.exit(res.valid ? 0 : 2);
+    process.exitCode = res.valid ? 0 : 2;
+    return;
   }
 
   if (cmd === 'neocloud-sidecar') {
@@ -464,7 +469,10 @@ Usage:
     let country = String(process.env.DEFAULT_COUNTRY || 'US').trim();
     let disclosureMode = String(process.env.DEFAULT_DISCLOSURE_MODE || 'zero_topology').trim();
     let hardwareMode = String(process.env.DEFAULT_HARDWARE_MODE || 'gateway_tee_only').trim();
-    let facilitatorUrl = String(process.env.DEFAULT_FACILITATOR_URL || 'https://facilitator.payai.network').trim();
+    let gpuTeeAttested = process.env.DEFAULT_GPU_TEE_ATTESTED === 'true' || process.env.DEFAULT_GPU_TEE_ATTESTED === '1';
+    let facilitatorUrl = process.env.DEFAULT_FACILITATOR_URL !== undefined
+      ? String(process.env.DEFAULT_FACILITATOR_URL).trim()
+      : 'https://facilitator.payai.network';
     let leaseSecretName = String(process.env.DEFAULT_LEASE_SECRET_NAME || '').trim();
     let leaseSecretKey = String(process.env.DEFAULT_LEASE_SECRET_KEY || 'LEASE_BEARER_KEYS').trim();
     let publicOrigin = String(process.env.DEFAULT_PUBLIC_ORIGIN || '').trim();
@@ -487,7 +495,8 @@ Usage:
       else if (a === '--country' && args[i + 1]) { country = args[i + 1]; i += 1; }
       else if (a === '--disclosure-mode' && args[i + 1]) { disclosureMode = args[i + 1]; i += 1; }
       else if (a === '--hardware-mode' && args[i + 1]) { hardwareMode = args[i + 1]; i += 1; }
-      else if (a === '--facilitator' && args[i + 1]) { facilitatorUrl = args[i + 1]; i += 1; }
+      else if (a === '--gpu-tee') { gpuTeeAttested = true; }
+      else if (a === '--facilitator' && args[i + 1] !== undefined) { facilitatorUrl = args[i + 1]; i += 1; }
       else if (a === '--lease-secret-name' && args[i + 1]) { leaseSecretName = args[i + 1]; i += 1; }
       else if (a === '--public-origin' && args[i + 1]) { publicOrigin = args[i + 1]; i += 1; }
       else if (a === '--api-url' && args[i + 1]) { paxiomApiUrl = args[i + 1]; i += 1; }
@@ -510,6 +519,7 @@ Usage:
       country,
       disclosureMode,
       hardwareMode,
+      gpuTeeAttested,
       facilitatorUrl,
       leaseSecretName,
       leaseSecretKey,
@@ -662,7 +672,8 @@ Usage:
       claimBoundary: out.claimBoundary
     };
     console.log(JSON.stringify(summary, null, 2));
-    process.exit(out.valid ? 0 : 2);
+    process.exitCode = out.valid ? 0 : 2;
+    return;
   }
 
   if (cmd === 'export-snpguest-bundle') {
@@ -779,14 +790,16 @@ Usage:
       paxiomApiUrl: process.env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL
     });
     console.log(JSON.stringify(out, null, 2));
-    process.exit(out.allowed ? 0 : 2);
+    process.exitCode = out.allowed ? 0 : 2;
+    return;
   }
 
   if (cmd === 'preflight') {
     const url = args[1];
     if (!url) {
       console.error('Error: supply target URL');
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
     const mIdx = args.indexOf('--method');
     const method = mIdx >= 0 ? args[mIdx + 1] : 'GET';
@@ -797,7 +810,8 @@ Usage:
       maxSpendAtomic: BigInt(Math.round(maxUsd * 1e6))
     });
     console.log(JSON.stringify(verdict, null, 2));
-    process.exit(verdict.safe ? 0 : 2);
+    process.exitCode = verdict.safe ? 0 : 2;
+    return;
   }
 
   if (cmd === 'buy-credits') {
@@ -874,5 +888,5 @@ Usage:
 
 main().catch((err) => {
   console.error('Error:', err?.message || err);
-  process.exit(1);
+  process.exitCode = 1;
 });

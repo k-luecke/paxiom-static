@@ -23,9 +23,9 @@ openclaw plugins install @paxiom/openclaw-paxiom
 MIT
 
 
-## Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Firewall (`v0.6.0`)
+## Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Firewall (`v0.9.6`)
 
 Protects OpenClaw shell, browser, email, and wallet tools against indirect prompt injection inside `AMD SEV-SNP` encrypted RAM (`0.0%` ETH Zurich AgentDojo breach rate, zero LLM API key handover).
 
 - **Try free live demo:** https://paxiom.org/cloud.html#guard or `npx -y @paxiom/x402-guard inspect --demo`
-- **Production keys (`$29/mo` for `100,000` scans + 90-day Audit Vault, or `$5-$100` Card / Apple Pay / Base USDC packs):** https://paxiom.org/cloud.html#guard
+- **Production keys (`$49/mo` for `10,000` scans + 90-day Audit Vault, or `$5-$100` Card / Apple Pay / Base USDC packs):** https://paxiom.org/cloud.html#guard

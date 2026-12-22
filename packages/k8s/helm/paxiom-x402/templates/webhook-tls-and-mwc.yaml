@@ -20,7 +20,7 @@ spec:
     - {{ printf "%s.%s.svc" $svcName $ns }}
     - {{ printf "%s.%s.svc.cluster.local" $svcName $ns }}
   issuerRef:
-    name: {{ .Values.webhook.certManager.issuerRef.name }}
+    name: {{ required "webhook.certManager.issuerRef.name is required when webhook.certManager.enabled=true" .Values.webhook.certManager.issuerRef.name }}
     kind: {{ .Values.webhook.certManager.issuerRef.kind | default "ClusterIssuer" }}
 {{- else }}
 {{- $existing := lookup "v1" "Secret" $ns $secretName -}}
@@ -70,7 +70,8 @@ webhooks:
     reinvocationPolicy: Never
     failurePolicy: {{ .Values.webhook.failurePolicy | default "Ignore" }}
     timeoutSeconds: {{ .Values.webhook.timeoutSeconds | default 5 }}
-    {{- $excluded := uniq (append (.Values.webhook.excludedNamespaces | default list) $ns) }}
+    {{- $baseExcluded := .Values.webhook.excludedNamespaces | default list }}
+    {{- $excluded := ternary (uniq (append $baseExcluded $ns)) (uniq $baseExcluded) (eq $ns "paxiom-system") }}
     namespaceSelector:
       matchExpressions:
         - key: kubernetes.io/metadata.name
@@ -79,6 +80,13 @@ webhooks:
             {{- range $excluded }}
             - {{ . | quote }}
             {{- end }}
+    objectSelector:
+      matchExpressions:
+        - key: app.kubernetes.io/component
+          operator: NotIn
+          values:
+            - "mutating-webhook"
+            - "standalone-gateway"
     rules:
       - apiGroups: [""]
         apiVersions: ["v1"]
