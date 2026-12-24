@@ -1,4 +1,4 @@
-// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.7.2):
+// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.9.8):
 //   - Offline routes (`/health`, `/version`, `/v1/receipt/demo`, `POST /v1/receipt/verify`,
 //     `GET /.well-known/x402-keys.json`, `GET /.well-known/paxiom-keys.json`, `POST /mcp`)
 //     are always active with zero env vars and zero external calls.
@@ -68,7 +68,7 @@ import { createQuantApiService } from './quant-api.mjs';
 import { handleTestnetX402Echo } from './x402-testnet-echo.mjs';
 import { getRatingsSummary, lookupSellerRating, getRatingsLeaderboard } from './seller-ratings.mjs';
 
-export const RUNTIME_VERSION = '0.7.2';
+export const RUNTIME_VERSION = '0.9.8';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 const MAX_CHAT_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB for OpenAI /v1/chat/completions long-context probes
 const MAX_CHAT_RESPONSE_BYTES = 8 * 1024 * 1024; // 8 MiB for 16,384-token completions and SSE streams

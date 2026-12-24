@@ -1,6 +1,6 @@
 {
   "name": "@paxiom/receipts",
-  "version": "0.7.2",
+  "version": "0.9.8",
   "mcpName": "io.github.k-luecke/paxiom-receipts",
   "description": "Zero-dependency open-standard issuer, verifier, pure WebCrypto/Workers runtime (@paxiom/receipts/web), buyer policy firewall & AuthCaptureEscrow arbiter (@paxiom/receipts/guard), offline MPT/EIP-1186/receipt-trie proofs (@paxiom/receipts/proofs), x402 v2 middleware, and MCP server for proof-bound delivery receipts (paxiom.receipt.v0).",
   "type": "module",

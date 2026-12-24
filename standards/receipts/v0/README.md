@@ -1,4 +1,4 @@
-# Paxiom Receipt v0 (`@paxiom/receipts` `v0.7.2` & `paxiom-receipts` `v0.7.2`)
+# Paxiom Receipt v0 (`@paxiom/receipts` `v0.9.8` & `paxiom-receipts` `v0.9.8`)
 
 **License:** MIT · **Status:** Open protocol specification, conformance vectors, zero-dependency Node.js (ESM + CommonJS), Cloudflare Workers / WebCrypto (`@paxiom/receipts/web`), Rolling Trust Attestation Verifier (`paxiom.attestation.v0`), Delivery Witness Verifier (`paxiom.witness.v0`), Buyer Policy Firewall & Bonded Recourse Client (`@paxiom/receipts/guard`), Offline MPT & EIP-1186 Proofs (`@paxiom/receipts/proofs`), Cloud Audit Vault Client (`@paxiom/receipts/cloud`), & Python SDKs (`x402` + `MPP`), and free public reference verifier, delivery witness relay & reputation/bond directory (`https://api.paxiom.org`).
 
@@ -8,7 +8,7 @@ A **`paxiom.receipt.v0` delivery receipt** binds **HTTP request, `x402` or Machi
 
 See [`x402-delivery-receipt-extension.md`](./x402-delivery-receipt-extension.md) for the formal **`x402` v2 `delivery-receipt` & `paxiom.attestation.v0` extension specification**.
 
-## What's New in `v0.7.2`
+## What's New in `v0.9.8`
 
 - **Witnessed Delivery Relay (`POST /v1/witness/relay`) & Offline `paxiom.witness.v0` Verifier (`verifyDeliveryWitnessSync`, `verifyDeliveryWitness`, `verify_delivery_witness`):**
   - SSRF-hardened public gateway relay (`validatePublicHttpsTarget`, dedicated `PAXIOM_WITNESS_SIGNING_KEY_PEM`, `redirect: "manual"`, 20s timeout, 256 KiB cap) proxies a buyer's paid `GET`/`POST` call, observes the raw delivered bytes and seller `Payment-Receipt` (`receiptHash`), and signs an Ed25519 `paxiom.witness.v0` token exposed via `witnessKeys` in `/.well-known/paxiom-keys.json`.

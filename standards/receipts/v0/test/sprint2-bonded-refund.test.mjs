@@ -36,7 +36,7 @@ test('v0.7.0 web & guard preserve ZERO node:* and ZERO Buffer tokens and export 
     assert.equal(typeof mod.getBondStatus, 'function');
   }
   assert.equal(typeof guardSdk.createGuardedFetch, 'function');
-  assert.equal(SERVER_INFO.version, '0.7.2');
+  assert.equal(SERVER_INFO.version, '0.9.8');
 });
 
 test('submitFraudProof encodes observedBodyBytes to observedBodyBase64 and returns slashed + refundVoucher', async () => {

@@ -125,7 +125,7 @@ from .witness import (
     verify_delivery_witness,
 )
 
-__version__ = "0.7.2"
+__version__ = "0.9.8"
 
 __all__ = [
     "__version__",

@@ -34,7 +34,7 @@ export const MAX_MCP_BATCH_TOOL_CALLS = 8;
 export const REMOTE_MCP_SERVER_INFO = Object.freeze({
   name: 'io.github.k-luecke/paxiom-receipts',
   title: 'Paxiom Receipts MCP',
-  version: '0.7.2'
+  version: '0.9.8'
 });
 
 const TRUST_STATE_ENUM = [

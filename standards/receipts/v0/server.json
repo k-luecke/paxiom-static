@@ -9,12 +9,12 @@
     "source": "github",
     "subfolder": "standards/receipts/v0"
   },
-  "version": "0.7.2",
+  "version": "0.9.8",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@paxiom/receipts",
-      "version": "0.7.2",
+      "version": "0.9.8",
       "transport": {
         "type": "stdio"
       }
