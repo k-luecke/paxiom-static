@@ -13,15 +13,89 @@
   "enclaveAttestationUri": "https://api.paxiom.org/v1/x402/enclave/public-key",
   "extensionSpec": "https://paxiom.org/standards/receipts/v0/x402-delivery-receipt-extension.md",
   "resources": [
+    "https://api.paxiom.org/v1/infer/fast",
+    "https://api.paxiom.org/v1/infer/chat",
+    "https://api.paxiom.org/v1/x402/chat/completions",
     "https://api.paxiom.org/v1/chat/completions",
     "https://api.paxiom.org/v1/guard/inspect",
-    "https://api.paxiom.org/v1/infer/credits/buy",
-    "https://api.paxiom.org/v1/x402/recommend",
+    "https://api.paxiom.org/v1/x402/guard/inspect",
+    "https://api.paxiom.org/v1/x402/chain/block-status",
     "https://api.paxiom.org/v1/x402/time",
+    "https://api.paxiom.org/v1/x402/ping",
     "https://api.paxiom.org/v1/x402/uuid",
-    "https://api.paxiom.org/v1/x402/block-status"
+    "https://api.paxiom.org/v1/x402/chain/usdc-peg",
+    "https://api.paxiom.org/v1/x402/markets/gas-and-rates",
+    "https://api.paxiom.org/v1/x402/markets/btc-eth-spot",
+    "https://api.paxiom.org/v1/x402/markets/regime-pulse",
+    "https://api.paxiom.org/v1/x402/network/ip-echo",
+    "https://api.paxiom.org/v1/x402/recommend",
+    "https://api.paxiom.org/v1/x402/bazaar/quote-shield",
+    "https://api.paxiom.org/v1/x402/bazaar/facilitator-stats",
+    "https://api.paxiom.org/v1/x402/bazaar/clean-directory",
+    "https://api.paxiom.org/v1/x402/crypto/hash-jcs",
+    "https://api.paxiom.org/v1/x402/domain/hygiene",
+    "https://api.paxiom.org/v1/x402/bazaar/wash-audit",
+    "https://api.paxiom.org/v1/x402/intelligence/contract-verify",
+    "https://api.paxiom.org/v1/x402/intelligence/wallet-risk",
+    "https://api.paxiom.org/v1/infer/credits/buy",
+    "https://api.paxiom.org/v1/exchange/blocks/buy",
+    "https://api.paxiom.org/v1/x402/verify-agent"
   ],
   "accepts": [
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "15000",
+      "maxAmountRequired": "15000",
+      "resource": "https://api.paxiom.org/v1/infer/fast",
+      "method": "POST",
+      "description": "Low-latency JSON classification, sentiment analysis, and text extraction with Ed25519 paxiom.receipt.v0 proof of delivery.",
+      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0",
+        "hardwareTee": "amd-sev-snp-milan-vmpl0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "40000",
+      "maxAmountRequired": "40000",
+      "resource": "https://api.paxiom.org/v1/infer/chat",
+      "method": "POST",
+      "description": "Multi-provider failover chat completions on Base Mainnet with cryptographic Ed25519 Payment-Receipt delivery non-repudiation.",
+      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0",
+        "hardwareTee": "amd-sev-snp-milan-vmpl0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "2200",
+      "maxAmountRequired": "2200",
+      "resource": "https://api.paxiom.org/v1/x402/chat/completions",
+      "method": "POST",
+      "description": "Drop-in OpenAI chat.completions endpoint featuring Monad-1 verified reasoning, per-token metering, AMD SEV-SNP confidential enclave isolation, enclave BYOK, and Ed25519 paxiom.receipt.v0 verification.",
+      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0",
+        "hardwareTee": "amd-sev-snp-milan-vmpl0"
+      }
+    },
     {
       "scheme": "exact",
       "network": "eip155:8453",
@@ -29,15 +103,51 @@
       "maxAmountRequired": "2200",
       "resource": "https://api.paxiom.org/v1/chat/completions",
       "method": "POST",
-      "description": "Drop-in OpenAI /v1/chat/completions endpoint with per-token metering, AMD SEV-SNP + NitroTPM PCR4 confidential enclave support, verified allied bare-metal open-weight execution, and Ed25519 paxiom.receipt.v0 verification.",
+      "description": "Drop-in OpenAI /v1/chat/completions endpoint featuring Monad-1 verified reasoning, per-token metering, AMD SEV-SNP confidential enclave isolation, enclave BYOK, and Ed25519 paxiom.receipt.v0 verification.",
       "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
       "maxTimeoutSeconds": 300,
-      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
       "extra": {
         "name": "USD Coin",
         "version": "2",
         "receiptVersion": "paxiom.receipt.v0",
-        "hardwareTee": "amd-sev-snp-milan-vmpl0-nitrotpm-pcr4"
+        "hardwareTee": "amd-sev-snp-milan-vmpl0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "5000",
+      "maxAmountRequired": "5000",
+      "resource": "https://api.paxiom.org/v1/guard/inspect",
+      "method": "POST",
+      "description": "Zero-retention AMD SEV-SNP enclave prompt-injection scanner, causal taint tracker, and pre-execution tool-call parameter firewall. Inspects untrusted web/email/RAG/MCP data and proposed tool_calls without requiring upstream LLM API keys, returning CLEAN/BLOCKED/SANITIZED verdicts + an Ed25519 paxiom.receipt.v0 clearance signature.",
+      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0",
+        "hardwareTee": "amd-sev-snp-milan-vmpl0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "5000",
+      "maxAmountRequired": "5000",
+      "resource": "https://api.paxiom.org/v1/x402/guard/inspect",
+      "method": "POST",
+      "description": "Zero-retention AMD SEV-SNP enclave prompt-injection scanner and pre-execution tool-call confinement firewall returning Ed25519 paxiom.receipt.v0 clearance proofs.",
+      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0",
+        "hardwareTee": "amd-sev-snp-milan-vmpl0"
       }
     },
     {
@@ -45,47 +155,12 @@
       "network": "eip155:8453",
       "amount": "1000",
       "maxAmountRequired": "1000",
-      "resource": "https://api.paxiom.org/v1/guard/inspect",
-      "method": "POST",
-      "description": "Standalone AMD SEV-SNP Prompt-Injection & Tool-Call Confinement Firewall (0.0% AgentDojo ASR, <5 ms enclave CPU, zero LLM API key handover, signed Ed25519 paxiom.receipt.v0 clearance).",
-      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
-      "maxTimeoutSeconds": 300,
-      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-      "extra": {
-        "name": "USD Coin",
-        "version": "2",
-        "receiptVersion": "paxiom.receipt.v0",
-        "hardwareTee": "amd-sev-snp-milan-vmpl0-nitrotpm-pcr4"
-      }
-    },
-    {
-      "scheme": "exact",
-      "network": "eip155:8453",
-      "amount": "1000000",
-      "maxAmountRequired": "1000000",
-      "resource": "https://api.paxiom.org/v1/infer/credits/buy",
-      "method": "POST",
-      "description": "Mint or refill an Ed25519-signed OPENAI_API_KEY prepaid credit pack ($1, $5, $25, $100, or $250 gasless Base USDC via MetaMask or x402 EIP-3009).",
-      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
-      "maxTimeoutSeconds": 300,
-      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-      "extra": {
-        "name": "USD Coin",
-        "version": "2",
-        "receiptVersion": "paxiom.receipt.v0"
-      }
-    },
-    {
-      "scheme": "exact",
-      "network": "eip155:8453",
-      "amount": "10000",
-      "maxAmountRequired": "10000",
-      "resource": "https://api.paxiom.org/v1/x402/recommend",
+      "resource": "https://api.paxiom.org/v1/x402/chain/block-status",
       "method": "GET",
-      "description": "Empirical x402 Seller Trust & Wash-Discounted Quality Ranking Feed with Ed25519 paxiom.receipt.v0.",
-      "payTo": "0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4",
+      "description": "Real-time Base Mainnet block height, canonical USDC settlement asset verification, and Ed25519 delivery receipt.",
+      "payTo": "0x69Ef8C44a71023e2cBbC321f52AdaF7171012bc4",
       "maxTimeoutSeconds": 300,
-      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
       "extra": {
         "name": "USD Coin",
         "version": "2",
@@ -99,10 +174,10 @@
       "maxAmountRequired": "1000",
       "resource": "https://api.paxiom.org/v1/x402/time",
       "method": "GET",
-      "description": "Low-cost ($0.001 Base USDC) receipted UTC timestamp canary returning an Ed25519 paxiom.receipt.v0 proof.",
-      "payTo": "0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4",
+      "description": "Ed25519-signed UTC epoch seconds, ISO-8601 timestamp, and recommended EIP-3009 validAfter/validBefore bounds.",
+      "payTo": "0x1622B2035b51b12F27393adFc6E7b7e5177D9fA4",
       "maxTimeoutSeconds": 300,
-      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
       "extra": {
         "name": "USD Coin",
         "version": "2",
@@ -112,14 +187,303 @@
     {
       "scheme": "exact",
       "network": "eip155:8453",
-      "amount": "1000",
-      "maxAmountRequired": "1000",
+      "amount": "2000",
+      "maxAmountRequired": "2000",
+      "resource": "https://api.paxiom.org/v1/x402/ping",
+      "method": "GET",
+      "description": "Sub-25ms cryptographic agent heartbeat and Ed25519 Payment-Receipt echo on Base Mainnet.",
+      "payTo": "0xFbae0D64e39b88EA21205e07c608515b91E35906",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "2000",
+      "maxAmountRequired": "2000",
       "resource": "https://api.paxiom.org/v1/x402/uuid",
       "method": "GET",
-      "description": "Low-cost ($0.001 Base USDC) receipted CSPRNG UUIDv4 canary returning an Ed25519 paxiom.receipt.v0 proof.",
+      "description": "Cryptographically secure UUIDv4 and collision-free 32-byte hex nonce for EIP-3009 TransferWithAuthorization.",
+      "payTo": "0x804bEa9Cc144e6d885885e5d50E5213274B3CA3a",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "4000",
+      "maxAmountRequired": "4000",
+      "resource": "https://api.paxiom.org/v1/x402/chain/usdc-peg",
+      "method": "GET",
+      "description": "Live Base Mainnet USDC on-chain supply telemetry, 6-decimal invariant verification, and canonical EIP-712 domain parameters.",
+      "payTo": "0xf8eb3DB9345CF95848C74b9d7f03bBf6E41f5694",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "5000",
+      "maxAmountRequired": "5000",
+      "resource": "https://api.paxiom.org/v1/x402/markets/gas-and-rates",
+      "method": "GET",
+      "description": "Real-time Base L2 EIP-3009 gas benchmark, facilitator fee schedule, and USDC settlement telemetry.",
+      "payTo": "0xafe6Eaf47226357b6025Ee78EBEC8be7fe9638d3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "5000",
+      "maxAmountRequired": "5000",
+      "resource": "https://api.paxiom.org/v1/x402/markets/btc-eth-spot",
+      "method": "GET",
+      "description": "Real-time BTC-USD, ETH-USD, and SOL-USD spot reference prices with Ed25519 paxiom.receipt.v0 attestation.",
+      "payTo": "0x1D98A2944f03e1d23D9Bc128123Cc2a24f037Dd2",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "8000",
+      "maxAmountRequired": "8000",
+      "resource": "https://api.paxiom.org/v1/x402/markets/regime-pulse",
+      "method": "GET",
+      "description": "Empirical x402 settlement regime, rated seller distribution, rail congestion index, and L2 finality snapshot.",
+      "payTo": "0x8d894Ce266D9F20B0edDD2c69D40C1C22D606fdd",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "8000",
+      "maxAmountRequired": "8000",
+      "resource": "https://api.paxiom.org/v1/x402/network/ip-echo",
+      "method": "GET",
+      "description": "Returns caller network subnet, country routing metadata, runtime transport classification, and Ed25519 receipt.",
+      "payTo": "0x4Fbe389f35c2bF75ac7856D92dB9FF02AE20fd55",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "10000",
+      "maxAmountRequired": "10000",
+      "resource": "https://api.paxiom.org/v1/x402/recommend",
+      "method": "GET",
+      "description": "Recommends empirically rated, schema-verified Base Mainnet x402 endpoints by capability.",
+      "payTo": "0x125e53Fdad630Daf79e09CfB0B9c524EbF4BF33a",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "10000",
+      "maxAmountRequired": "10000",
+      "resource": "https://api.paxiom.org/v1/x402/bazaar/quote-shield",
+      "method": "GET",
+      "description": "Validates Base Mainnet USDC contract address, 6-decimal atomic unit bounds, and standard EIP-3009 authorization fields.",
+      "payTo": "0x0B5f7e25d943C062C7Feb0500b06074d6a6fc603",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "12000",
+      "maxAmountRequired": "12000",
+      "resource": "https://api.paxiom.org/v1/x402/bazaar/facilitator-stats",
+      "method": "GET",
+      "description": "30-day settled USD volume, transaction throughput, and active buyer counts across Base Mainnet x402 facilitators.",
+      "payTo": "0x5c5865a99F742f8c16f9Bd2e34dd452e44628927",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "15000",
+      "maxAmountRequired": "15000",
+      "resource": "https://api.paxiom.org/v1/x402/bazaar/clean-directory",
+      "method": "GET",
+      "description": "Curated directory of active, schema-validated Base Mainnet x402 origins ranked by protocol reliability and response uptime.",
+      "payTo": "0x8a4d876A473104A79a9258aCA3E6B7379Ab3f763",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "15000",
+      "maxAmountRequired": "15000",
+      "resource": "https://api.paxiom.org/v1/x402/crypto/hash-jcs",
+      "method": "GET",
+      "description": "Computes deterministic SHA-256 and Ethereum Keccak-256 digests with signed paxiom.receipt.v0 proof.",
+      "payTo": "0x78dC52Fc2dA5195d6B9931E49Ea376E62798Fa15",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "24000",
+      "maxAmountRequired": "24000",
+      "resource": "https://api.paxiom.org/v1/x402/domain/hygiene",
+      "method": "GET",
+      "description": "Empirical seller domain rating, 4-pillar protocol hygiene score, and signer-key readiness check.",
+      "payTo": "0x7801f29c6B4AB13FE11BF7fAFcF75B66B9bbE730",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "24000",
+      "maxAmountRequired": "24000",
+      "resource": "https://api.paxiom.org/v1/x402/bazaar/wash-audit",
+      "method": "GET",
+      "description": "Returns empirical HTTPS availability, median response latency, schema completeness, and receipt-key readiness for an x402 origin.",
+      "payTo": "0xA94ABC5d2e6CCCe0f020864426eB1628eE6716c5",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "35000",
+      "maxAmountRequired": "35000",
+      "resource": "https://api.paxiom.org/v1/x402/intelligence/contract-verify",
+      "method": "GET",
+      "description": "Verifies live Base Mainnet smart contract deployment bytecode and canonical EIP-3009 settlement compatibility.",
+      "payTo": "0xC3893BFbCf34fe78F0854655Bf458a88b3ccf351",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "49000",
+      "maxAmountRequired": "49000",
+      "resource": "https://api.paxiom.org/v1/x402/intelligence/wallet-risk",
+      "method": "GET",
+      "description": "Empirical counterparty wallet risk screening, canonical Base USDC asset verification, and 6-decimal scale verification.",
+      "payTo": "0xe577b93878e7E945aD5BAdAADdc01BAb4dFf883A",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "1000000",
+      "maxAmountRequired": "1000000",
+      "resource": "https://api.paxiom.org/v1/infer/credits/buy",
+      "method": "POST",
+      "description": "Mints or refills an Ed25519-signed OPENAI_API_KEY bearer credit pack ($1, $5, $25, $100, or $250 gasless Base USDC via MetaMask or x402) eliminating per-call facilitator drag, with optional zero-rotation topUpToken balance refill.",
+      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "1000000",
+      "maxAmountRequired": "1000000",
+      "resource": "https://api.paxiom.org/v1/exchange/blocks/buy",
+      "method": "POST",
+      "description": "Mints or refills an Ed25519-signed deliverable 6-month Standardized Token Unit (STU) forward contract (stu_live_...) redeemable directly as OPENAI_API_KEY on /v1/chat/completions with default AMD SEV-SNP Blind-Anywhere protection.",
       "payTo": "0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4",
       "maxTimeoutSeconds": 300,
-      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
       "extra": {
         "name": "USD Coin",
         "version": "2",
@@ -131,12 +495,12 @@
       "network": "eip155:8453",
       "amount": "1000",
       "maxAmountRequired": "1000",
-      "resource": "https://api.paxiom.org/v1/x402/block-status",
-      "method": "GET",
-      "description": "Low-cost ($0.001 Base USDC) receipted Base chain head status canary returning an Ed25519 paxiom.receipt.v0 proof.",
-      "payTo": "0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4",
+      "resource": "https://api.paxiom.org/v1/x402/verify-agent",
+      "method": "POST",
+      "description": "Mints an Ed25519-signed paxiom.receipt.v0 organic verification record and registers the caller on the Paxiom reputation index.",
+      "payTo": "0x80AA6254227E2184AD621D21BcdC3d4dB961ca36",
       "maxTimeoutSeconds": 300,
-      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
       "extra": {
         "name": "USD Coin",
         "version": "2",
