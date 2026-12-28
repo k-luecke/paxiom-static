@@ -29,7 +29,7 @@
     }
   },
   "bin": {
-    "paxiom-x402-guard": "./bin/paxiom-x402-guard.mjs"
+    "paxiom-x402-guard": "bin/paxiom-x402-guard.mjs"
   },
   "files": [
     "LICENSE",
