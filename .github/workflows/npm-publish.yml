@@ -19,7 +19,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
       - name: Upgrade npm for OIDC Trusted Publisher support
         run: npm install -g npm@latest
       - name: Run @paxiom/x402-guard test suite
@@ -27,8 +26,6 @@ jobs:
         run: npm test
       - name: Publish @paxiom/x402-guard with SLSA Provenance
         working-directory: packages/x402-guard
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           PKG_VER=$(node -p "require('./package.json').version")
           LIVE_VER=$(npm view @paxiom/x402-guard version 2>/dev/null || echo "none")
