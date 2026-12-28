@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import contextvars
 import copy
+import datetime
 import functools
 import hashlib
 import hmac
@@ -13,11 +14,12 @@ import os
 import pathlib
 import re
 import struct
+import time
 import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
-GUARD_VERSION = "0.9.8"
+GUARD_VERSION = "0.9.9"
 DEFAULT_PAXIOM_API_URL = "https://api.paxiom.org"
 CANONICAL_BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000
@@ -140,9 +142,16 @@ AWS_NITRO_ROOT_CA_FINGERPRINT_SHA256 = (
 AWS_EC2_MILAN_OVMF_LAUNCH_MEASUREMENT_HEX = (
     "7a89cceaaba0bbdddc4f775acca3ef15d1f9bf8abccdc6115cfad7fb8eae113df3ee0bb50efa34db9c53ae065b1dc766"
 )
+_P384_CURVE_ORDER = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973
+_MAX_CBOR_DEPTH = 16
+_ZERO_PCR384_HEX = "00" * 48
+DEFAULT_MAX_NITRO_ATTESTATION_AGE_MS = 4 * 60 * 60 * 1000 + 5 * 60 * 1000
+DEFAULT_MAX_NITRO_FUTURE_SKEW_MS = 5 * 60 * 1000
 
 
-def _decode_cbor_item(buf: bytes, offset: int = 0) -> Tuple[Any, int]:
+def _decode_cbor_item(buf: bytes, offset: int = 0, depth: int = 0) -> Tuple[Any, int]:
+    if depth > _MAX_CBOR_DEPTH:
+        raise ValueError("cbor_max_depth_exceeded")
     if offset >= len(buf):
         raise ValueError("cbor_eof")
     first = buf[offset]
@@ -152,29 +161,43 @@ def _decode_cbor_item(buf: bytes, offset: int = 0) -> Tuple[Any, int]:
     if info < 24:
         val = info
     elif info == 24:
+        if pos + 1 > len(buf):
+            raise ValueError("cbor_eof_u8")
         val = buf[pos]
         pos += 1
     elif info == 25:
+        if pos + 2 > len(buf):
+            raise ValueError("cbor_eof_u16")
         val = int.from_bytes(buf[pos : pos + 2], "big")
         pos += 2
     elif info == 26:
+        if pos + 4 > len(buf):
+            raise ValueError("cbor_eof_u32")
         val = int.from_bytes(buf[pos : pos + 4], "big")
         pos += 4
     elif info == 27:
+        if pos + 8 > len(buf):
+            raise ValueError("cbor_eof_u64")
         val = int.from_bytes(buf[pos : pos + 8], "big")
         pos += 8
     elif info == 31 and major in (4, 5):
         if major == 4:
             arr = []
             while pos < len(buf) and buf[pos] != 0xFF:
-                item, pos = _decode_cbor_item(buf, pos)
+                item, pos = _decode_cbor_item(buf, pos, depth + 1)
                 arr.append(item)
+            if pos >= len(buf) or buf[pos] != 0xFF:
+                raise ValueError("cbor_missing_break")
             return arr, pos + 1
         mp: Dict[Any, Any] = {}
         while pos < len(buf) and buf[pos] != 0xFF:
-            k, pos = _decode_cbor_item(buf, pos)
-            v, pos = _decode_cbor_item(buf, pos)
+            k, pos = _decode_cbor_item(buf, pos, depth + 1)
+            v, pos = _decode_cbor_item(buf, pos, depth + 1)
+            if k in mp:
+                raise ValueError("cbor_duplicate_map_key")
             mp[k] = v
+        if pos >= len(buf) or buf[pos] != 0xFF:
+            raise ValueError("cbor_missing_break")
         return mp, pos + 1
     else:
         raise ValueError(f"cbor_unsupported_info_{info}")
@@ -184,24 +207,30 @@ def _decode_cbor_item(buf: bytes, offset: int = 0) -> Tuple[Any, int]:
     if major == 1:
         return -1 - val, pos
     if major == 2:
+        if pos + val > len(buf):
+            raise ValueError("cbor_bstr_eof")
         return buf[pos : pos + val], pos + val
     if major == 3:
+        if pos + val > len(buf):
+            raise ValueError("cbor_tstr_eof")
         return buf[pos : pos + val].decode("utf-8"), pos + val
     if major == 4:
         arr = []
         for _ in range(val):
-            item, pos = _decode_cbor_item(buf, pos)
+            item, pos = _decode_cbor_item(buf, pos, depth + 1)
             arr.append(item)
         return arr, pos
     if major == 5:
         mp = {}
         for _ in range(val):
-            k, pos = _decode_cbor_item(buf, pos)
-            v, pos = _decode_cbor_item(buf, pos)
+            k, pos = _decode_cbor_item(buf, pos, depth + 1)
+            v, pos = _decode_cbor_item(buf, pos, depth + 1)
+            if k in mp:
+                raise ValueError("cbor_duplicate_map_key")
             mp[k] = v
         return mp, pos
     if major == 6:
-        return _decode_cbor_item(buf, pos)
+        return _decode_cbor_item(buf, pos, depth + 1)
     if major == 7:
         if info == 20:
             return False, pos
@@ -223,6 +252,26 @@ def _encode_cbor_bstr(b: bytes) -> bytes:
     return bytes([0x5A]) + n.to_bytes(4, "big") + b
 
 
+def _check_x509_ca_and_validity(cert: Any, expect_ca: bool, now_utc: datetime.datetime, skip_time: bool) -> Optional[str]:
+    from cryptography import x509
+
+    try:
+        bc = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+        is_ca = bool(bc.ca)
+    except x509.ExtensionNotFound:
+        is_ca = False
+    if is_ca != expect_ca:
+        return "basic_constraints_ca_mismatch"
+    if not skip_time:
+        not_before = getattr(cert, "not_valid_before_utc", None) or cert.not_valid_before.replace(tzinfo=datetime.timezone.utc)
+        not_after = getattr(cert, "not_valid_after_utc", None) or cert.not_valid_after.replace(tzinfo=datetime.timezone.utc)
+        if now_utc < not_before:
+            return "cert_not_yet_valid"
+        if now_utc > not_after:
+            return "cert_expired"
+    return None
+
+
 def verify_nitrotpm_attestation_offline(
     nitro_input: Any,
     trusted_root_fingerprints_sha256: Optional[List[str]] = None,
@@ -230,25 +279,58 @@ def verify_nitrotpm_attestation_offline(
     expected_x25519_public_key_base64: Optional[str] = None,
     expected_guest_code_sha256: Optional[str] = None,
     expected_allowlist_commitment_sha256: Optional[str] = None,
+    expected_pcr0_hex: Optional[str] = None,
     expected_pcr4_hex: Optional[str] = None,
     expected_pcr7_hex: Optional[str] = None,
     expected_pcr12_hex: Optional[str] = None,
+    require_non_zero_pcr0: bool = True,
+    require_clean_cmdline_pcr12: bool = False,
+    max_attestation_age_ms: Optional[int] = DEFAULT_MAX_NITRO_ATTESTATION_AGE_MS,
+    max_future_skew_ms: int = DEFAULT_MAX_NITRO_FUTURE_SKEW_MS,
+    skip_cert_time_check: bool = False,
+    now_ms: Optional[int] = None,
+    allow_unverified_structural_only: bool = False,
 ) -> Dict[str, Any]:
     raw_b64 = nitro_input if isinstance(nitro_input, str) else (nitro_input.get("documentBase64") if isinstance(nitro_input, dict) else "")
     if not raw_b64:
         return {"valid": False, "reason": "missing_nitrotpm_attestation_document"}
     try:
         cose_buf = base64.b64decode(raw_b64.strip())
-        cose_arr, end_off = _decode_cbor_item(cose_buf, 0)
+    except Exception as exc:
+        return {"valid": False, "reason": f"nitrotpm_cbor_decode_failed:{exc}"}
+    if len(cose_buf) < 64:
+        return {"valid": False, "reason": "truncated_nitrotpm_cose_document"}
+
+    cose_start = 0
+    if cose_buf[0] == 0xD2:
+        cose_start = 1
+        if (cose_buf[1] >> 5) != 4:
+            return {"valid": False, "reason": "invalid_nitrotpm_cose_tag18_payload"}
+    elif (cose_buf[0] >> 5) != 4:
+        return {"valid": False, "reason": "invalid_nitrotpm_cose_outer_tag"}
+
+    try:
+        cose_arr, end_off = _decode_cbor_item(cose_buf, cose_start, 0)
     except Exception as exc:
         return {"valid": False, "reason": f"nitrotpm_cbor_decode_failed:{exc}"}
     if end_off != len(cose_buf) or not isinstance(cose_arr, list) or len(cose_arr) != 4:
         return {"valid": False, "reason": "invalid_nitrotpm_cose_sign1_structure"}
-    prot_buf, _, payload_buf, sig_buf = cose_arr
-    if not isinstance(prot_buf, bytes) or not isinstance(payload_buf, bytes) or not isinstance(sig_buf, bytes) or len(sig_buf) != 96:
+    prot_buf, unprot_map, payload_buf, sig_buf = cose_arr
+    if (
+        not isinstance(prot_buf, bytes)
+        or not isinstance(unprot_map, dict)
+        or not isinstance(payload_buf, bytes)
+        or not isinstance(sig_buf, bytes)
+        or len(sig_buf) != 96
+    ):
         return {"valid": False, "reason": "invalid_nitrotpm_cose_field_types"}
-    prot_map, _ = _decode_cbor_item(prot_buf, 0)
-    doc_map, _ = _decode_cbor_item(payload_buf, 0)
+    try:
+        prot_map, prot_end = _decode_cbor_item(prot_buf, 0, 0)
+        doc_map, doc_end = _decode_cbor_item(payload_buf, 0, 0)
+    except Exception as exc:
+        return {"valid": False, "reason": f"malformed_nitrotpm_inner_cbor_maps:{exc}"}
+    if prot_end != len(prot_buf) or doc_end != len(payload_buf):
+        return {"valid": False, "reason": "nitrotpm_inner_cbor_trailing_bytes"}
     if not isinstance(prot_map, dict) or prot_map.get(1) != -35 or not isinstance(doc_map, dict):
         return {"valid": False, "reason": "unsupported_nitrotpm_cose_alg_expected_es384"}
     if doc_map.get("digest") != "SHA384":
@@ -259,11 +341,17 @@ def verify_nitrotpm_attestation_offline(
         return {"valid": False, "reason": "missing_nitrotpm_certificate_bundle"}
 
     root_der = cabundle[0]
+    if not isinstance(root_der, bytes):
+        return {"valid": False, "reason": "malformed_nitrotpm_x509_certificates"}
     root_fp = ":".join(f"{b:02X}" for b in hashlib.sha256(root_der).digest())
     allowed_roots = [r.upper() for r in (trusted_root_fingerprints_sha256 or [AWS_NITRO_ROOT_CA_FINGERPRINT_SHA256])]
     if root_fp.upper() not in allowed_roots:
         return {"valid": False, "reason": "untrusted_aws_nitro_root_ca", "observedRootFingerprintSha256": root_fp}
 
+    resolved_now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    now_utc = datetime.datetime.fromtimestamp(resolved_now_ms / 1000.0, tz=datetime.timezone.utc)
+
+    sig_mode = "full_cose_es384_and_x509_chain_verified"
     try:
         from cryptography import x509
         from cryptography.hazmat.primitives import hashes
@@ -271,31 +359,70 @@ def verify_nitrotpm_attestation_offline(
 
         certs = [x509.load_der_x509_certificate(c) for c in cabundle]
         leaf_cert = x509.load_der_x509_certificate(leaf_der)
+        if certs[0].issuer != certs[0].subject:
+            return {"valid": False, "reason": "aws_nitro_root_ca_not_self_issued"}
+        err = _check_x509_ca_and_validity(certs[0], True, now_utc, skip_cert_time_check)
+        if err:
+            return {"valid": False, "reason": f"aws_nitro_root_ca_{err}"}
         certs[0].public_key().verify(certs[0].signature, certs[0].tbs_certificate_bytes, ec.ECDSA(certs[0].signature_hash_algorithm))
         for idx in range(1, len(certs)):
+            if certs[idx].issuer != certs[idx - 1].subject:
+                return {"valid": False, "reason": f"aws_nitro_intermediate_cert_{idx}_issuer_mismatch"}
+            err = _check_x509_ca_and_validity(certs[idx], True, now_utc, skip_cert_time_check)
+            if err:
+                return {"valid": False, "reason": f"aws_nitro_intermediate_cert_{idx}_{err}"}
             certs[idx - 1].public_key().verify(certs[idx].signature, certs[idx].tbs_certificate_bytes, ec.ECDSA(certs[idx].signature_hash_algorithm))
+        if leaf_cert.issuer != certs[-1].subject:
+            return {"valid": False, "reason": "aws_nitro_leaf_cert_issuer_mismatch"}
+        err = _check_x509_ca_and_validity(leaf_cert, False, now_utc, skip_cert_time_check)
+        if err:
+            return {"valid": False, "reason": f"aws_nitro_leaf_cert_{err}"}
         certs[-1].public_key().verify(leaf_cert.signature, leaf_cert.tbs_certificate_bytes, ec.ECDSA(leaf_cert.signature_hash_algorithm))
 
-        sig_struct = b"\x84\x6aSignature1" + _encode_cbor_bstr(prot_buf) + b"\x40" + _encode_cbor_bstr(payload_buf)
         r_int = int.from_bytes(sig_buf[:48], "big")
         s_int = int.from_bytes(sig_buf[48:], "big")
+        if r_int <= 0 or r_int >= _P384_CURVE_ORDER or s_int <= 0 or s_int >= _P384_CURVE_ORDER:
+            return {"valid": False, "reason": "nitrotpm_p384_scalar_out_of_range"}
+        sig_struct = b"\x84\x6aSignature1" + _encode_cbor_bstr(prot_buf) + b"\x40" + _encode_cbor_bstr(payload_buf)
         leaf_cert.public_key().verify(utils.encode_dss_signature(r_int, s_int), sig_struct, ec.ECDSA(hashes.SHA384()))
     except ImportError:
-        pass
+        if not allow_unverified_structural_only:
+            return {"valid": False, "reason": "cryptography_package_required_for_signature_verification"}
+        sig_mode = "structural_only_unverified_cryptography_missing"
     except Exception as exc:
         return {"valid": False, "reason": f"nitrotpm_cose_signature_invalid:{exc}"}
 
-    pcrs_raw = doc_map.get("nitrotpm_pcrs") or doc_map.get("pcrs") or {}
+    ts_ms = doc_map.get("timestamp")
+    if not skip_cert_time_check and max_attestation_age_ms is not None:
+        if not isinstance(ts_ms, int) or isinstance(ts_ms, bool) or ts_ms <= 0:
+            return {"valid": False, "reason": "nitrotpm_missing_or_invalid_timestamp"}
+        if resolved_now_ms - ts_ms > max_attestation_age_ms:
+            return {"valid": False, "reason": "nitrotpm_attestation_timestamp_stale"}
+        if ts_ms - resolved_now_ms > max_future_skew_ms:
+            return {"valid": False, "reason": "nitrotpm_attestation_timestamp_in_future"}
+
+    pcrs_raw = doc_map.get("nitrotpm_pcrs") or doc_map.get("pcrs")
+    if not isinstance(pcrs_raw, dict):
+        return {"valid": False, "reason": "missing_nitrotpm_pcrs_map"}
     pcrs = {str(k): v.hex().lower() for k, v in pcrs_raw.items() if isinstance(v, bytes) and len(v) == 48}
+    pcr0 = pcrs.get("0")
     pcr4 = pcrs.get("4")
+    pcr12 = pcrs.get("12")
+    if require_non_zero_pcr0 and (not pcr0 or set(pcr0) == {"0"}):
+        return {"valid": False, "reason": "nitrotpm_pcr0_unmeasured_or_zero"}
+    if expected_pcr0_hex and pcr0 != expected_pcr0_hex.strip().lower():
+        return {"valid": False, "reason": "nitrotpm_pcr0_mismatch"}
     if not pcr4 or set(pcr4) == {"0"}:
         return {"valid": False, "reason": "nitrotpm_pcr4_unmeasured_or_zero"}
     if expected_pcr4_hex and pcr4 != expected_pcr4_hex.strip().lower():
         return {"valid": False, "reason": "nitrotpm_pcr4_mismatch"}
     if expected_pcr7_hex and pcrs.get("7") != expected_pcr7_hex.strip().lower():
         return {"valid": False, "reason": "nitrotpm_pcr7_mismatch"}
-    if expected_pcr12_hex and pcrs.get("12") != expected_pcr12_hex.strip().lower():
-        return {"valid": False, "reason": "nitrotpm_pcr12_mismatch"}
+    if expected_pcr12_hex:
+        if pcr12 != expected_pcr12_hex.strip().lower():
+            return {"valid": False, "reason": "nitrotpm_pcr12_mismatch"}
+    elif require_clean_cmdline_pcr12 and pcr12 != _ZERO_PCR384_HEX:
+        return {"valid": False, "reason": "nitrotpm_pcr12_cmdline_override_detected"}
 
     if expected_x25519_public_key_base64:
         raw_x = base64.b64decode(expected_x25519_public_key_base64)
@@ -306,9 +433,9 @@ def verify_nitrotpm_attestation_offline(
 
     ud_bytes = doc_map.get("user_data")
     ud_str = ud_bytes.decode("utf-8", errors="replace") if isinstance(ud_bytes, bytes) else ""
-    if expected_enclave_key_id or expected_x25519_public_key_base64 or expected_guest_code_sha256:
+    if expected_enclave_key_id or expected_x25519_public_key_base64 or expected_guest_code_sha256 or expected_allowlist_commitment_sha256:
         parts = ud_str.split(":")
-        if len(parts) < 5 or parts[0] != "paxiom.nitrotpm.v1":
+        if len(parts) != 5 or parts[0] != "paxiom.nitrotpm.v1":
             return {"valid": False, "reason": "missing_or_invalid_nitrotpm_userdata_binding"}
         if expected_enclave_key_id and parts[1] != expected_enclave_key_id:
             return {"valid": False, "reason": "nitrotpm_userdata_key_id_mismatch"}
@@ -323,9 +450,12 @@ def verify_nitrotpm_attestation_offline(
         "valid": True,
         "measuredBootRoot": "aws-nitrotpm-v2",
         "rootCaFingerprintSha256": root_fp,
+        "signatureVerificationMode": sig_mode,
+        "timestampMs": ts_ms if isinstance(ts_ms, int) else None,
+        "pcr0Hex": pcr0,
         "pcr4Hex": pcr4,
         "pcr7Hex": pcrs.get("7"),
-        "pcr12Hex": pcrs.get("12"),
+        "pcr12Hex": pcr12,
         "pcrs": pcrs,
     }
 
@@ -335,12 +465,19 @@ def verify_amd_sev_snp_attestation_offline(
     max_allowed_vmpl: int = 0,
     expected_launch_measurement_hex: Optional[str] = None,
     expected_guest_code_sha256: Optional[str] = None,
+    expected_allowlist_commitment_sha256: Optional[str] = None,
     require_zero_operator_access: bool = False,
     trusted_nitro_root_fingerprints_sha256: Optional[List[str]] = None,
+    expected_pcr0_hex: Optional[str] = None,
     expected_pcr4_hex: Optional[str] = None,
     expected_pcr7_hex: Optional[str] = None,
     expected_pcr12_hex: Optional[str] = None,
     require_measured_boot: bool = False,
+    allow_unpinned_measured_boot: bool = False,
+    max_attestation_age_ms: Optional[int] = DEFAULT_MAX_NITRO_ATTESTATION_AGE_MS,
+    skip_cert_time_check: bool = False,
+    now_ms: Optional[int] = None,
+    allow_unverified_structural_only: bool = False,
 ) -> Dict[str, Any]:
     if not isinstance(descriptor, dict):
         return {"valid": False, "reason": "missing_enclave_descriptor"}
@@ -353,15 +490,24 @@ def verify_amd_sev_snp_attestation_offline(
     if not enclave_key_id or not x25519_pub:
         return {"valid": False, "reason": "missing_enclave_key_identity"}
 
+    resolved_now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    if not skip_cert_time_check and descriptor.get("expiresAt"):
+        try:
+            exp_dt = datetime.datetime.fromisoformat(str(descriptor["expiresAt"]).replace("Z", "+00:00"))
+            if int(exp_dt.timestamp() * 1000) <= resolved_now_ms:
+                return {"valid": False, "reason": "expired_enclave_session_key"}
+        except Exception:
+            pass
+
     vek_pem = str(hw.get("vlekPem") or hw.get("vcekPem") or "").strip()
     chain_blocks = re.findall(
         r"-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----",
         str(hw.get("certChainPem", "")),
     )
-    if not vek_pem or len(chain_blocks) < 2:
+    if not vek_pem or len(chain_blocks) != 2:
         return {"valid": False, "reason": "incomplete_sev_snp_certificate_chain"}
 
-    ark_fp = _pem_cert_sha256_colon(chain_blocks[-1])
+    ark_fp = _pem_cert_sha256_colon(chain_blocks[1])
     if ark_fp not in AMD_SEV_SNP_ROOT_FINGERPRINTS_SHA256.values():
         return {"valid": False, "reason": "untrusted_amd_ark_root_fingerprint", "arkFingerprintSha256": ark_fp}
 
@@ -379,6 +525,10 @@ def verify_amd_sev_snp_attestation_offline(
     guest_policy = struct.unpack_from("<Q", report, 0x008)[0]
     if ((guest_policy >> 19) & 1) != 0:
         return {"valid": False, "reason": "sev_snp_guest_debug_policy_enabled"}
+    if ((guest_policy >> 18) & 1) != 0:
+        return {"valid": False, "reason": "sev_snp_guest_migrate_ma_enabled"}
+    if ((guest_policy >> 17) & 1) != 1:
+        return {"valid": False, "reason": "sev_snp_guest_policy_reserved_bit17_invalid"}
 
     vmpl = struct.unpack_from("<I", report, 0x030)[0]
     if vmpl > max_allowed_vmpl:
@@ -388,6 +538,15 @@ def verify_amd_sev_snp_attestation_offline(
     if sig_algo != 1:
         return {"valid": False, "reason": f"unsupported_sev_snp_signature_algo_{sig_algo}"}
 
+    flags = struct.unpack_from("<I", report, 0x048)[0]
+    signing_key_code = (flags >> 2) & 0x7
+    if signing_key_code not in (0, 1):
+        return {"valid": False, "reason": f"unsupported_sev_snp_signing_key_code_{signing_key_code}"}
+    if signing_key_code == 1 and not hw.get("vlekPem"):
+        return {"valid": False, "reason": "sev_snp_signing_key_cert_mismatch_expected_vlek"}
+    if signing_key_code == 0 and not hw.get("vcekPem"):
+        return {"valid": False, "reason": "sev_snp_signing_key_cert_mismatch_expected_vcek"}
+
     raw_guest_sha = str(hw.get("guestCodeSha256") or "").strip().lower()
     guest_code_sha256 = raw_guest_sha if re.fullmatch(r"[0-9a-f]{64}", raw_guest_sha) else None
     raw_allow_sha = str(hw.get("allowlistCommitmentSha256") or "").strip().lower()
@@ -396,18 +555,30 @@ def verify_amd_sev_snp_attestation_offline(
 
     if expected_guest_code_sha256 and guest_code_sha256 != expected_guest_code_sha256.strip().lower():
         return {"valid": False, "reason": "sev_snp_guest_code_sha256_mismatch"}
+    if expected_allowlist_commitment_sha256 and allowlist_sha256 != expected_allowlist_commitment_sha256.strip().lower():
+        return {"valid": False, "reason": "sev_snp_allowlist_commitment_mismatch"}
 
     needs_measured = bool(
         require_measured_boot
         or require_zero_operator_access
         or expected_guest_code_sha256
+        or expected_pcr0_hex
         or expected_pcr4_hex
+        or expected_pcr7_hex
+        or expected_pcr12_hex
         or hw.get("nitroTpmAttestation")
     )
     nitro_ver = None
     if needs_measured:
         if not hw.get("nitroTpmAttestation"):
             return {"valid": False, "reason": "unmeasured_guest_code_requires_nitrotpm_pcr_attestation"}
+        if (require_measured_boot or require_zero_operator_access) and not allow_unpinned_measured_boot:
+            if not expected_pcr4_hex:
+                return {"valid": False, "reason": "missing_expected_pcr4_pin_for_measured_boot"}
+            if not expected_launch_measurement_hex:
+                return {"valid": False, "reason": "missing_expected_launch_measurement_pin_for_measured_boot"}
+        if require_zero_operator_access and operator_policy != "uki-initramfs-nitrotpm-measured-zero-ssh-zero-ssm-zero-disk":
+            return {"valid": False, "reason": "sev_snp_operator_access_policy_not_locked"}
         nitro_ver = verify_nitrotpm_attestation_offline(
             hw.get("nitroTpmAttestation"),
             trusted_root_fingerprints_sha256=trusted_nitro_root_fingerprints_sha256,
@@ -415,9 +586,16 @@ def verify_amd_sev_snp_attestation_offline(
             expected_x25519_public_key_base64=x25519_pub,
             expected_guest_code_sha256=guest_code_sha256,
             expected_allowlist_commitment_sha256=allowlist_sha256,
+            expected_pcr0_hex=expected_pcr0_hex,
             expected_pcr4_hex=expected_pcr4_hex,
             expected_pcr7_hex=expected_pcr7_hex,
             expected_pcr12_hex=expected_pcr12_hex,
+            require_non_zero_pcr0=True,
+            require_clean_cmdline_pcr12=bool(require_measured_boot or require_zero_operator_access),
+            max_attestation_age_ms=max_attestation_age_ms,
+            skip_cert_time_check=skip_cert_time_check,
+            now_ms=resolved_now_ms,
+            allow_unverified_structural_only=allow_unverified_structural_only,
         )
         if not nitro_ver.get("valid"):
             return {"valid": False, "reason": str(nitro_ver.get("reason"))}
@@ -442,10 +620,12 @@ def verify_amd_sev_snp_attestation_offline(
 
     if exp_v3 and hmac.compare_digest(actual_rd, exp_v3):
         scheme = "paxiom.sev-snp.v3"
-    elif exp_v2 and hmac.compare_digest(actual_rd, exp_v2):
+    elif not needs_measured and exp_v2 and hmac.compare_digest(actual_rd, exp_v2):
         scheme = "paxiom.sev-snp.v2"
-    elif not guest_code_sha256 and hmac.compare_digest(actual_rd, exp_v1):
+    elif not needs_measured and not guest_code_sha256 and hmac.compare_digest(actual_rd, exp_v1):
         scheme = "paxiom.sev-snp.v1"
+    elif needs_measured and ((exp_v2 and hmac.compare_digest(actual_rd, exp_v2)) or (not guest_code_sha256 and hmac.compare_digest(actual_rd, exp_v1))):
+        return {"valid": False, "reason": "sev_snp_v3_report_data_required_for_measured_boot"}
     else:
         return {"valid": False, "reason": "sev_snp_report_data_key_binding_mismatch"}
 
@@ -453,21 +633,36 @@ def verify_amd_sev_snp_attestation_offline(
     if expected_launch_measurement_hex and launch_meas.lower() != expected_launch_measurement_hex.strip().lower():
         return {"valid": False, "reason": "sev_snp_launch_measurement_mismatch"}
 
-    # If `cryptography` is installed, verify full X.509 ARK->ASK->VLEK (RSA-4096-PSS-SHA384) + ECDSA-P384 silicon signature
-    # Note: AMD KDS HSM certificates explicitly encode ASN.1 DEFAULT trailerField=1 in RSASSA-PSS params,
-    # so we extract tbsCertificate, SPKI, and signatureValue directly from DER before calling OpenSSL primitives.
-    ecdsa_verified = "structural_and_ark_pinned_stdlib"
+    # Validate AMD SEV-SNP ABI Table 23 zero padding on 72-byte R and S signature buffers
+    if any(b != 0 for b in report[0x2A0 + 48 : 0x2E8]) or any(b != 0 for b in report[0x2E8 + 48 : 0x330]):
+        return {"valid": False, "reason": "sev_snp_nonzero_p384_signature_padding"}
+
+    # Cryptographic X.509 ARK->ASK->VLEK + ECDSA-P384 silicon signature verification (FAIL CLOSED when cryptography missing!)
+    ecdsa_verified = "full_ecdsa_p384_and_x509_chain_verified"
     try:
+        from cryptography import x509
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import ec, padding, utils
 
-        ark_tbs, ark_spki, ark_sig = _parse_x509_der_parts(chain_blocks[-1])
+        ark_tbs, ark_spki, ark_sig = _parse_x509_der_parts(chain_blocks[1])
         ask_tbs, ask_spki, ask_sig = _parse_x509_der_parts(chain_blocks[0])
         vek_tbs, vek_spki, vek_sig = _parse_x509_der_parts(vek_pem)
 
         ark_pub = serialization.load_der_public_key(ark_spki)
         ask_pub = serialization.load_der_public_key(ask_spki)
         vek_pub = serialization.load_der_public_key(vek_spki)
+
+        now_utc = datetime.datetime.fromtimestamp(resolved_now_ms / 1000.0, tz=datetime.timezone.utc)
+        for label, pem_str, expect_ca in [("ark", chain_blocks[1], True), ("ask", chain_blocks[0], True), ("vek", vek_pem, False)]:
+            try:
+                cobj = x509.load_pem_x509_certificate(pem_str.encode("utf-8"))
+                cerr = _check_x509_ca_and_validity(cobj, expect_ca, now_utc, skip_cert_time_check)
+                if cerr:
+                    return {"valid": False, "reason": f"sev_snp_{label}_{cerr}"}
+            except ValueError:
+                # Some AMD KDS RSA-PSS HSM certs include explicit DEFAULT trailerField=1 rejected by strict ASN.1 loaders;
+                # raw DER signature verification below still validates full cryptographic chain.
+                pass
 
         pss_sha384 = padding.PSS(mgf=padding.MGF1(hashes.SHA384()), salt_length=padding.PSS.AUTO)
         ark_pub.verify(ark_sig, ark_tbs, pss_sha384, hashes.SHA384())
@@ -476,16 +671,18 @@ def verify_amd_sev_snp_attestation_offline(
 
         r_int = int.from_bytes(report[0x2A0 : 0x2A0 + 48], "little")
         s_int = int.from_bytes(report[0x2E8 : 0x2E8 + 48], "little")
+        if r_int <= 0 or r_int >= _P384_CURVE_ORDER or s_int <= 0 or s_int >= _P384_CURVE_ORDER:
+            return {"valid": False, "reason": "sev_snp_p384_scalar_out_of_range"}
         der_sig = utils.encode_dss_signature(r_int, s_int)
         vek_pub.verify(der_sig, report[0x000:0x2A0], ec.ECDSA(hashes.SHA384()))
-        ecdsa_verified = "full_ecdsa_p384_and_x509_chain_verified"
     except ImportError:
-        pass
+        if not allow_unverified_structural_only:
+            return {"valid": False, "reason": "cryptography_package_required_for_signature_verification"}
+        ecdsa_verified = "structural_only_unverified_cryptography_missing"
     except Exception as exc:
         return {"valid": False, "reason": f"sev_snp_cryptographic_signature_invalid:{exc}"}
 
-    flags = struct.unpack_from("<I", report, 0x048)[0]
-    signing_key_type = "vlek" if ((flags >> 2) & 0x7) == 1 else "vcek"
+    signing_key_type = "vlek" if signing_key_code == 1 else "vcek"
     return {
         "valid": True,
         "hardwareTee": "amd-sev-snp",
@@ -496,6 +693,7 @@ def verify_amd_sev_snp_attestation_offline(
         "reportVersion": report_version,
         "vmpl": vmpl,
         "debugDisabled": True,
+        "migrateMaDisabled": True,
         "policyHex": hex(guest_policy),
         "launchMeasurementHex": launch_meas,
         "reportedTcbHex": report[0x180:0x188].hex(),
@@ -503,7 +701,9 @@ def verify_amd_sev_snp_attestation_offline(
         "guestCodeSha256": guest_code_sha256,
         "allowlistCommitmentSha256": allowlist_sha256,
         "measuredBootVerified": bool(nitro_ver and nitro_ver.get("valid")),
+        "measuredPcr0Hex": (nitro_ver or {}).get("pcr0Hex"),
         "measuredPcr4Hex": (nitro_ver or {}).get("pcr4Hex"),
+        "measuredPcr12Hex": (nitro_ver or {}).get("pcr12Hex"),
         "nitroTpmVerification": nitro_ver,
         "operatorAccessPolicy": operator_policy,
         "enclaveKeyId": enclave_key_id,
@@ -536,12 +736,15 @@ def _safe_write_contained_file(root_dir: pathlib.Path, rel_name: str, data: Unio
 def fetch_and_verify_enclave_attestation(
     paxiom_api_url: str = DEFAULT_PAXIOM_API_URL,
     expected_guest_code_sha256: Optional[str] = None,
+    expected_allowlist_commitment_sha256: Optional[str] = None,
     require_zero_operator_access: bool = False,
     expected_launch_measurement_hex: Optional[str] = None,
+    expected_pcr0_hex: Optional[str] = None,
     expected_pcr4_hex: Optional[str] = None,
     expected_pcr7_hex: Optional[str] = None,
     expected_pcr12_hex: Optional[str] = None,
     require_measured_boot: bool = False,
+    allow_unpinned_measured_boot: bool = False,
 ) -> Dict[str, Any]:
     base = _validate_paxiom_api_base(paxiom_api_url)
     req = urllib.request.Request(
@@ -554,11 +757,14 @@ def fetch_and_verify_enclave_attestation(
         desc,
         expected_launch_measurement_hex=expected_launch_measurement_hex,
         expected_guest_code_sha256=expected_guest_code_sha256,
+        expected_allowlist_commitment_sha256=expected_allowlist_commitment_sha256,
         require_zero_operator_access=require_zero_operator_access,
+        expected_pcr0_hex=expected_pcr0_hex,
         expected_pcr4_hex=expected_pcr4_hex,
         expected_pcr7_hex=expected_pcr7_hex,
         expected_pcr12_hex=expected_pcr12_hex,
         require_measured_boot=require_measured_boot,
+        allow_unpinned_measured_boot=allow_unpinned_measured_boot,
     )
     return {
         "valid": bool(hw_res.get("valid")),

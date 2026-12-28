@@ -2,6 +2,7 @@
   "scheme": "paxiom.sev-snp.v3+aws-nitrotpm-v2",
   "bootx64EfiSha256": "edd6e14989976ed27d9237445ceda6e402674cb38965df70f3a599d6192de6ec",
   "guestCodeSha256": "d3df7ee153dc91c2748501715c458a6963394688fa3c713eaa086866bd30e6f3",
+  "allowlistCommitmentSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "kernelRelease": "7.0.0-1021-aws",
   "kernelCmdline": "console=ttyS0,115200n8 rdinit=/init panic=10",
   "nitroTpmToolsCommit": "7ef1facac1fed0c989b49f5086f297b678653f77",

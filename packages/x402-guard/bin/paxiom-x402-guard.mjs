@@ -640,7 +640,7 @@ Usage:
   };
 
   if (cmd === 'verify-enclave') {
-    const flagValFlags = new Set(['--guest-sha256', '--expected-guest-sha256', '--expected-measurement', '--expected-pcr4', '--expected-pcr7', '--expected-pcr12']);
+    const flagValFlags = new Set(['--guest-sha256', '--expected-guest-sha256', '--expected-measurement', '--expected-allowlist', '--expected-pcr0', '--expected-pcr4', '--expected-pcr7', '--expected-pcr12']);
     const posArgs = [];
     for (let i = 1; i < args.length; i += 1) {
       if (flagValFlags.has(args[i])) { i += 1; continue; }
@@ -652,9 +652,13 @@ Usage:
       const i = args.indexOf(flag);
       return i >= 0 ? args[i + 1] : null;
     };
-    const pinRef = args.includes('--pin-reference') ? loadPinnedReferenceMeasurements() : null;
+    const allowUnpinned = args.includes('--allow-unpinned-reference');
+    const requestedStrict = args.includes('--pin-reference') || args.includes('--require-measured-boot') || args.includes('--require-zero-operator');
+    const pinRef = (requestedStrict && !allowUnpinned) ? loadPinnedReferenceMeasurements() : null;
     const expectedGuestCodeSha256 = readOpt('--guest-sha256') || readOpt('--expected-guest-sha256') || pinRef?.guestCodeSha256 || null;
     const expectedLaunchMeasurementHex = readOpt('--expected-measurement') || pinRef?.awsMilanOvmfLaunchMeasurementHex || null;
+    const expectedAllowlistCommitmentSha256 = readOpt('--expected-allowlist') || pinRef?.allowlistCommitmentSha256 || null;
+    const expectedPcr0Hex = readOpt('--expected-pcr0') || pinRef?.measurements?.PCR0 || null;
     const expectedPcr4Hex = readOpt('--expected-pcr4') || pinRef?.measurements?.PCR4 || null;
     const expectedPcr7Hex = readOpt('--expected-pcr7') || pinRef?.measurements?.PCR7 || null;
     const expectedPcr12Hex = readOpt('--expected-pcr12') || pinRef?.measurements?.PCR12 || null;
@@ -664,11 +668,14 @@ Usage:
       paxiomApiUrl: apiUrl,
       expectedLaunchMeasurementHex,
       expectedGuestCodeSha256,
+      expectedAllowlistCommitmentSha256,
+      expectedPcr0Hex,
       expectedPcr4Hex,
       expectedPcr7Hex,
       expectedPcr12Hex,
       requireMeasuredBoot,
-      requireZeroOperatorAccess
+      requireZeroOperatorAccess,
+      allowUnpinnedMeasuredBoot: allowUnpinned
     });
     const summary = {
       valid: out.valid,
@@ -686,7 +693,7 @@ Usage:
   }
 
   if (cmd === 'export-snpguest-bundle') {
-    const flagValFlags = new Set(['--guest-sha256', '--expected-guest-sha256', '--expected-measurement', '--expected-pcr4', '--expected-pcr7', '--expected-pcr12']);
+    const flagValFlags = new Set(['--guest-sha256', '--expected-guest-sha256', '--expected-measurement', '--expected-allowlist', '--expected-pcr0', '--expected-pcr4', '--expected-pcr7', '--expected-pcr12']);
     const posArgs = [];
     for (let i = 1; i < args.length; i += 1) {
       if (flagValFlags.has(args[i])) { i += 1; continue; }
@@ -716,15 +723,20 @@ Usage:
       const i = args.indexOf(flag);
       return i >= 0 ? args[i + 1] : null;
     };
-    const pinRef = args.includes('--pin-reference') ? loadPinnedReferenceMeasurements() : null;
+    const allowUnpinned = args.includes('--allow-unpinned-reference');
+    const requestedStrict = args.includes('--pin-reference') || args.includes('--require-measured-boot') || args.includes('--require-zero-operator');
+    const pinRef = (requestedStrict && !allowUnpinned) ? loadPinnedReferenceMeasurements() : null;
     const offlineCheck = verifyAmdSevSnpAttestationOffline(desc, {
       expectedLaunchMeasurementHex: readOpt('--expected-measurement') || pinRef?.awsMilanOvmfLaunchMeasurementHex || null,
       expectedGuestCodeSha256: readOpt('--guest-sha256') || readOpt('--expected-guest-sha256') || pinRef?.guestCodeSha256 || null,
+      expectedAllowlistCommitmentSha256: readOpt('--expected-allowlist') || pinRef?.allowlistCommitmentSha256 || null,
+      expectedPcr0Hex: readOpt('--expected-pcr0') || pinRef?.measurements?.PCR0 || null,
       expectedPcr4Hex: readOpt('--expected-pcr4') || pinRef?.measurements?.PCR4 || null,
       expectedPcr7Hex: readOpt('--expected-pcr7') || pinRef?.measurements?.PCR7 || null,
       expectedPcr12Hex: readOpt('--expected-pcr12') || pinRef?.measurements?.PCR12 || null,
       requireMeasuredBoot: args.includes('--require-measured-boot') || Boolean(pinRef),
-      requireZeroOperatorAccess: args.includes('--require-zero-operator') || Boolean(pinRef)
+      requireZeroOperatorAccess: args.includes('--require-zero-operator') || Boolean(pinRef),
+      allowUnpinnedMeasuredBoot: allowUnpinned
     });
     if (!offlineCheck.valid) {
       throw new Error(`Offline enclave attestation check failed: ${offlineCheck.reason}`);

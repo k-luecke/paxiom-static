@@ -1,4 +1,4 @@
-# Paxiom Receipt v0 (`@paxiom/receipts` `v0.9.8` & `paxiom-receipts` `v0.9.8`)
+# Paxiom Receipt v0 (`@paxiom/receipts` `v0.9.9` & `paxiom-receipts` `v0.9.9`)
 
 **License:** MIT · **Status:** Open protocol specification, conformance vectors, zero-dependency Node.js (ESM + CommonJS), Cloudflare Workers / WebCrypto (`@paxiom/receipts/web`), Rolling Trust Attestation Verifier (`paxiom.attestation.v0`), Delivery Witness Verifier (`paxiom.witness.v0`), Buyer Policy Firewall & Bonded Recourse Client (`@paxiom/receipts/guard`), Offline MPT & EIP-1186 Proofs (`@paxiom/receipts/proofs`), Cloud Audit Vault Client (`@paxiom/receipts/cloud`), & Python SDKs (`x402` + `MPP`), and free public reference verifier, delivery witness relay & reputation/bond directory (`https://api.paxiom.org`).
 
@@ -7,6 +7,11 @@
 A **`paxiom.receipt.v0` delivery receipt** binds **HTTP request, `x402` or Machine Payments Protocol (`MPP`) payment terms, settlement claim, and delivered response payload** into a single Ed25519-signed envelope carried in `Payment-Receipt` (and `X-Paxiom-Receipt`). Together with short-lived **`paxiom.attestation.v0` Rolling Trust Attestations** (`X-Paxiom-Attestation`) and **`paxiom.witness.v0` Delivery Witness Tokens** (`POST /v1/witness/relay`), it is **100% open, free, and vendor-neutral**: any `x402` or `MPP` resource server on Base, EVM, Circle Arc, Tempo, Stripe SPT, or Solana can mint receipts and attach trust badges with zero dependencies, and any buyer wallet or agent router can verify both offline in `<0.4 ms` with only a public key.
 
 See [`x402-delivery-receipt-extension.md`](./x402-delivery-receipt-extension.md) for the formal **`x402` v2 `delivery-receipt` & `paxiom.attestation.v0` extension specification**.
+
+## What's New in `v0.9.9`
+
+- **Unified `v0.9.9` Distribution Release & Dual-Silicon Enclave Hardening (`@paxiom/x402-guard` / `paxiom-x402-guard` / `paxiom-x402` Helm):**
+  - Synchronized SDK, MCP registry, Kubernetes Helm/OCI, and reference verifier release accompanying `EC-01`–`EC-10` AMD SEV-SNP + AWS NitroTPM measured-boot hardening (canonical Base64 single-use replay burn, HTTP `400` fail-closed `--confidential` streaming lock, mandatory `PCR0`/`PCR4`/`PCR12`/allowlist pinning, `MIGRATE_MA=0` + timestamp freshness, strict CBOR parser bounds, and Python fail-closed signature verification).
 
 ## What's New in `v0.9.8`
 

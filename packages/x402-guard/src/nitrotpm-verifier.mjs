@@ -14,7 +14,15 @@ export const AWS_EC2_MILAN_OVMF_LAUNCH_MEASUREMENT_HEX =
 const P384_CURVE_ORDER =
   0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973n;
 
-export function decodeCborItem(buf, offset = 0) {
+const MAX_CBOR_DEPTH = 16;
+export const DEFAULT_MAX_NITRO_ATTESTATION_AGE_MS = 4 * 60 * 60 * 1000 + 5 * 60 * 1000;
+export const DEFAULT_MAX_NITRO_FUTURE_SKEW_MS = 5 * 60 * 1000;
+const ZERO_PCR384_HEX = '00'.repeat(48);
+
+export function decodeCborItem(buf, offset = 0, depth = 0) {
+  if (depth > MAX_CBOR_DEPTH) {
+    throw new Error('cbor_max_depth_exceeded');
+  }
   if (!Buffer.isBuffer(buf) || offset >= buf.length) {
     throw new Error('cbor_unexpected_eof');
   }
@@ -48,7 +56,7 @@ export function decodeCborItem(buf, offset = 0) {
     if (major === 4) {
       const arr = [];
       while (pos < buf.length && buf[pos] !== 0xff) {
-        const [item, nextPos] = decodeCborItem(buf, pos);
+        const [item, nextPos] = decodeCborItem(buf, pos, depth + 1);
         arr.push(item);
         pos = nextPos;
       }
@@ -57,8 +65,9 @@ export function decodeCborItem(buf, offset = 0) {
     }
     const map = new Map();
     while (pos < buf.length && buf[pos] !== 0xff) {
-      const [k, kPos] = decodeCborItem(buf, pos);
-      const [v, vPos] = decodeCborItem(buf, kPos);
+      const [k, kPos] = decodeCborItem(buf, pos, depth + 1);
+      const [v, vPos] = decodeCborItem(buf, kPos, depth + 1);
+      if (map.has(k)) throw new Error('cbor_duplicate_map_key');
       map.set(k, v);
       pos = vPos;
     }
@@ -81,7 +90,7 @@ export function decodeCborItem(buf, offset = 0) {
   if (major === 4) {
     const arr = [];
     for (let i = 0; i < lengthVal; i += 1) {
-      const [item, nextPos] = decodeCborItem(buf, pos);
+      const [item, nextPos] = decodeCborItem(buf, pos, depth + 1);
       arr.push(item);
       pos = nextPos;
     }
@@ -90,15 +99,16 @@ export function decodeCborItem(buf, offset = 0) {
   if (major === 5) {
     const map = new Map();
     for (let i = 0; i < lengthVal; i += 1) {
-      const [k, kPos] = decodeCborItem(buf, pos);
-      const [v, vPos] = decodeCborItem(buf, kPos);
+      const [k, kPos] = decodeCborItem(buf, pos, depth + 1);
+      const [v, vPos] = decodeCborItem(buf, kPos, depth + 1);
+      if (map.has(k)) throw new Error('cbor_duplicate_map_key');
       map.set(k, v);
       pos = vPos;
     }
     return [map, pos];
   }
   if (major === 6) {
-    return decodeCborItem(buf, pos);
+    return decodeCborItem(buf, pos, depth + 1);
   }
   if (major === 7) {
     if (info === 20) return [false, pos];
@@ -182,9 +192,14 @@ export function verifyNitroTpmAttestationOffline(nitroInput, {
   expectedX25519PublicKeyBase64 = null,
   expectedGuestCodeSha256 = null,
   expectedAllowlistCommitmentSha256 = null,
+  expectedPcr0Hex = null,
   expectedPcr4Hex = null,
   expectedPcr7Hex = null,
   expectedPcr12Hex = null,
+  requireNonZeroPcr0 = true,
+  requireCleanCmdlinePcr12 = false,
+  maxAttestationAgeMs = DEFAULT_MAX_NITRO_ATTESTATION_AGE_MS,
+  maxFutureSkewMs = DEFAULT_MAX_NITRO_FUTURE_SKEW_MS,
   skipCertTimeCheck = false,
   nowMs = Date.now()
 } = {}) {
@@ -205,10 +220,21 @@ export function verifyNitroTpmAttestationOffline(nitroInput, {
     return { valid: false, reason: 'truncated_nitrotpm_cose_document' };
   }
 
+  // Enforce strict outer COSE_Sign1 framing: either Tag 18 (0xD2) wrapping a 4-element array, or untagged 4-element array (AWS NSM)
+  let coseStartOffset = 0;
+  if (coseBuf[0] === 0xd2) {
+    coseStartOffset = 1;
+    if ((coseBuf[1] >> 5) !== 4) {
+      return { valid: false, reason: 'invalid_nitrotpm_cose_tag18_payload' };
+    }
+  } else if ((coseBuf[0] >> 5) !== 4) {
+    return { valid: false, reason: 'invalid_nitrotpm_cose_outer_tag' };
+  }
+
   let coseArr;
   let endOffset;
   try {
-    [coseArr, endOffset] = decodeCborItem(coseBuf, 0);
+    [coseArr, endOffset] = decodeCborItem(coseBuf, coseStartOffset, 0);
   } catch (err) {
     return { valid: false, reason: `nitrotpm_cbor_decode_failed:${err?.message || 'invalid'}` };
   }
@@ -216,18 +242,28 @@ export function verifyNitroTpmAttestationOffline(nitroInput, {
     return { valid: false, reason: 'invalid_nitrotpm_cose_sign1_structure' };
   }
 
-  const [protectedBuf, , payloadBuf, signatureBuf] = coseArr;
-  if (!Buffer.isBuffer(protectedBuf) || !Buffer.isBuffer(payloadBuf) || !Buffer.isBuffer(signatureBuf)) {
+  const [protectedBuf, unprotectedMap, payloadBuf, signatureBuf] = coseArr;
+  if (
+    !Buffer.isBuffer(protectedBuf) ||
+    !(unprotectedMap instanceof Map) ||
+    !Buffer.isBuffer(payloadBuf) ||
+    !Buffer.isBuffer(signatureBuf)
+  ) {
     return { valid: false, reason: 'invalid_nitrotpm_cose_field_types' };
   }
 
   let protMap;
+  let protEnd;
   let docMap;
+  let docEnd;
   try {
-    [protMap] = decodeCborItem(protectedBuf, 0);
-    [docMap] = decodeCborItem(payloadBuf, 0);
-  } catch {
-    return { valid: false, reason: 'malformed_nitrotpm_inner_cbor_maps' };
+    [protMap, protEnd] = decodeCborItem(protectedBuf, 0, 0);
+    [docMap, docEnd] = decodeCborItem(payloadBuf, 0, 0);
+  } catch (err) {
+    return { valid: false, reason: `malformed_nitrotpm_inner_cbor_maps:${err?.message || 'invalid'}` };
+  }
+  if (protEnd !== protectedBuf.length || docEnd !== payloadBuf.length) {
+    return { valid: false, reason: 'nitrotpm_inner_cbor_trailing_bytes' };
   }
   if (!(protMap instanceof Map) || protMap.get(1) !== -35) {
     return { valid: false, reason: 'unsupported_nitrotpm_cose_alg_expected_es384' };
@@ -316,6 +352,31 @@ export function verifyNitroTpmAttestationOffline(nitroInput, {
     return { valid: false, reason: `nitrotpm_signature_error:${err?.message || 'invalid'}` };
   }
 
+  // Verify NitroTPM attestation document timestamp freshness (blocks stale attestation replay)
+  const timestampMs = typeof docMap.get('timestamp') === 'number' ? docMap.get('timestamp') : null;
+  if (!skipCertTimeCheck && maxAttestationAgeMs !== null) {
+    if (timestampMs === null || !Number.isFinite(timestampMs) || timestampMs <= 0) {
+      return { valid: false, reason: 'nitrotpm_missing_or_invalid_timestamp' };
+    }
+    if (nowMs - timestampMs > maxAttestationAgeMs) {
+      return {
+        valid: false,
+        reason: 'nitrotpm_attestation_timestamp_stale',
+        timestampMs,
+        ageMs: nowMs - timestampMs,
+        maxAttestationAgeMs
+      };
+    }
+    if (timestampMs - nowMs > maxFutureSkewMs) {
+      return {
+        valid: false,
+        reason: 'nitrotpm_attestation_timestamp_in_future',
+        timestampMs,
+        futureSkewMs: timestampMs - nowMs
+      };
+    }
+  }
+
   // Extract PCRs
   const pcrsMap = docMap.get('nitrotpm_pcrs') || docMap.get('pcrs');
   if (!(pcrsMap instanceof Map)) {
@@ -328,9 +389,21 @@ export function verifyNitroTpmAttestationOffline(nitroInput, {
     }
   }
 
+  const pcr0Hex = pcrs['0'] || null;
   const pcr4Hex = pcrs['4'] || null;
   const pcr7Hex = pcrs['7'] || null;
   const pcr12Hex = pcrs['12'] || null;
+  if (requireNonZeroPcr0 && (!pcr0Hex || /^0+$/.test(pcr0Hex))) {
+    return { valid: false, reason: 'nitrotpm_pcr0_unmeasured_or_zero' };
+  }
+  if (expectedPcr0Hex && pcr0Hex !== String(expectedPcr0Hex).trim().toLowerCase()) {
+    return {
+      valid: false,
+      reason: 'nitrotpm_pcr0_mismatch',
+      expectedPcr0Hex: String(expectedPcr0Hex).trim().toLowerCase(),
+      observedPcr0Hex: pcr0Hex
+    };
+  }
   if (!pcr4Hex || /^0+$/.test(pcr4Hex)) {
     return { valid: false, reason: 'nitrotpm_pcr4_unmeasured_or_zero' };
   }
@@ -351,11 +424,20 @@ export function verifyNitroTpmAttestationOffline(nitroInput, {
       observedPcr7Hex: pcr7Hex
     };
   }
-  if (expectedPcr12Hex && pcr12Hex !== String(expectedPcr12Hex).trim().toLowerCase()) {
+  if (expectedPcr12Hex) {
+    if (pcr12Hex !== String(expectedPcr12Hex).trim().toLowerCase()) {
+      return {
+        valid: false,
+        reason: 'nitrotpm_pcr12_mismatch',
+        expectedPcr12Hex: String(expectedPcr12Hex).trim().toLowerCase(),
+        observedPcr12Hex: pcr12Hex
+      };
+    }
+  } else if (requireCleanCmdlinePcr12 && pcr12Hex !== ZERO_PCR384_HEX) {
     return {
       valid: false,
-      reason: 'nitrotpm_pcr12_mismatch',
-      expectedPcr12Hex: String(expectedPcr12Hex).trim().toLowerCase(),
+      reason: 'nitrotpm_pcr12_cmdline_override_detected',
+      expectedPcr12Hex: ZERO_PCR384_HEX,
       observedPcr12Hex: pcr12Hex
     };
   }
@@ -388,7 +470,7 @@ export function verifyNitroTpmAttestationOffline(nitroInput, {
     }
     const parts = userDataStr.split(':');
     // paxiom.nitrotpm.v1:<keyId>:<x25519PubB64>:<guestCodeSha256>:<allowlistCommitmentSha256>
-    if (parts.length < 5) {
+    if (parts.length !== 5) {
       return { valid: false, reason: 'malformed_nitrotpm_userdata_fields' };
     }
     const [, udKeyId, udPubB64, udGuestSha, udAllowHash] = parts;
@@ -411,7 +493,8 @@ export function verifyNitroTpmAttestationOffline(nitroInput, {
     measuredBootRoot: 'aws-nitrotpm-v2',
     rootCaFingerprintSha256: rootCert.fingerprint256,
     moduleId: docMap.get('module_id') || null,
-    timestampMs: typeof docMap.get('timestamp') === 'number' ? docMap.get('timestamp') : null,
+    timestampMs,
+    pcr0Hex,
     pcr4Hex,
     pcr7Hex,
     pcr12Hex,

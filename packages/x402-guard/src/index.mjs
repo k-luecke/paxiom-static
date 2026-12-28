@@ -1,5 +1,5 @@
 // Copyright 2026 Driftbound Labs LLC (https://paxiom.org) - Apache-2.0
-// @paxiom/x402-guard v0.9.8: AMD SEV-SNP Prompt-Injection Firewall, Claude Code & Cursor Pre-Tool Hooks,
+// @paxiom/x402-guard v0.9.9: AMD SEV-SNP Prompt-Injection Firewall, Claude Code & Cursor Pre-Tool Hooks,
 // Vercel AI SDK Tool Middleware, Pre-Sign Wire Firewall, Offline Silicon Verifier, Neocloud x402 Sidecar & Ed25519 Receipt Verifier.
 
 import crypto from 'node:crypto';
@@ -27,7 +27,7 @@ export {
   verifyNitroTpmAttestationOffline
 };
 
-export const GUARD_VERSION = '0.9.8';
+export const GUARD_VERSION = '0.9.9';
 export const DEFAULT_PAXIOM_API_URL = 'https://api.paxiom.org';
 export const BASE_USDC_CHECKSUM = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const DECIMAL_BOMB_THRESHOLD_ATOMIC = 10_000_000_000_000n;
@@ -185,11 +185,14 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
   expectedLaunchMeasurementHex = null,
   expectedGuestCodeSha256 = null,
   expectedAllowlistCommitmentSha256 = null,
+  expectedPcr0Hex = null,
   expectedPcr4Hex = null,
   expectedPcr7Hex = null,
   expectedPcr12Hex = null,
   requireMeasuredBoot = false,
   requireZeroOperatorAccess = false,
+  allowUnpinnedMeasuredBoot = false,
+  maxAttestationAgeMs = 4 * 60 * 60 * 1000 + 5 * 60 * 1000,
   skipCertTimeCheck = false,
   nowMs = Date.now()
 } = {}) {
@@ -205,11 +208,17 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
   if (!enclaveKeyId || !x25519Pub) {
     return { valid: false, reason: 'missing_enclave_key_identity' };
   }
+  if (!skipCertTimeCheck && descriptor.expiresAt) {
+    const expMs = Date.parse(descriptor.expiresAt);
+    if (Number.isFinite(expMs) && expMs <= nowMs) {
+      return { valid: false, reason: 'expired_enclave_session_key' };
+    }
+  }
 
-  // 1. Parse and verify X.509 certificate chain (ARK -> ASK -> VLEK/VCEK)
+  // 1. Parse and verify X.509 certificate chain (ARK -> ASK -> VLEK/VCEK) with strict BasicConstraints
   const vekPem = String(hw.vlekPem || hw.vcekPem || '').trim();
   const chainBlocks = String(hw.certChainPem || '').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
-  if (!vekPem || chainBlocks.length < 2) {
+  if (!vekPem || chainBlocks.length !== 2) {
     return { valid: false, reason: 'incomplete_sev_snp_certificate_chain' };
   }
 
@@ -219,7 +228,7 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
   try {
     vekCert = new crypto.X509Certificate(vekPem);
     askCert = new crypto.X509Certificate(chainBlocks[0]);
-    arkCert = new crypto.X509Certificate(chainBlocks[chainBlocks.length - 1]);
+    arkCert = new crypto.X509Certificate(chainBlocks[1]);
   } catch {
     return { valid: false, reason: 'malformed_sev_snp_x509_certificates' };
   }
@@ -234,13 +243,13 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
   }
 
   try {
-    if (!arkCert.verify(arkCert.publicKey)) {
+    if (!arkCert.ca || !arkCert.checkIssued(arkCert) || !arkCert.verify(arkCert.publicKey)) {
       return { valid: false, reason: 'amd_ark_self_signature_invalid' };
     }
-    if (!askCert.checkIssued(arkCert) || !askCert.verify(arkCert.publicKey)) {
+    if (!askCert.ca || !askCert.checkIssued(arkCert) || !askCert.verify(arkCert.publicKey)) {
       return { valid: false, reason: 'amd_ask_intermediate_signature_invalid' };
     }
-    if (!vekCert.checkIssued(askCert) || !vekCert.verify(askCert.publicKey)) {
+    if (vekCert.ca || !vekCert.checkIssued(askCert) || !vekCert.verify(askCert.publicKey)) {
       return { valid: false, reason: 'amd_vek_leaf_signature_invalid' };
     }
   } catch {
@@ -281,6 +290,14 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
   if (debugBit !== 0) {
     return { valid: false, reason: 'sev_snp_guest_debug_policy_enabled' };
   }
+  const migrateMaBit = Number((guestPolicy >> 18n) & 1n);
+  if (migrateMaBit !== 0) {
+    return { valid: false, reason: 'sev_snp_guest_migrate_ma_enabled' };
+  }
+  const reserved17Bit = Number((guestPolicy >> 17n) & 1n);
+  if (reserved17Bit !== 1) {
+    return { valid: false, reason: 'sev_snp_guest_policy_reserved_bit17_invalid' };
+  }
 
   const vmpl = report.readUInt32LE(0x030);
   if (vmpl > maxAllowedVmpl) {
@@ -292,8 +309,20 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
     return { valid: false, reason: `unsupported_sev_snp_signature_algo_${sigAlgo}` };
   }
 
+  const flags = report.readUInt32LE(0x048);
+  const signingKeyCode = (flags >> 2) & 0x7;
+  if (signingKeyCode !== 0 && signingKeyCode !== 1) {
+    return { valid: false, reason: `unsupported_sev_snp_signing_key_code_${signingKeyCode}` };
+  }
+  if (signingKeyCode === 1 && !hw.vlekPem) {
+    return { valid: false, reason: 'sev_snp_signing_key_cert_mismatch_expected_vlek' };
+  }
+  if (signingKeyCode === 0 && !hw.vcekPem) {
+    return { valid: false, reason: 'sev_snp_signing_key_cert_mismatch_expected_vcek' };
+  }
+
   // 3. Verify 64-byte REPORT_DATA cryptographic binding to ephemeral X25519 enclave public key
-  //    and enforce AWS NitroTPM hardware measured-boot PCR4/PCR7/PCR12 quote whenever code identity,
+  //    and enforce AWS NitroTPM hardware measured-boot PCR0/PCR4/PCR7/PCR12 quote whenever code identity,
   //    zero-operator lockout, or measured boot is requested (closing guest REPORT_DATA self-assertion).
   const guestCodeSha256 = typeof hw.guestCodeSha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(hw.guestCodeSha256.trim())
     ? hw.guestCodeSha256.trim().toLowerCase()
@@ -330,6 +359,7 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
     requireMeasuredBoot ||
     requireZeroOperatorAccess ||
     expectedGuestCodeSha256 ||
+    expectedPcr0Hex ||
     expectedPcr4Hex ||
     expectedPcr7Hex ||
     expectedPcr12Hex ||
@@ -344,15 +374,37 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
         reason: 'unmeasured_guest_code_requires_nitrotpm_pcr_attestation'
       };
     }
+    if ((requireMeasuredBoot || requireZeroOperatorAccess) && !allowUnpinnedMeasuredBoot) {
+      if (!expectedPcr4Hex) {
+        return { valid: false, reason: 'missing_expected_pcr4_pin_for_measured_boot' };
+      }
+      if (!expectedLaunchMeasurementHex) {
+        return { valid: false, reason: 'missing_expected_launch_measurement_pin_for_measured_boot' };
+      }
+    }
+    if (
+      requireZeroOperatorAccess &&
+      operatorAccessPolicy !== 'uki-initramfs-nitrotpm-measured-zero-ssh-zero-ssm-zero-disk'
+    ) {
+      return {
+        valid: false,
+        reason: 'sev_snp_operator_access_policy_not_locked',
+        observedOperatorAccessPolicy: operatorAccessPolicy
+      };
+    }
     nitroTpmVerification = verifyNitroTpmAttestationOffline(hw.nitroTpmAttestation, {
       trustedRootFingerprintsSha256: trustedNitroRootFingerprintsSha256,
       expectedEnclaveKeyId: enclaveKeyId,
       expectedX25519PublicKeyBase64: x25519Pub,
       expectedGuestCodeSha256: guestCodeSha256,
       expectedAllowlistCommitmentSha256: allowlistCommitmentSha256,
+      expectedPcr0Hex,
       expectedPcr4Hex,
       expectedPcr7Hex,
       expectedPcr12Hex,
+      requireNonZeroPcr0: true,
+      requireCleanCmdlinePcr12: Boolean(requireMeasuredBoot || requireZeroOperatorAccess),
+      maxAttestationAgeMs,
       skipCertTimeCheck,
       nowMs
     });
@@ -387,10 +439,12 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
   let reportDataScheme = null;
   if (expectedV3 && crypto.timingSafeEqual(actualReportData, expectedV3)) {
     reportDataScheme = 'paxiom.sev-snp.v3';
-  } else if (expectedV2 && crypto.timingSafeEqual(actualReportData, expectedV2)) {
+  } else if (!needsMeasuredBoot && expectedV2 && crypto.timingSafeEqual(actualReportData, expectedV2)) {
     reportDataScheme = 'paxiom.sev-snp.v2';
-  } else if (!guestCodeSha256 && crypto.timingSafeEqual(actualReportData, expectedV1)) {
+  } else if (!needsMeasuredBoot && !guestCodeSha256 && crypto.timingSafeEqual(actualReportData, expectedV1)) {
     reportDataScheme = 'paxiom.sev-snp.v1';
+  } else if (needsMeasuredBoot && ((expectedV2 && crypto.timingSafeEqual(actualReportData, expectedV2)) || (!guestCodeSha256 && crypto.timingSafeEqual(actualReportData, expectedV1)))) {
+    return { valid: false, reason: 'sev_snp_v3_report_data_required_for_measured_boot' };
   } else {
     return { valid: false, reason: 'sev_snp_report_data_key_binding_mismatch' };
   }
@@ -421,8 +475,6 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
     return { valid: false, reason: `sev_snp_signature_decode_error:${err?.message || 'invalid'}` };
   }
 
-  const flags = report.readUInt32LE(0x048);
-  const signingKeyCode = (flags >> 2) & 0x7;
   return {
     valid: true,
     hardwareTee: 'amd-sev-snp',
@@ -433,6 +485,7 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
     reportVersion,
     vmpl,
     debugDisabled: true,
+    migrateMaDisabled: true,
     policyHex: '0x' + guestPolicy.toString(16),
     launchMeasurementHex,
     reportedTcbHex: report.subarray(0x180, 0x188).toString('hex'),
@@ -440,7 +493,9 @@ export function verifyAmdSevSnpAttestationOffline(descriptor, {
     guestCodeSha256,
     allowlistCommitmentSha256,
     measuredBootVerified: Boolean(nitroTpmVerification?.valid),
+    measuredPcr0Hex: nitroTpmVerification?.pcr0Hex || null,
     measuredPcr4Hex: nitroTpmVerification?.pcr4Hex || null,
+    measuredPcr12Hex: nitroTpmVerification?.pcr12Hex || null,
     nitroTpmVerification,
     operatorAccessPolicy,
     enclaveKeyId
@@ -512,11 +567,14 @@ export async function fetchAndVerifyEnclaveAttestation({
   expectedLaunchMeasurementHex = null,
   expectedGuestCodeSha256 = null,
   expectedAllowlistCommitmentSha256 = null,
+  expectedPcr0Hex = null,
   expectedPcr4Hex = null,
   expectedPcr7Hex = null,
   expectedPcr12Hex = null,
   requireMeasuredBoot = false,
   requireZeroOperatorAccess = false,
+  allowUnpinnedMeasuredBoot = false,
+  maxAttestationAgeMs = 4 * 60 * 60 * 1000 + 5 * 60 * 1000,
   fetchImpl = globalThis.fetch
 } = {}) {
   const base = paxiomApiUrl.replace(/\/+$/, '');
@@ -539,11 +597,14 @@ export async function fetchAndVerifyEnclaveAttestation({
         expectedLaunchMeasurementHex,
         expectedGuestCodeSha256,
         expectedAllowlistCommitmentSha256,
+        expectedPcr0Hex,
         expectedPcr4Hex,
         expectedPcr7Hex,
         expectedPcr12Hex,
         requireMeasuredBoot,
-        requireZeroOperatorAccess
+        requireZeroOperatorAccess,
+        allowUnpinnedMeasuredBoot,
+        maxAttestationAgeMs
       })
     : { valid: false, reason: 'no_hardware_attestation_present' };
 
@@ -938,9 +999,14 @@ export async function executeConfidentialChatCompletion({
   maxAllowedVmpl = 0,
   expectedLaunchMeasurementHex = null,
   expectedGuestCodeSha256 = null,
+  expectedAllowlistCommitmentSha256 = null,
+  expectedPcr0Hex = null,
   expectedPcr4Hex = null,
+  expectedPcr7Hex = null,
+  expectedPcr12Hex = null,
   requireMeasuredBoot = false,
   requireZeroOperatorAccess = false,
+  allowUnpinnedMeasuredBoot = false,
   privacyProfile = '',
   executionPosture = '',
   persistenceMode = '',
@@ -960,6 +1026,11 @@ export async function executeConfidentialChatCompletion({
     throw new Error('Supply apiKey (pxm_live_...) or privateKeyHex (EIP-3009 Base USDC).');
   }
 
+  const isByok = Boolean(byok && typeof byok === 'object' && byok.apiKey);
+  if ((requireMeasuredBoot || requireZeroOperatorAccess) && !isByok && !expectedAllowlistCommitmentSha256 && !allowUnpinnedMeasuredBoot) {
+    throw new Error('Refusing allowlist-mode confidential execution under measured boot without expectedAllowlistCommitmentSha256 pin (supply BYOK or pin allowlist commitment).');
+  }
+
   const base = paxiomApiUrl.replace(/\/+$/, '');
   const attestation = await fetchAndVerifyEnclaveAttestation({
     paxiomApiUrl: base,
@@ -967,9 +1038,14 @@ export async function executeConfidentialChatCompletion({
     maxAllowedVmpl,
     expectedLaunchMeasurementHex,
     expectedGuestCodeSha256,
+    expectedAllowlistCommitmentSha256,
+    expectedPcr0Hex,
     expectedPcr4Hex,
+    expectedPcr7Hex,
+    expectedPcr12Hex,
     requireMeasuredBoot,
     requireZeroOperatorAccess,
+    allowUnpinnedMeasuredBoot,
     fetchImpl
   });
   if (!attestation.authoritySignatureVerification.valid) {

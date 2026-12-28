@@ -232,6 +232,15 @@ export async function startLocalOpenAiX402Proxy({
   createWalletIfMissing = true,
   maxPerCallUsd = 0.05,
   confidential = false,
+  expectedLaunchMeasurementHex = null,
+  expectedGuestCodeSha256 = null,
+  expectedAllowlistCommitmentSha256 = null,
+  expectedPcr0Hex = null,
+  expectedPcr4Hex = null,
+  expectedPcr7Hex = null,
+  expectedPcr12Hex = null,
+  requireMeasuredBoot = false,
+  requireZeroOperatorAccess = false,
   verifyReceipts = true,
   proxyToken = '',
   allowLan = false,
@@ -451,7 +460,18 @@ export async function startLocalOpenAiX402Proxy({
         disclosureMode: req.headers['x-paxiom-disclosure-mode'] || disclosureMode
       });
 
-      if (confidential && !parsed.stream) {
+      if (confidential) {
+        if (parsed.stream) {
+          sendJson(res, 400, {
+            error: {
+              message: 'Paxiom --confidential mode requires stream: false so prompts and completions stay X25519+AES-256-GCM sealed to the AMD SEV-SNP enclave and never fall back to plaintext. Retry with stream: false or disable streaming in your client/IDE settings.',
+              type: 'invalid_request_error',
+              param: 'stream',
+              code: 'confidential_mode_forbids_unsealed_streaming'
+            }
+          }, loopbackCorsHeaders(req));
+          return;
+        }
         try {
           const confOut = await executeConfidentialChatCompletion({
             privateKeyHex: effectiveBearer ? '' : (walletInfo?.privateKeyHex || ''),
@@ -463,6 +483,15 @@ export async function startLocalOpenAiX402Proxy({
             maxTokens: Number(parsed.max_tokens) || 512,
             temperature: typeof parsed.temperature === 'number' ? parsed.temperature : 0.2,
             maxSpendAtomic,
+            expectedLaunchMeasurementHex,
+            expectedGuestCodeSha256,
+            expectedAllowlistCommitmentSha256,
+            expectedPcr0Hex,
+            expectedPcr4Hex,
+            expectedPcr7Hex,
+            expectedPcr12Hex,
+            requireMeasuredBoot,
+            requireZeroOperatorAccess,
             privacyProfile: req.headers['x-paxiom-privacy-profile'] || privacyProfile,
             executionPosture: req.headers['x-paxiom-execution-posture'] || executionPosture,
             persistenceMode: req.headers['x-paxiom-persistence-mode'] || persistenceMode,
