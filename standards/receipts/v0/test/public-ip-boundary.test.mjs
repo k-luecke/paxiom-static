@@ -247,7 +247,10 @@ test('[IP-BOUNDARY-E] verify.html preserves strict CSP connect-src \'none\' and 
   assert.equal(/\binnerHTML\b/.test(inspectorSrc), false, 'verify-inspector.mjs must never assign innerHTML');
 
   // Verify public OpenAPI & MCP discovery card v0.9.9 schemas
-  const openApi = JSON.parse(readFileSync(path.join(STANDARDS_V0_DIR, 'openapi.json'), 'utf8'));
+  const v0OpenApiRaw = readFileSync(path.join(STANDARDS_V0_DIR, 'openapi.json'), 'utf8');
+  const rootOpenApiRaw = readFileSync(path.join(REPO_ROOT, 'openapi.json'), 'utf8');
+  assert.equal(rootOpenApiRaw, v0OpenApiRaw, 'Root /openapi.json must match standards/receipts/v0/openapi.json byte-for-byte');
+  const openApi = JSON.parse(v0OpenApiRaw);
   assert.equal(openApi.info.version, '0.9.9');
   assert.ok(openApi.components.schemas.TrustAttestationV0);
   assert.ok(openApi.components.schemas.SellerReputationSummary);

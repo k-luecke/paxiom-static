@@ -1,0 +1,1642 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Paxiom Receipt Verifier",
+    "version": "0.9.9",
+    "x-status": "live",
+    "description": "Free public reference verifier, counter-attestation utility, rolling trust attestation & bonded seller directory, and x402 pre-payment readiness scanner for paxiom.receipt.v0 and paxiom.attestation.v0 \u2014 open MIT proof-bound Ed25519 delivery receipts and pre-payment seller trust badges for x402-paid and agentic APIs.\n\n- **Free offline verification (`POST /v1/receipt/verify`):** verifies receipt structure, Ed25519 signature over canonical JSON, signer authorization (`expectedIssuerPublicKeys` / `expectedPayTo`), `jcs-sha256` or `raw-sha256` output-hash binding, and honest settlement/evidence status with zero RPC calls (`settlement_claimed_not_checked` is never reported as `verified`).\n- **Free rate-limited live on-chain settlement verification (`POST /v1/receipt/verify-live`):** verifies canonical Base Mainnet (`eip155:8453`) and Base Sepolia (`eip155:84532`) USDC `Transfer` logs via multi-RPC failover and emits an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`).\n- **Free rate-limited pre-payment seller readiness scan (`POST /v1/x402/preflight`):** SSRF-hardened preflight scanner that probes an untrusted x402 endpoint before payment, verifying canonical Circle USDC asset address, EIP-712 domain parameters, `payTo` manifest consistency, and `Payment-Receipt` / `X-Paxiom-Receipt` readiness.\n- **Rolling Trust Attestations, Bonded Seller Recourse & Public Directory (`POST /v1/attestation/renew`, `POST /v1/reputation/fraud-proof`, `GET /v1/reputation`, `GET /v1/reputation/leaderboard`, `GET /v1/bonds/status`, `POST /v1/bonds/sync`, `GET /v1/directory/feed`, `GET /v1/badge.svg`):** short-lived `paxiom.attestation.v0` seller trust badges verifiable offline in `<0.4 ms` against `PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS`, public authority-attested seller reputation summaries (`tier`, `organicScore`, `fulfillmentBps`, `bondedMaxPerCallAtomic`), signed EIP-712 `RefundVoucherV0` recourse on verified delivery fraud against bonded sellers, ecosystem catalog feeds, and live SVG status shields.",
+    "contact": {
+      "name": "Paxiom",
+      "url": "https://paxiom.org"
+    },
+    "license": {
+      "name": "MIT",
+      "url": "https://opensource.org/licenses/MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.paxiom.org",
+      "description": "Free public rate-limited reference verifier runtime (inspect GET /version for active capabilities and rate limits)."
+    },
+    {
+      "url": "http://localhost:8787",
+      "description": "Local developer server (node runtime/receipt-verifier/server.mjs)."
+    }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "summary": "Machine-readable service discovery index",
+        "operationId": "getRootServiceIndex",
+        "responses": {
+          "200": {
+            "description": "Service identity, SDK links, discovery manifests, and active endpoints.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "OpenAPI 3.0 specification for Paxiom Receipt Verifier",
+        "operationId": "getOpenApiSpec",
+        "responses": {
+          "200": {
+            "description": "OpenAPI specification JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/llms.txt": {
+      "get": {
+        "summary": "LLM & autonomous agent capability and claim-boundary summary",
+        "operationId": "getLlmsTxt",
+        "responses": {
+          "200": {
+            "description": "Plain-text llms.txt document.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/mcp.json": {
+      "get": {
+        "summary": "Model Context Protocol (MCP) Streamable-HTTP discovery card",
+        "operationId": "getMcpServerCard",
+        "responses": {
+          "200": {
+            "description": "MCP Server Card advertising POST /mcp and available tools.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats": {
+      "get": {
+        "summary": "Zero-PII aggregate telemetry counters",
+        "operationId": "getFunnelStats",
+        "responses": {
+          "200": {
+            "description": "Aggregate request and verification counters since process boot (zero PII).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Liveness check",
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "Service is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                },
+                "example": {
+                  "ok": true,
+                  "service": "paxiom-receipt-verifier",
+                  "version": "0.9.9"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/receipt/demo": {
+      "get": {
+        "summary": "Canonical demo receipt + output",
+        "description": "Returns a cryptographically real demo receipt and its delivered output, plus a hint for posting them to /v1/receipt/verify.",
+        "operationId": "getDemo",
+        "responses": {
+          "200": {
+            "description": "Demo fixtures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Demo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/receipt/verify": {
+      "post": {
+        "summary": "Verify a paxiom.receipt.v0 receipt (offline)",
+        "operationId": "verifyReceipt",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              },
+              "example": {
+                "receipt": {
+                  "receiptVersion": "paxiom.receipt.v0",
+                  "payload": {},
+                  "signature": {}
+                },
+                "output": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verification ran. Body is the result \u2014 including non-verified outcomes (a receipt that failed a check is still a successful verification at the transport layer).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (invalid JSON, or missing `receipt`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 256 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/version": {
+      "get": {
+        "summary": "Service identity, active capabilities, rate limits, and explicit claim boundaries",
+        "operationId": "getVersion",
+        "responses": {
+          "200": {
+            "description": "Version and capability manifest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/x402-keys.json": {
+      "get": {
+        "summary": "Published Ed25519 public keys for receipt & counter-attestation verification",
+        "operationId": "getX402Keys",
+        "responses": {
+          "200": {
+            "description": "Active Ed25519 public key set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/paxiom-keys.json": {
+      "get": {
+        "summary": "Legacy alias for /.well-known/x402-keys.json",
+        "operationId": "getPaxiomKeys",
+        "responses": {
+          "200": {
+            "description": "Active counter-attestation public key set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/receipt/verify-live": {
+      "post": {
+        "summary": "Verify receipt + live Base/Base-Sepolia USDC Transfer log settlement (free, rate-limited)",
+        "description": "Performs offline receipt verification and independently verifies the Base or Base Sepolia USDC Transfer log against JSON-RPC, optionally returning an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`). Free public reference endpoint protected by per-IP burst rate limiting.",
+        "operationId": "verifyReceiptLive",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "receipt"
+                ],
+                "properties": {
+                  "receipt": {
+                    "type": "object"
+                  },
+                  "output": {},
+                  "expectedPayTo": {
+                    "type": "string",
+                    "description": "Expected 0x recipient address for the USDC Transfer log (required to mint a counter-attested receipt)."
+                  },
+                  "expectedIssuerPublicKeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Optional pinned seller Ed25519 public keys."
+                  },
+                  "counterAttest": {
+                    "type": "boolean",
+                    "description": "When true (default) and a signing key is configured on the host, emits a counter-attested receipt on verified settlement."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verification completed (includes onchainSettlement details and optional counterAttestedReceipt).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON or missing receipt."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded (see Retry-After header)."
+          },
+          "502": {
+            "description": "Upstream RPC error during live check."
+          },
+          "503": {
+            "description": "Live settlement verification is not enabled on this host."
+          }
+        }
+      }
+    },
+    "/v1/x402/preflight": {
+      "post": {
+        "summary": "SSRF-hardened pre-payment x402 seller readiness & canonical USDC check (free, rate-limited)",
+        "description": "Probes an untrusted https:// x402 endpoint before an agent signs an EIP-3009 payment. Validates public DNS/IP ranges, inspects the 402 PaymentRequirements challenge and /.well-known/x402.json, verifies canonical Base / Base Sepolia USDC token address and EIP-712 domain, detects payTo bait-and-switch, checks Payment-Receipt / X-Paxiom-Receipt and /.well-known/x402-keys.json support, and signs the report.",
+        "operationId": "x402Preflight",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "Target https:// x402 endpoint URL to inspect before paying."
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "POST",
+                      "GET",
+                      "HEAD"
+                    ],
+                    "default": "POST"
+                  },
+                  "maxBudgetAtomic": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$",
+                    "description": "Optional caller budget cap in USDC atomic units (6 decimals)."
+                  },
+                  "expectedNetwork": {
+                    "type": "string",
+                    "description": "Optional expected network (base, eip155:8453, base-sepolia, or eip155:84532)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preflight scan completed (verdict: proceed | caution | block).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or SSRF-blocked target URL."
+          },
+          "403": {
+            "description": "Cross-site browser request rejected."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded (see Retry-After header)."
+          },
+          "503": {
+            "description": "Live x402 preflight scanning is not enabled on this host."
+          }
+        }
+      }
+    },
+    "/mcp": {
+      "post": {
+        "summary": "Stateless MCP Streamable-HTTP JSON-RPC 2.0 endpoint",
+        "description": "Zero-install remote Model Context Protocol (MCP) Streamable-HTTP server (`io.github.k-luecke/paxiom-receipts`, protocol `2025-03-26`) exposing `verify_receipt`, `explain_receipt`, `get_x402_verifier_info`, `verify_trust_attestation`, `check_seller_reputation`, and `submit_fraud_proof`.",
+        "operationId": "postMcpJsonRpc",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC 2.0 response payload."
+          },
+          "202": {
+            "description": "JSON-RPC 2.0 notification acknowledged."
+          }
+        }
+      }
+    },
+    "/v1/evm/demo": {
+      "get": {
+        "summary": "Free Paxiom-signed Base EVM pre-flight showcase",
+        "operationId": "getSignedEvmDemo",
+        "responses": {
+          "200": {
+            "description": "Sample Base Mainnet simulation payload signed with Payment-Receipt and X-Paxiom-Receipt."
+          }
+        }
+      }
+    },
+    "/v1/evm/preflight": {
+      "post": {
+        "summary": "Signed Base Mainnet Multicall3 swap & calldata revert pre-flight simulation",
+        "operationId": "postSignedEvmPreflight",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["tokenIn", "tokenOut", "amountInAtomic"],
+                "properties": {
+                  "tokenIn": { "type": "string" },
+                  "tokenOut": { "type": "string" },
+                  "amountInAtomic": { "type": "string" },
+                  "target": { "type": "string" },
+                  "calldata": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deterministic route simulation signed with Payment-Receipt and X-Paxiom-Receipt."
+          },
+          "401": {
+            "description": "Missing or unrecognized pxm_live_... API key."
+          },
+          "429": {
+            "description": "Monthly quota or prepaid credit balance exhausted."
+          }
+        }
+      }
+    },
+    "/v1/billing/plans": {
+      "get": {
+        "summary": "Public Paxiom Cloud & Signed EVM Pre-Flight plan catalog",
+        "operationId": "getBillingPlans",
+        "responses": {
+          "200": {
+            "description": "Stripe subscription plans, MPP credit packs, and active configuration flags."
+          }
+        }
+      }
+    },
+    "/v1/billing/mpp-credit-pack": {
+      "post": {
+        "summary": "Machine Payments Protocol (MPP) Stripe Shared Payment Token credit pack mint",
+        "operationId": "postMppCreditPack",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pack": { "type": "string", "enum": ["credits_5", "credits_25"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Prepaid universal pxm_live_... key issued with dual MPP Payment-Receipt and X-Paxiom-Receipt."
+          },
+          "402": {
+            "description": "WWW-Authenticate: Payment method=\"stripe\" challenge."
+          },
+          "409": {
+            "description": "PaymentIntent already redeemed."
+          }
+        }
+      }
+    },
+    "/v1/billing/key-status": {
+      "get": {
+        "summary": "Inspect active plan, remaining quota, and tenant ID for a pxm_live_... API key",
+        "operationId": "getBillingKeyStatus",
+        "responses": {
+          "200": {
+            "description": "Quota and subscription status without consuming units."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/billing/rotate-key": {
+      "post": {
+        "summary": "Atomically rotate a pxm_live_... API key while preserving tenant vault and quota",
+        "operationId": "postRotateApiKey",
+        "responses": {
+          "200": {
+            "description": "Replacement pxm_live_... key returned once; previous key immediately revoked."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/billing/portal": {
+      "post": {
+        "summary": "Create a Stripe Customer Billing Portal session for an authenticated subscriber",
+        "operationId": "postBillingPortalSession",
+        "responses": {
+          "200": {
+            "description": "Returns Stripe Billing Portal URL for invoices, tax IDs, upgrades, and cancellation."
+          }
+        }
+      }
+    },
+    "/v1/vault/ingest": {
+      "post": {
+        "summary": "Verify and append a receipt or buyer-guard event to tenant SHA-256 compliance vault",
+        "operationId": "postVaultIngest",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Hash-chained vault entry recorded and signed."
+          }
+        }
+      }
+    },
+    "/v1/vault/entries": {
+      "get": {
+        "summary": "Query filtered compliance entries and verify vault hash-chain integrity",
+        "operationId": "getVaultEntries",
+        "responses": {
+          "200": {
+            "description": "Filtered entries and integrityValid verdict."
+          }
+        }
+      }
+    },
+    "/v1/vault/export": {
+      "get": {
+        "summary": "Export compliance vault as formula-safe CSV or Ed25519-signed JSON bundle",
+        "operationId": "getVaultExport",
+        "responses": {
+          "200": {
+            "description": "CSV attachment or signed JSON compliance bundle."
+          }
+        }
+      }
+    },
+    "/v1/attestation/renew": {
+      "post": {
+        "summary": "Renew a short-lived Ed25519 Rolling Trust Attestation (paxiom.attestation.v0) for a seller origin",
+        "description": "Issues or renews a short-lived paxiom.attestation.v0 seller trust badge bound to a canonical https:// seller origin, payTo recipient, and CAIP-2 network set so sellers (e.g. via autoAttest middleware or attachPaxiomMcpBadge) can attach an offline-verifiable X-Paxiom-Attestation token to HTTP 402 challenges and MCP tools/list metadata.",
+        "operationId": "renewTrustAttestation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["origin", "payTo"],
+                "properties": {
+                  "origin": {
+                    "type": "string",
+                    "description": "Canonical https:// seller origin (e.g. https://api.seller.example)."
+                  },
+                  "payTo": {
+                    "type": "string",
+                    "description": "Seller payment recipient address (0x EVM hex, Solana base58, or CAIP-10)."
+                  },
+                  "networks": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "type": "string" },
+                    "description": "Supported CAIP-2 payment networks (e.g. [\"eip155:8453\"])."
+                  },
+                  "keyId": {
+                    "type": "string",
+                    "description": "Optional seller signing keyId published at /.well-known/x402-keys.json or did:web."
+                  },
+                  "publicKey": {
+                    "type": "string",
+                    "description": "Optional canonical base64 32-byte Ed25519 seller public key."
+                  },
+                  "timestamp": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Optional RFC 3339 proof timestamp signed by the seller key."
+                  },
+                  "proofSignature": {
+                    "type": "string",
+                    "description": "Optional base64 Ed25519 signature proving control of an active seller origin key."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Fresh paxiom.attestation.v0 certificate and base64url header token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "attestation": { "$ref": "#/components/schemas/TrustAttestationV0" },
+                    "attestationHeader": {
+                      "type": "string",
+                      "description": "Unpadded base64url-encoded paxiom.attestation.v0 token ready for X-Paxiom-Attestation, PaymentRequired.extensions[\"delivery-receipt\"].attestation, WWW-Authenticate: Payment paxiom_attestation, or MCP _meta.paxiom.attestation."
+                    },
+                    "reputation": { "$ref": "#/components/schemas/SellerReputationSummary" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid origin, payTo, or renewal proof parameters." },
+          "401": { "description": "Seller origin key proof failed verification." },
+          "429": { "description": "Per-IP rate limit exceeded." },
+          "503": { "description": "Attestation authority signing is not enabled on this host." }
+        }
+      }
+    },
+    "/v1/witness/relay": {
+      "post": {
+        "summary": "Relay a paid x402 / MPP request and issue an Ed25519 paxiom.witness.v0 delivery witness token",
+        "description": "Proxies a buyer's paid GET or POST request to a public HTTPS seller endpoint (SSRF-hardened via validatePublicHttpsTarget, redirect: manual, 20s timeout, 256 KiB request & response body caps, allow-listed payment/content headers) and returns the raw delivered response bytes alongside an Ed25519-signed paxiom.witness.v0 witness token authenticating the exact bytes and seller receiptHash observed by the gateway. Active only when PAXIOM_WITNESS_SIGNING_KEY_PEM is configured (returns 404 otherwise).",
+        "operationId": "relayDeliveryWitness",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "Target public https:// seller URL."
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET", "POST"],
+                    "default": "GET",
+                    "description": "HTTP method to relay (GET or POST)."
+                  },
+                  "headers": {
+                    "type": "object",
+                    "additionalProperties": { "type": "string" },
+                    "description": "Forwarded request headers (strictly allow-listed to payment-signature, x-payment, content-type, accept, authorization)."
+                  },
+                  "bodyBase64": {
+                    "type": ["string", "null"],
+                    "description": "Optional base64-encoded request body bytes for POST requests (<= 256 KiB), or null."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Relayed seller HTTP response and signed paxiom.witness.v0 delivery witness token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["ok", "response", "witnessToken", "witness"],
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "response": {
+                      "type": "object",
+                      "required": ["status", "headers", "bodyBase64"],
+                      "properties": {
+                        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                        "headers": {
+                          "type": "object",
+                          "additionalProperties": { "type": "string" }
+                        },
+                        "bodyBase64": {
+                          "type": "string",
+                          "description": "RFC 4648 base64-encoded raw HTTP response body bytes returned by the seller."
+                        }
+                      }
+                    },
+                    "witnessToken": {
+                      "type": "string",
+                      "description": "Unpadded base64url-encoded paxiom.witness.v0 JSON token ready for submitFraudProof."
+                    },
+                    "witness": { "$ref": "#/components/schemas/DeliveryWitnessV0" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid URL, method, headers, base64 body, or SSRF-blocked target." },
+          "404": { "description": "Delivery witness relay is not enabled on this host." },
+          "413": { "description": "Request body exceeds 256 KiB." },
+          "429": { "description": "Per-IP rate limit exceeded (RATE_LIMIT_WITNESS_PER_MIN, default 60/min)." },
+          "502": { "description": "Upstream seller unreachable, redirected, or returned > 256 KiB body." },
+          "504": { "description": "Upstream seller request timed out (20s)." }
+        }
+      }
+    },
+    "/v1/reputation/fraud-proof": {
+      "post": {
+        "summary": "Submit a cryptographic delivery fraud evidence bundle",
+        "description": "Ingests a cryptographic delivery fraud proof (seller-signed paxiom.receipt.v0 receipt + either a self-contradictory 5xx charge or observedBodyBase64 authenticated by a trusted paxiom.witness.v0 witnessToken from POST /v1/witness/relay). When witnessed delivery fraud or seller self-contradiction is verified against an active tier=\"bonded\" seller with confirmed on-chain USDC settlement, slashes the seller and returns a payer-bound EIP-712 RefundVoucherV0 issued exclusively to receipt.payload.payment.payer. Unwitnessed output mismatches return HTTP 202 with disputeRecorded=true without slashing or issuing a voucher.",
+        "operationId": "submitReputationFraudProof",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "origin": {
+                    "type": "string",
+                    "description": "Canonical https:// seller origin associated with the failed delivery."
+                  },
+                  "payTo": {
+                    "type": "string",
+                    "description": "Optional seller payTo recipient address."
+                  },
+                  "receipt": {
+                    "type": "object",
+                    "description": "Seller-signed paxiom.receipt.v0 envelope."
+                  },
+                  "output": {
+                    "description": "Delivered payload proving output_hash_mismatch or content violation."
+                  },
+                  "observedOutput": {
+                    "description": "Observed parsed JSON payload corresponding to the failed delivery."
+                  },
+                  "observedBodyBase64": {
+                    "type": "string",
+                    "description": "Standard base64-encoded raw HTTP response body bytes observed by the buyer."
+                  },
+                  "witnessToken": {
+                    "type": "string",
+                    "description": "Unpadded base64url-encoded paxiom.witness.v0 delivery witness token returned by POST /v1/witness/relay authenticating observedBodyBase64 and receiptHash."
+                  },
+                  "buyerRecipient": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{40}$",
+                    "description": "Optional 0x EVM buyer wallet address; when provided, must equal receipt.payload.payment.payer (omit to default to receipt.payload.payment.payer)."
+                  },
+                  "fraudEvidence": {
+                    "type": "object",
+                    "description": "Structured FraudEvidenceRecord emitted by evaluateDeliveryArbiter."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified fraud evidence evaluated and slashed (includes payer-bound RefundVoucherV0 when a bonded seller's on-chain settlement is confirmed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "accepted": { "type": "boolean" },
+                    "slashed": {
+                      "type": "boolean",
+                      "description": "True when verified witnessed delivery fraud or seller self-contradiction triggered slashing."
+                    },
+                    "code": { "type": "string" },
+                    "reasonCode": { "type": "string" },
+                    "voucherSkippedReason": { "type": ["string", "null"] },
+                    "refundVoucher": { "$ref": "#/components/schemas/RefundVoucherV0" },
+                    "reputation": { "$ref": "#/components/schemas/SellerReputationSummary" }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Unwitnessed output mismatch recorded as a dispute without slashing or issuing a refund voucher.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "slashed": { "type": "boolean", "example": false },
+                    "disputeRecorded": { "type": "boolean", "example": true },
+                    "reasonCode": { "type": "string", "example": "unwitnessed_output_mismatch" },
+                    "refundVoucher": { "type": "null" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Malformed or cryptographically unverifiable fraud proof." },
+          "422": { "description": "Invalid/untrusted/expired/replayed witnessToken or buyerRecipient differs from receipt.payload.payment.payer." },
+          "429": { "description": "Per-IP rate limit exceeded." }
+        }
+      }
+    },
+    "/v1/reputation": {
+      "get": {
+        "summary": "Look up public authority-attested seller reputation summary",
+        "description": "Returns public opaque authority-attested reputation summary signals (tier, organicScore, fulfillmentBps, verifiedDeliveries30d, uniquePayers30d, bondedMaxPerCallAtomic) for a queried seller HTTPS origin and/or payTo recipient.",
+        "operationId": "getSellerReputation",
+        "parameters": [
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Canonical https:// seller origin (e.g. https://api.seller.example)."
+          },
+          {
+            "name": "payTo",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Seller payTo recipient address (0x EVM or Solana base58)."
+          },
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Optional CAIP-2 network filter (e.g. eip155:8453)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public seller reputation summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "seller": { "$ref": "#/components/schemas/SellerReputationSummary" },
+                    "attestation": { "$ref": "#/components/schemas/TrustAttestationV0" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Missing or invalid origin/payTo query parameter." },
+          "429": { "description": "Per-IP rate limit exceeded." }
+        }
+      }
+    },
+    "/v1/reputation/leaderboard": {
+      "get": {
+        "summary": "Public directory feed of verified x402 & MPP sellers",
+        "description": "Returns a paginated public directory listing of SellerReputationSummary entries for discovery by autonomous agents, routers, and MCP directories.",
+        "operationId": "getReputationLeaderboard",
+        "parameters": [
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Optional CAIP-2 network filter (e.g. eip155:8453)."
+          },
+          {
+            "name": "tier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["unverified", "verified", "bonded"]
+            },
+            "description": "Optional seller trust tier filter."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            },
+            "description": "Maximum number of seller summaries to return."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Leaderboard directory feed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "updatedAt": { "type": "string", "format": "date-time" },
+                    "sellers": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/SellerReputationSummary" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": { "description": "Per-IP rate limit exceeded." }
+        }
+      }
+    },
+    "/v1/bonds/status": {
+      "get": {
+        "summary": "Inspect active USDC bond coverage and per-call cap for a seller origin or payTo",
+        "description": "Returns public consumer bond coverage metadata (`bonded`, `tier`, `bondedMaxPerCallAtomic`, `availableBondAtomic`, `vaultAddress`, `chainId`) for a queried seller HTTPS origin and/or payTo recipient.",
+        "operationId": "getSellerBondStatus",
+        "parameters": [
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Canonical https:// seller origin (e.g. https://api.seller.example)."
+          },
+          {
+            "name": "payTo",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Seller payTo recipient address (0x EVM hex)."
+          },
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Optional CAIP-2 network filter (e.g. eip155:8453)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public seller bond coverage summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "origin": { "type": "string", "nullable": true },
+                    "payTo": { "type": "string", "nullable": true },
+                    "bonded": { "type": "boolean" },
+                    "tier": {
+                      "type": "string",
+                      "enum": ["unverified", "verified", "bonded"]
+                    },
+                    "bondedMaxPerCallAtomic": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$"
+                    },
+                    "availableBondAtomic": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$"
+                    },
+                    "chainId": { "type": "integer", "nullable": true },
+                    "vaultAddress": { "type": "string", "nullable": true },
+                    "updatedAt": { "type": "string", "format": "date-time" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Missing or invalid origin/payTo query parameter." },
+          "429": { "description": "Per-IP rate limit exceeded." }
+        }
+      }
+    },
+    "/v1/bonds/sync": {
+      "post": {
+        "summary": "Trigger on-chain USDC bond state synchronization for a seller origin and payTo",
+        "description": "Requests immediate synchronization of a seller's on-chain USDC bond deposit and per-call cap so subsequent paxiom.attestation.v0 renewals reflect tier=\"bonded\" and updated bondedMaxPerCallAtomic.",
+        "operationId": "syncSellerBondStatus",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "origin": {
+                    "type": "string",
+                    "description": "Canonical https:// seller origin."
+                  },
+                  "payTo": {
+                    "type": "string",
+                    "description": "Seller 0x EVM payTo address associated with the bond vault deposit."
+                  },
+                  "chainId": {
+                    "type": "integer",
+                    "description": "Optional EVM chain ID (e.g. 8453 or 84532)."
+                  },
+                  "transactionHash": {
+                    "type": "string",
+                    "description": "Optional 0x bond deposit transaction hash."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bond state synchronized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "bonded": { "type": "boolean" },
+                    "bondedMaxPerCallAtomic": { "type": "string", "pattern": "^[0-9]+$" },
+                    "reputation": { "$ref": "#/components/schemas/SellerReputationSummary" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid origin or payTo parameter." },
+          "429": { "description": "Per-IP rate limit exceeded." },
+          "503": { "description": "Live bond synchronization is not enabled on this host." }
+        }
+      }
+    },
+    "/v1/directory/feed": {
+      "get": {
+        "summary": "Export public verified & bonded seller catalog in ecosystem directory formats",
+        "description": "Projects public verified and bonded x402 / MPP seller summaries into interoperable catalog formats (`paxiom`, `x402`, `mcp`, `oasf`) for consumption by autonomous agent routers, facilitators, and tool registries.",
+        "operationId": "getPublicDirectoryFeed",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["paxiom", "x402", "mcp", "oasf"],
+              "default": "paxiom"
+            },
+            "description": "Catalog projection format."
+          },
+          {
+            "name": "tier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["unverified", "verified", "bonded"]
+            },
+            "description": "Optional seller trust tier filter."
+          },
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Optional CAIP-2 network filter (e.g. eip155:8453)."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "description": "Maximum number of catalog entries to return."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Projected public directory catalog feed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "format": { "type": "string" },
+                    "updatedAt": { "type": "string", "format": "date-time" },
+                    "items": {
+                      "type": "array",
+                      "items": { "type": "object" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Unsupported catalog format or query filter." },
+          "429": { "description": "Per-IP rate limit exceeded." }
+        }
+      }
+    },
+    "/v1/badge.svg": {
+      "get": {
+        "summary": "Render live SVG trust & bond tier status shield for a seller origin",
+        "description": "Returns an embeddable SVG status shield displaying a seller's public authority-attested tier (`unverified`, `verified`, or `bonded`) and per-call bond cap for READMEs, dashboards, and API catalogs.",
+        "operationId": "getSellerTrustBadgeSvg",
+        "parameters": [
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Canonical https:// seller origin (e.g. https://api.seller.example)."
+          },
+          {
+            "name": "payTo",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Optional seller payTo recipient address."
+          },
+          {
+            "name": "style",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["flat", "pill"],
+              "default": "flat"
+            },
+            "description": "Visual badge style."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SVG status shield image.",
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": { "description": "Missing or invalid origin/payTo query parameter." },
+          "429": { "description": "Per-IP rate limit exceeded." }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "service": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "Demo": {
+        "type": "object",
+        "properties": {
+          "receiptVersion": {
+            "type": "string",
+            "example": "paxiom.receipt.v0"
+          },
+          "output": {
+            "type": "object",
+            "description": "Delivered output bytes (JSON)."
+          },
+          "receipt": {
+            "type": "object",
+            "description": "A paxiom.receipt.v0 receipt."
+          },
+          "verify": {
+            "type": "object",
+            "description": "Hint: how to POST these back to the verifier."
+          }
+        }
+      },
+      "VerifyRequest": {
+        "type": "object",
+        "required": [
+          "receipt"
+        ],
+        "properties": {
+          "receipt": {
+            "type": "object",
+            "description": "A paxiom.receipt.v0 receipt. See standards/receipts/v0/paxiom.receipt.v0.schema.json."
+          },
+          "output": {
+            "description": "Optional delivered output (JSON value for jcs-sha256, or UTF-8 string for raw-sha256). Omit to check signature only."
+          },
+          "expectedIssuerPublicKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional pinned seller Ed25519 public keys (e.g. discovered from /.well-known/x402-keys.json)."
+          },
+          "expectedPayTo": {
+            "type": "string",
+            "description": "Optional expected seller payTo address from the 402 quote."
+          },
+          "trustedVerifierPublicKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional Ed25519 public keys trusted to assert settlement.checkedByVerifier=true."
+          }
+        }
+      },
+      "VerifyResult": {
+        "type": "object",
+        "required": [
+          "valid",
+          "trustState",
+          "checks"
+        ],
+        "properties": {
+          "valid": {
+            "type": "boolean",
+            "description": "true only when trustState === \"verified\"."
+          },
+          "trustState": {
+            "type": "string",
+            "description": "One deterministic verdict. See standards/receipts/v0/trust-states.md.",
+            "enum": [
+              "verified",
+              "valid_signature_only",
+              "schema_invalid",
+              "unsupported_format",
+              "invalid_signature",
+              "unauthorized_issuer",
+              "request_binding_missing",
+              "payment_binding_missing",
+              "output_hash_mismatch",
+              "settlement_claimed_not_checked",
+              "settlement_failed",
+              "proof_not_provided",
+              "proof_unavailable",
+              "proof_invalid",
+              "expired",
+              "error"
+            ]
+          },
+          "checks": {
+            "type": "object",
+            "description": "Per-dimension breakdown (schema, signature, issuerAuthorization, outputHash, requestBinding, paymentBinding, settlement, proof)."
+          },
+          "receiptHash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Non-authoritative display hash derived by the verifier; not part of the signed payload."
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorResult": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean",
+            "example": false
+          },
+          "trustState": {
+            "type": "string",
+            "example": "error"
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "TrustAttestationV0": {
+        "type": "object",
+        "description": "Short-lived Ed25519 seller delivery & reputation certificate (paxiom.attestation.v0) verifiable offline in <0.4 ms against trustedAttesterPublicKeys. See standards/receipts/v0/paxiom.attestation.v0.schema.json.",
+        "additionalProperties": false,
+        "required": ["attestationVersion", "payload", "signature"],
+        "properties": {
+          "attestationVersion": {
+            "type": "string",
+            "enum": ["paxiom.attestation.v0"]
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "attestationId",
+              "origin",
+              "payTo",
+              "networks",
+              "tier",
+              "verifiedDeliveries30d",
+              "uniquePayers30d",
+              "organicScore",
+              "fulfillmentBps",
+              "bondedMaxPerCallAtomic",
+              "issuedAt",
+              "expiresAt"
+            ],
+            "properties": {
+              "attestationId": { "type": "string", "minLength": 1 },
+              "origin": {
+                "type": "string",
+                "minLength": 8,
+                "description": "Canonical lowercase https:// seller origin."
+              },
+              "payTo": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Seller payment recipient address."
+              },
+              "networks": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 },
+                "description": "Supported CAIP-2 network identifiers."
+              },
+              "tier": {
+                "type": "string",
+                "enum": ["unverified", "verified", "bonded"],
+                "description": "Opaque authority-attested seller trust tier."
+              },
+              "verifiedDeliveries30d": { "type": "integer", "minimum": 0 },
+              "uniquePayers30d": { "type": "integer", "minimum": 0 },
+              "organicScore": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Opaque authority-attested summary score (0..100)."
+              },
+              "fulfillmentBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "Opaque authority-attested fulfillment summary in basis points (0..10000)."
+              },
+              "bondedMaxPerCallAtomic": {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "description": "Authority-attested per-call bond cap in atomic units (\"0\" when unbonded)."
+              },
+              "issuedAt": { "type": "string", "format": "date-time" },
+              "expiresAt": { "type": "string", "format": "date-time" },
+              "attester": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "keyId"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "uri": { "type": "string", "minLength": 1 },
+                  "keyId": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          },
+          "signature": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["algorithm", "keyId", "publicKey", "value"],
+            "properties": {
+              "algorithm": { "type": "string", "enum": ["ed25519"] },
+              "keyId": { "type": "string", "minLength": 1 },
+              "publicKey": { "type": "string", "minLength": 40 },
+              "value": { "type": "string", "minLength": 80 }
+            }
+          }
+        }
+      },
+      "SellerReputationSummary": {
+        "type": "object",
+        "description": "Public consumer summary of authority-attested seller delivery history and opaque trust signals.",
+        "required": [
+          "origin",
+          "tier",
+          "verifiedDeliveries30d",
+          "uniquePayers30d",
+          "organicScore",
+          "fulfillmentBps",
+          "bondedMaxPerCallAtomic"
+        ],
+        "properties": {
+          "origin": {
+            "type": "string",
+            "description": "Canonical lowercase https:// seller origin."
+          },
+          "payTo": {
+            "type": "string",
+            "nullable": true,
+            "description": "Primary seller payTo recipient address."
+          },
+          "networks": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Observed or attested CAIP-2 payment networks."
+          },
+          "tier": {
+            "type": "string",
+            "enum": ["unverified", "verified", "bonded"],
+            "description": "Opaque authority-attested seller trust tier."
+          },
+          "verifiedDeliveries30d": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Verified deliveries observed over the trailing 30-day window."
+          },
+          "uniquePayers30d": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Distinct verified payers observed over the trailing 30-day window."
+          },
+          "organicScore": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Opaque authority-attested summary score (0..100)."
+          },
+          "fulfillmentBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Opaque authority-attested fulfillment summary in basis points (0..10000)."
+          },
+          "bondedMaxPerCallAtomic": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Authority-attested per-call bond cap in atomic units."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RefundVoucherV0": {
+        "type": "object",
+        "description": "Signed EIP-712 USDC refund voucher issued when a bonded seller (tier=\"bonded\") commits verified non-repudiable delivery fraud, redeemable by buyerRecipient against the on-chain USDC seller bond vault at vaultAddress.",
+        "required": [
+          "claimId",
+          "vaultAddress",
+          "chainId",
+          "sellerPayTo",
+          "originHash",
+          "buyerRecipient",
+          "refundUsdcAtomic",
+          "deadline",
+          "signature"
+        ],
+        "properties": {
+          "claimId": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "description": "Deterministic 32-byte hex claim identifier preventing double-redemption on-chain."
+          },
+          "vaultAddress": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$",
+            "description": "0x EVM contract address of the on-chain USDC seller bond vault."
+          },
+          "chainId": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "EVM chain ID where the seller bond vault is deployed (e.g. 8453 for Base Mainnet, 84532 for Base Sepolia)."
+          },
+          "sellerPayTo": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$",
+            "description": "Slashed bonded seller 0x EVM payTo address."
+          },
+          "originHash": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "description": "32-byte digest of the canonical lowercase https:// seller origin."
+          },
+          "buyerRecipient": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$",
+            "description": "Authorized buyer 0x EVM address entitled to receive the refunded USDC."
+          },
+          "refundUsdcAtomic": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Refund amount in USDC atomic units (6 decimals), bounded by the seller's active bond and bondedMaxPerCallAtomic."
+          },
+          "deadline": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Unix timestamp (seconds) after which the refund voucher expires on-chain."
+          },
+          "signature": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]+$",
+            "description": "65-byte EIP-712 secp256k1 signature authorizing the on-chain USDC refund claim."
+          }
+        }
+      },
+      "DeliveryWitnessV0": {
+        "type": "object",
+        "description": "Ed25519-signed delivery witness attestation (paxiom.witness.v0) issued by POST /v1/witness/relay binding HTTP request metadata, raw delivered response bytes digest, and seller receiptHash.",
+        "additionalProperties": false,
+        "required": ["witnessVersion", "payload", "signature"],
+        "properties": {
+          "witnessVersion": {
+            "type": "string",
+            "enum": ["paxiom.witness.v0"]
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["witnessId", "observedAt", "request", "response", "receiptHash", "witness"],
+            "properties": {
+              "witnessId": { "type": "string", "minLength": 1 },
+              "observedAt": { "type": "string", "format": "date-time" },
+              "request": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["method", "url", "requestBodySha256"],
+                "properties": {
+                  "method": { "type": "string", "enum": ["GET", "POST"] },
+                  "url": { "type": "string", "minLength": 8 },
+                  "requestBodySha256": {
+                    "type": ["string", "null"],
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "response": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "contentType", "byteLength", "bodySha256"],
+                "properties": {
+                  "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                  "contentType": { "type": ["string", "null"] },
+                  "byteLength": { "type": "integer", "minimum": 0 },
+                  "bodySha256": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" }
+                }
+              },
+              "receiptHash": {
+                "type": ["string", "null"],
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "witness": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "keyId"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "uri": { "type": "string", "minLength": 1 },
+                  "keyId": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          },
+          "signature": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["algorithm", "keyId", "publicKey", "value"],
+            "properties": {
+              "algorithm": { "type": "string", "enum": ["ed25519"] },
+              "keyId": { "type": "string", "minLength": 1 },
+              "publicKey": { "type": "string", "minLength": 40 },
+              "value": { "type": "string", "minLength": 80 }
+            }
+          }
+        }
+      }
+    }
+  }
+}
