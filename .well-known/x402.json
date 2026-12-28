@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "x402Version": 2,
+  "provider": "Paxiom Verified Compute & Delivery Receipts (Driftbound Labs LLC)",
+  "releaseVersion": "0.9.9",
+  "documentation": "https://paxiom.org/cloud.html",
+  "openApi": "https://paxiom.org/openapi.json",
+  "apiOpenApi": "https://api.paxiom.org/openapi.json",
+  "llmsTxt": "https://paxiom.org/llms.txt",
+  "mcpCard": "https://paxiom.org/.well-known/mcp.json",
+  "keysUri": "https://api.paxiom.org/.well-known/x402-keys.json",
+  "didUri": "https://paxiom.org/.well-known/did.json",
+  "enclaveAttestationUri": "https://api.paxiom.org/v1/x402/enclave/public-key",
+  "extensionSpec": "https://paxiom.org/standards/receipts/v0/x402-delivery-receipt-extension.md",
+  "resources": [
+    "https://api.paxiom.org/v1/chat/completions",
+    "https://api.paxiom.org/v1/guard/inspect",
+    "https://api.paxiom.org/v1/infer/credits/buy",
+    "https://api.paxiom.org/v1/x402/recommend",
+    "https://api.paxiom.org/v1/x402/time",
+    "https://api.paxiom.org/v1/x402/uuid",
+    "https://api.paxiom.org/v1/x402/block-status"
+  ],
+  "accepts": [
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "2200",
+      "maxAmountRequired": "2200",
+      "resource": "https://api.paxiom.org/v1/chat/completions",
+      "method": "POST",
+      "description": "Drop-in OpenAI /v1/chat/completions endpoint with per-token metering, AMD SEV-SNP + NitroTPM PCR4 confidential enclave support, verified allied bare-metal open-weight execution, and Ed25519 paxiom.receipt.v0 verification.",
+      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0",
+        "hardwareTee": "amd-sev-snp-milan-vmpl0-nitrotpm-pcr4"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "1000",
+      "maxAmountRequired": "1000",
+      "resource": "https://api.paxiom.org/v1/guard/inspect",
+      "method": "POST",
+      "description": "Standalone AMD SEV-SNP Prompt-Injection & Tool-Call Confinement Firewall (0.0% AgentDojo ASR, <5 ms enclave CPU, zero LLM API key handover, signed Ed25519 paxiom.receipt.v0 clearance).",
+      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0",
+        "hardwareTee": "amd-sev-snp-milan-vmpl0-nitrotpm-pcr4"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "1000000",
+      "maxAmountRequired": "1000000",
+      "resource": "https://api.paxiom.org/v1/infer/credits/buy",
+      "method": "POST",
+      "description": "Mint or refill an Ed25519-signed OPENAI_API_KEY prepaid credit pack ($1, $5, $25, $100, or $250 gasless Base USDC via MetaMask or x402 EIP-3009).",
+      "payTo": "0x35A9dd3fAe03ae16DD93A67d185569Ec0aA3E6c3",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "10000",
+      "maxAmountRequired": "10000",
+      "resource": "https://api.paxiom.org/v1/x402/recommend",
+      "method": "GET",
+      "description": "Empirical x402 Seller Trust & Wash-Discounted Quality Ranking Feed with Ed25519 paxiom.receipt.v0.",
+      "payTo": "0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "1000",
+      "maxAmountRequired": "1000",
+      "resource": "https://api.paxiom.org/v1/x402/time",
+      "method": "GET",
+      "description": "Low-cost ($0.001 Base USDC) receipted UTC timestamp canary returning an Ed25519 paxiom.receipt.v0 proof.",
+      "payTo": "0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "1000",
+      "maxAmountRequired": "1000",
+      "resource": "https://api.paxiom.org/v1/x402/uuid",
+      "method": "GET",
+      "description": "Low-cost ($0.001 Base USDC) receipted CSPRNG UUIDv4 canary returning an Ed25519 paxiom.receipt.v0 proof.",
+      "payTo": "0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    },
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "1000",
+      "maxAmountRequired": "1000",
+      "resource": "https://api.paxiom.org/v1/x402/block-status",
+      "method": "GET",
+      "description": "Low-cost ($0.001 Base USDC) receipted Base chain head status canary returning an Ed25519 paxiom.receipt.v0 proof.",
+      "payTo": "0x9786F5532ab7d7556CDa53E3f6c2d937c9b87Bc4",
+      "maxTimeoutSeconds": 300,
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "receiptVersion": "paxiom.receipt.v0"
+      }
+    }
+  ],
+  "extensions": {
+    "delivery-receipt": {
+      "info": {
+        "receiptVersion": "paxiom.receipt.v0",
+        "header": "Payment-Receipt",
+        "keysUri": "https://api.paxiom.org/.well-known/x402-keys.json",
+        "canonicalization": [
+          "jcs-sha256",
+          "raw-sha256"
+        ],
+        "specUrl": "https://paxiom.org/standards/receipts/v0/x402-delivery-receipt-extension.md"
+      }
+    }
+  }
+}
