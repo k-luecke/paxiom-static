@@ -91,6 +91,8 @@ jobs:
             --exclude='standards/receipts/v0/listing-copy.md' \
             --exclude='standards/receipts/v0/package.json' \
             ./ dist/
+          cp standards/receipts/v0/openapi.json dist/openapi.json
+          node -e "for (const p of ['dist/.well-known/x402', 'dist/.well-known/x402.json', 'dist/openapi.json']) JSON.parse(require('fs').readFileSync(p, 'utf8'));"
           for forbidden in \
             dist/Dockerfile \
             dist/.dockerignore \
