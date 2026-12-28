@@ -1,75 +1,49 @@
 # Paxiom
 
-> Verified allied bare-metal AI inference (`paxiom/monad-1`, `$0.28 / $0.85` per 1M tokens, `88.3%` AIME 2024+2025, `87.5%` BFCL v4, `0.0%` ETH Zurich AgentDojo v1.2 prompt-injection breach rate) cleared inside hardware-attested `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`) blind enclaves, plus the open MIT proof-of-delivery receipt (`paxiom.receipt.v0`) and pre-payment rolling trust attestation (`paxiom.attestation.v0`) standard for `x402` and agentic HTTP APIs.
+> Blind, cryptographically verifiable AI infrastructure by **Driftbound Labs LLC** (`SAM.gov UEI: G35GGLFY1AH7`, U.S. Patent Pending `64/228,478` & `64/229,802`): zero-vocabulary split-trunk inference offloading 80% to 92% of frontier LLM computation to remote commercial, open-weight, or sovereign GPUs with `0` leaked cleartext bytes (`102.5 tok/s` at 32B dense; `73.1 tok/s` at `8 KB/tok` on 128-Expert MoE over 25 ms WAN), black-box Weight-Lock detecting stealth `5%` LoRA drift (`-104% / +36.5%` where cosine stays `0.99988`) and `INT4` downgrades (`21.06%` spread) without inspecting closed weights, `100%` hardware GPU SDC fault detection (`0.0%` FP), Merkle Compliance Rings (`HTTP 403` isolation, `7.44 ms` failover), plus live `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`) inference clearing (`paxiom/monad-1`) and the open MIT Ed25519 delivery receipt standard (`paxiom.receipt.v0`).
 
-## Quick-Start Endpoints (`https://api.paxiom.org` · OpenAPI at `https://paxiom.org/openapi.json`)
+## Flagship Enterprise & Sovereign Capabilities (`https://paxiom.org` · `kyle@paxiom.org`)
+- **Zero-Vocabulary Split-Trunk Blind Inference:** Local enclave retains entity aliasing (`AES-256-GCM`), contrastive subspace scrubbing (`97.3% -> 100%` identity variance removed; SipIt, Cosine NN, and Ridge inversion collapsed to exact `12.5%` chance; `0` leaked bytes across `13.09 MB` audited), early/terminal layers, and unembedding head. External GPUs execute 80% to 92.2% of middle layers with zero tokenizer or vocabulary loaded.
+- **Black-Box Cryptographic Weight-Lock & 100% Silicon SDC Guard:** Finite-difference orthogonal Jacobian probes catch stealth `5%` LoRA tampering and silent `INT4` precision downgrades without reading closed weights; held-out Mahalanobis guard catches `100%` of IEEE-754 exponent and warp bit-flips with `0.0%` false alarms across 5 unmodified GPU scales on NVIDIA A100-80GB (`0.5B` to `32B` dense + `128-Expert Sparse MoE`).
+- **Partner & Pilot Contact:** Direct to founder Kyle W. Luecke (`kyle@paxiom.org` · https://paxiom.org/contact.html) for 14-day NDA WireTap shadow pilots, federal OTA/SBIR evaluations, closed-weight model lab & sovereign GPU trunk integrations, and affirmative AI underwriting controls.
+
+## Quick-Start Live Endpoints (`https://api.paxiom.org` · OpenAPI at `https://paxiom.org/openapi.json`)
 - **OpenAI-Compatible Inference (`paxiom/monad-1`, `$0.28 / $0.85` per 1M tokens, `AMD SEV-SNP` + `Payment-Receipt`):** `POST https://api.paxiom.org/v1/chat/completions` (credit packs: `POST https://api.paxiom.org/v1/infer/credits/buy` or https://paxiom.org/cloud.html#credits)
-- **Prompt-Injection & Tool-Call Confinement Firewall (`<5 ms` enclave CPU):** `POST https://api.paxiom.org/v1/guard/inspect` (free demo: `POST https://api.paxiom.org/v1/guard/demo-preview`)
+- **Prompt-Injection & Tool-Call Confinement Firewall (`<5 ms` enclave CPU, `0.0%` AgentDojo v1.2 ASR):** `POST https://api.paxiom.org/v1/guard/inspect` (free demo: `POST https://api.paxiom.org/v1/guard/demo-preview`)
 - **Remote Streamable-HTTP MCP Server (`9` tools):** `POST https://api.paxiom.org/mcp` (discovery card: `https://paxiom.org/.well-known/mcp.json`)
 - **Free `x402` Pre-Payment Seller Safety Scan & Live Base USDC Settlement Verifier:** `POST https://api.paxiom.org/v1/x402/preflight` · `POST https://api.paxiom.org/v1/receipt/verify-live` · `POST https://api.paxiom.org/v1/receipt/verify`
 - **Empirical `x402` Seller Ratings (`3,925` domains, `247.8M`-tx baseline):** `GET https://api.paxiom.org/v1/ratings/seller?domain=<host>` · `GET https://api.paxiom.org/v1/ratings/leaderboard`
 - **OpenAPI & Key Discovery (Apex + API Host):** `https://paxiom.org/openapi.json` · `https://api.paxiom.org/openapi.json` · `https://paxiom.org/.well-known/x402-keys.json` · `https://paxiom.org/.well-known/did.json`
 
-Paxiom operates two tightly coupled layers maintained by **Driftbound Labs LLC** (`https://driftboundlabs.com` · `kyle@paxiom.org`):
-1. **Paxiom Clearing & `paxiom/monad-1` (`https://api.paxiom.org/v1`, `v0.9.9`):** Dual-silicon measured-boot `AMD SEV-SNP` (`Milan`, `VMPL0`, `DEBUG=0`) + `AWS NitroTPM v2.0` (`PCR4` Unified Kernel Image) inference clearinghouse routing OpenAI-compatible and `x402` workloads across verified allied bare-metal open-weight GPUs (with optional `X-Paxiom-Geo-Policy: allied | us-only | eu-gdpr | allied-hardware-tee` attested inside `paxiom.receipt.v0`) without loading proprietary weights onto community hardware. `paxiom/monad-1` (`$0.28 / 1M` input, `$0.85 / 1M` output, `32,768` context window, `16,384` max output tokens, SSE `stream: true`, `tools` function calling, `0%` unused `max_tokens` overcharge on credit packs) combines verified multi-stage mathematical and tool-use reasoning, `3.33x` bit-exact lossless context compaction, and pre-execution capability confinement (`0.0%` prompt-injection ASR). Teams keeping closed `OpenAI` or `Anthropic` models can also route via **Enclave-Isolated BYOK** (`$0.0005`/call, zero key retention in `AMD SEV-SNP` RAM).
-2. **Open MIT Protocol Standard (`paxiom.receipt.v0`, `paxiom.attestation.v0`, `paxiom.witness.v0`):** Zero-dependency TypeScript/Node/WebCrypto (`@paxiom/receipts@0.9.9`, MIT) and Python (`paxiom-receipts==0.9.9`, MIT) SDKs, buyer-side `x402` wire firewall + local OpenAI-to-`x402` proxy + offline `AMD SEV-SNP` silicon verifier (`@paxiom/x402-guard@0.9.9` on npm and `paxiom-x402-guard==0.9.9` on PyPI, Apache-2.0), remote & stdio MCP servers, and a free public Base Mainnet reference verifier & `247.8M`-transaction `x402` seller ratings authority at `https://api.paxiom.org`.
+Paxiom operates three tightly coupled layers maintained by **Driftbound Labs LLC** (`https://paxiom.org/contact.html` · `kyle@paxiom.org` · `SAM.gov UEI: G35GGLFY1AH7`):
+1. **Blind Split-Trunk Gateway & Black-Box Weight-Lock (`U.S. Patent Pending 64/228,478 & 64/229,802`):** Enterprise and sovereign gateway offloading 80% to 92.2% of frontier LLM computation to remote GPUs with zero plaintext egress, black-box Weight-Lock drift detection, `100%` GPU SDC detection, and Merkle Compliance Rings (`HTTP 403` jurisdictional enforcement, `7.44 ms` regional failover).
+2. **Paxiom Developer Clearing & `paxiom/monad-1` (`https://api.paxiom.org/v1`, `v0.9.9`):** Dual-silicon measured-boot `AMD SEV-SNP` (`Milan`, `VMPL0`, `DEBUG=0`) + `AWS NitroTPM v2.0` (`PCR4` Unified Kernel Image) inference clearinghouse routing OpenAI-compatible and `x402` workloads across verified allied bare-metal open-weight GPUs (`$0.28 / 1M` input, `$0.85 / 1M` output, `88.3%` AIME, `87.5%` BFCL v4, `0.0%` AgentDojo ASR, `3.33x` bit-exact lossless compaction) plus **Enclave-Isolated BYOK** (`$0.0005`/call).
+3. **Open MIT Protocol Standard (`paxiom.receipt.v0`, `paxiom.attestation.v0`, `paxiom.witness.v0`):** Zero-dependency TypeScript/Node/WebCrypto (`@paxiom/receipts@0.9.9`, MIT) and Python (`paxiom-receipts==0.9.9`, MIT) SDKs, buyer-side `x402` wire firewall + local OpenAI-to-`x402` proxy + offline `AMD SEV-SNP` silicon verifier (`@paxiom/x402-guard@0.9.9` on npm and `paxiom-x402-guard==0.9.9` on PyPI, Apache-2.0), `833`-vector Google Project Wycheproof cryptographic verification, and remote & stdio MCP servers.
 
-## Hardware-Verified Inference, Local `x402` Proxy & Zero-Trust Silicon Audit (`v0.9.9` / `@paxiom/x402-guard@0.9.9`)
-- **Standalone `AMD SEV-SNP` Prompt-Injection & Tool-Call Confinement Firewall (`0.0%` AgentDojo ASR, `<5 ms` enclave CPU, zero LLM key handover):** `POST https://api.paxiom.org/v1/guard/inspect` (`$49/mo` Starter for `10,000` scans + 90-day Audit Vault, `$199/mo` Pro for `100,000` scans + 365-day EU AI Act Art. 12 Audit Vault, `$499/mo` Scale for `500,000` scans, `$0.0005`/scan via `$1-$100` universal Card/Apple Pay/`USDC` packs, or `$0.005` via Base Mainnet `x402`; institutional offers at https://paxiom.org/cloud.html#institutional: `15-25 bps` spot + `$250-$1,000/mo` GPU Broker & Neocloud Clearing Rail with 60-sec `npx -y @paxiom/x402-guard neocloud-sidecar` & `GET /v1/partner/rollup` lender/RVI witness rollups, `$2.5k-$7.5k/mo` `3,925`-domain Actuarial Hazard Feed, and `15-25 bps` Bonded DvP Clearinghouse; try free interactive preview at `POST https://api.paxiom.org/v1/guard/demo-preview` or https://paxiom.org/cloud.html#guard; full empirical technical report and N=120 AMD SEV-SNP benchmark at https://paxiom.org/confinement.html; neocloud GPU debt, retirement capital, and x402 clearinghouse essay at https://paxiom.org/underwriting.html; also exposed via remote MCP tool `inspect_prompt_injection` on `https://api.paxiom.org/mcp` and OpenClaw plugin `@paxiom/openclaw-paxiom@0.9.9` on ClawHub/npm)
-- **Instant Card / Apple Pay & Gasless MetaMask `OPENAI_API_KEY` Credit Packs (`$1` / `$5` / `$25` / `$100` Base Mainnet USDC via `EIP-3009`, `$0.00` buyer ETH gas, actual emitted token metering with zero unused `max_tokens` markup):** https://paxiom.org/cloud.html#credits (`POST https://api.paxiom.org/v1/infer/credits/buy`, balance check `GET https://api.paxiom.org/v1/infer/credits/balance`)
-- **1-Command Local OpenAI-to-`x402` Proxy (`OpenClaw`, `Cline`, `Roo Code`, `Cursor`, `Continue`, `Claude Code`, `LangChain`):** `npx -y @paxiom/x402-guard proxy --port 4020 --model paxiom/monad-1` (listens on `http://127.0.0.1:4020/v1`, auto-initializes `[0600]` `~/.paxiom/agent-wallet.json` or uses `X402_PRIVATE_KEY` / `PAXIOM_API_KEY`, enforces pre-sign `10^16` decimal quote-bomb firewall, supports `--confidential` `X25519+AES-256-GCM` enclave sealing, and verifies Ed25519 `paxiom.receipt.v0` proofs offline; print client configs via `npx -y @paxiom/x402-guard print-config --target openclaw|cline|continue|env`)
-- **OpenAI-Compatible Inference Endpoint (`32,768` context, `16,384` max output tokens, SSE `stream: true`, `tools`, Ed25519 `Payment-Receipt` on every completion):** `POST https://api.paxiom.org/v1/chat/completions` (authenticates via `Bearer` `paxiom.credit-pack.v1` `OPENAI_API_KEY` or per-call Base Mainnet USDC `x402` `EIP-3009`; supports `$0.0005`/call Enclave-Isolated BYOK via `X-Paxiom-BYOK-Provider` + `X-Paxiom-BYOK-Key`)
-- **Live Model Catalog & Pricing:** `GET https://api.paxiom.org/v1/models`
-- **Live Dual-Silicon `AMD SEV-SNP` (`VMPL0`, `DEBUG=0`) + `AWS NitroTPM` (`PCR4` UKI) Enclave Key & Hardware Attestation:** `GET https://api.paxiom.org/v1/x402/enclave/public-key`
-- **`$0.00` Independent Silicon & Benchmark Verification:**
-  - Verify live Dual-Silicon `AMD SEV-SNP` + `AWS NitroTPM PCR4` measured-boot report against Sigstore-pinned reference values: `npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference && npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference && snpguest verify certs ./snp-bundle && snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin`
-  - Verify live GPU Broker / SPV `O(k)` Merkle interval witness rollup (`DOI: 10.5281/zenodo.25503228`, zero customer prompts stored): `npx -y @paxiom/x402-guard verify-rollup "https://api.paxiom.org/v1/partner/rollup?brokerId=demo-rvi-witness&includeWitness=true" --rollup-key pxr_demo_rvi_witness_2027_public_verify`
-  - Verify all `1,566` Ed25519 benchmark receipts (`88.3%` AIME 24+25, `73.2%` GPQA Diamond, `96.3%` HumanEval, `75.0%` LiveCodeBench v6, `87.5%` BFCL v4, `87.5%` AgentDojo Utility Under Attack, `0.0%` AgentDojo ASR, `83.3%` 7-metric macro-average across `714` public tasks), `3.33x` bit-exact lossless compaction, and physical silicon energy efficiency (`0.313 Wh / Verified Solve` vs `0.673 Wh / Verified Solve` on `gpt-oss-120b` = `-53.5%` suite-wide and `-69.6%` on `AIME`, including `+4%` SEV-SNP overhead) offline: https://github.com/k-luecke/monad-1-verifiable-benchmarks (`node verify_all_receipts.mjs`, `node verify_lossless_compaction.mjs`, & `node verify_energy_efficiency_metrics.mjs`; standard derivation at https://paxiom.org/energy.html)
-  - Profit-recycled 5-request GitHub developer sandbox (`>=180d` GitHub User): `POST https://api.paxiom.org/v1/x402/sandbox/claim`
+## Independent Silicon & Benchmark Verification (`$0.00`)
+- Verify live Dual-Silicon `AMD SEV-SNP` + `AWS NitroTPM PCR4` measured-boot report against Sigstore-pinned reference values: `npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference && npx -y @paxiom/x402-guard export-snpguest-bundle https://api.paxiom.org ./snp-bundle --pin-reference && snpguest verify certs ./snp-bundle && snpguest verify attestation ./snp-bundle ./snp-bundle/report.bin`
+- Verify all `1,566` Ed25519 benchmark receipts (`88.3%` AIME 24+25, `73.2%` GPQA Diamond, `96.3%` HumanEval, `75.0%` LiveCodeBench v6, `87.5%` BFCL v4, `87.5%` AgentDojo Utility Under Attack, `0.0%` AgentDojo ASR, `83.3%` 7-metric macro-average across `714` public tasks), `3.33x` bit-exact lossless compaction, and physical silicon energy efficiency (`0.313 Wh / Verified Solve`) offline: https://github.com/k-luecke/monad-1-verifiable-benchmarks
 
-## Open Receipt & Attestation Standard (`v0.9.9`)
-1. **Issue & verify locally in Node.js, Cloudflare Workers, & TypeScript (`@paxiom/receipts@0.9.9` on npm, MIT):**
-   - `npm install @paxiom/receipts` (Node >= 18 & pure WebCrypto `@paxiom/receipts/web` for Cloudflare Workers / Deno / Bun / browsers)
-   - Seller middleware & MCP badges: `withPaxiomReceipt` and `createReceiptMiddleware` - auto-parses `x402` v2 `PAYMENT-SIGNATURE`, `PAYMENT-RESPONSE`, and `PAYMENT-REQUIRED` headers (`parseX402Headers`) plus Machine Payments Protocol `MPP` headers (`parseMppHeaders` / `decodeMppReceiptHeader` across `WWW-Authenticate: Payment`, `Authorization: Payment`, Stripe SPT, and Tempo `eip155:4217`), hashes JSON (`jcs-sha256`) or binary/text (`raw-sha256`) responses, supports Rolling Trust Attestation renewal (`autoAttest: true` via `POST /v1/attestation/renew`) + `attachPaxiomMcpBadge`, and optional compliance retention via `@paxiom/receipts/cloud` (`onReceipt: paxiomCloud({ apiKey })`).
-   - Buyer helpers, padlock firewall, witnessed delivery & bonded recourse: `verifyTrustAttestationSync` / `verifyTrustAttestation` (`<0.4 ms` offline `paxiom.attestation.v0` check), `verifyDeliveryWitnessSync` / `verifyDeliveryWitness`, `verifyResponseReceipt`, `@paxiom/receipts/guard` (`STRICT_BUYER_PADLOCK_POLICY`, `createGuardedFetch`), `submitFraudProof`, `getBondStatus`, `discoverIssuerKeys`, `preflightX402`, and `verifyReceiptLive`.
-   - CLI & MCP: `npx --yes --package=@paxiom/receipts paxiom-receipt` (`keygen`, `issue`, `verify`), stdio MCP `npx --yes --package=@paxiom/receipts paxiom-receipt-mcp`, and remote Streamable-HTTP MCP `https://api.paxiom.org/mcp` (`io.github.k-luecke/paxiom-receipts`).
-2. **Issue & verify locally in Python (`paxiom-receipts==0.9.9` & `paxiom-x402-guard==0.9.9` on PyPI):**
-   - `pip install paxiom-receipts` (zero dependencies, Python >= 3.10, `PaxiomReceiptMiddleware`, `verify_receipt`, `verify_trust_attestation`, `create_guarded_opener`, `paxiom_cloud`)
-   - `pip install paxiom-x402-guard` (zero required dependencies, Python >= 3.10, `@paxiom_guard_tool`, `paxiom_guard_context`, `guard_langchain_tools`, `install-claude-hook`, `install-cursor-hook`, `verify-enclave`, `export-snpguest-bundle`, `preflight`)
-3. **Free Public Reference Verifier & Counter-Attestation (`https://api.paxiom.org`):**
-   - `POST /v1/receipt/verify` (stateless offline check) and `POST /v1/receipt/verify-live` (60 req/min/IP; confirms canonical Base Mainnet `eip155:8453` and Base Sepolia `eip155:84532` USDC `Transfer` logs and returns a counter-signed `Payment-Receipt`).
-   - `POST /v1/x402/preflight` (30 req/min/IP pre-payment seller safety scan), `GET /v1/reputation`, `GET /v1/bonds/status`, `GET /v1/reputation/leaderboard`, `GET /v1/directory/feed?format=paxiom|x402|mcp|oasf`, and `GET /v1/badge.svg`.
+## Open Receipt & Guard Packages (`v0.9.9`)
+- **Node / TypeScript / Edge:** `npm install @paxiom/receipts` (MIT) · `npx -y @paxiom/x402-guard` (Apache-2.0)
+- **Python 3.10+:** `pip install paxiom-receipts` (MIT) · `pip install paxiom-x402-guard` (Apache-2.0)
+- **Public Reference Verifier:** `POST https://api.paxiom.org/v1/receipt/verify` · `POST https://api.paxiom.org/v1/receipt/verify-live` · `POST https://api.paxiom.org/v1/x402/preflight`
 
-## Empirical `x402` Seller Ratings (`paxiom.x402.ratings.v1.1`)
-- `GET https://api.paxiom.org/v1/ratings/summary` - 580-day macro baseline (`247.8M` txs, `$59.51M`), grade distribution across `3,925` domains & `2,576` `payTo` wallets, and top hazard flags.
-- `GET https://api.paxiom.org/v1/ratings/leaderboard?grade=B&sort=score&limit=40` - filterable leaderboard (`grade`, `flag`, `cohort`, `sort=score|revenue|onchain|payers`).
-- `GET https://api.paxiom.org/v1/ratings/seller?domain=api.vapinetwork.ai` - per-seller grade, 4-pillar score, 48h Base on-chain settlement, and hazard flags (`COORDINATED_BOT_FARM`, `BOILERPLATE_SCHEMA_THEATER`, `SYBIL_1TO1_FANIN`, `DECIMAL_SCALE_BOMB`, `WIRE_PAYTO_MISMATCH`).
-
-## Claim Boundaries (Important for Agents)
-- `POST /v1/receipt/verify` and `verifyTrustAttestationSync` / `verifyTrustAttestation` are strictly offline: they NEVER call a blockchain RPC or facilitator.
-- Agents MUST NOT treat `settlement_claimed_not_checked` (or an untrusted issuer's self-reported `verified_settled`) as an independently confirmed on-chain settlement.
-- Always pass `expectedOrigin` and `expectedPayTo` when verifying `paxiom.attestation.v0` badges offline, and pass `expectedIssuerPublicKeys` (from `/.well-known/x402-keys.json`) and `expectedPayTo` on `paxiom.receipt.v0` to prevent key substitution (`unauthorized_issuer`).
-- Every receipt verification returns one of 16 deterministic trust states (`verified`, `valid_signature_only`, `unauthorized_issuer`, `settlement_claimed_not_checked`, `output_hash_mismatch`, `settlement_failed`, `invalid_signature`, `schema_invalid`, etc.): https://paxiom.org/standards/receipts/v0/trust-states.md
+## Claim Boundaries
+- `POST /v1/receipt/verify` and offline SDK verifiers never call a blockchain RPC or facilitator; agents must not treat `settlement_claimed_not_checked` as independently verified settlement.
+- Always pass `expectedIssuerPublicKeys` (from `/.well-known/x402-keys.json`) and `expectedPayTo` when verifying `paxiom.receipt.v0` offline.
+- Every receipt verification returns one of 16 deterministic trust states: https://paxiom.org/standards/receipts/v0/trust-states.md
 
 ## Key URLs
-- Product & protocol home: https://paxiom.org/
-- 1-click MetaMask `OPENAI_API_KEY` minter, Enclave BYOK & Cloud Vaults: https://paxiom.org/cloud.html
-- 4-Model receipted benchmark scorecard: https://paxiom.org/benchmarks.html
-- Physical inference energy standard (`J/tok` & `Wh / Verified Solve`): https://paxiom.org/energy.html
-- Release technical whitepaper (HTML & PDF): https://paxiom.org/whitepaper.html & https://paxiom.org/whitepaper.pdf
-- Public verifiable benchmark receipts & compaction proof repo: https://github.com/k-luecke/monad-1-verifiable-benchmarks
-- Receipt v0 specification: https://paxiom.org/receipts.html
-- Airgapped browser inspector (`connect-src 'none'`): https://paxiom.org/verify.html
-- API & SDK reference: https://paxiom.org/api.html
-- Trust states: https://paxiom.org/trust-states.html
-- Contact: https://paxiom.org/contact.html
-- Live API & verifier index: https://api.paxiom.org/
-- Published verifier & attester Ed25519 keys: https://api.paxiom.org/.well-known/x402-keys.json
-- Live OpenAPI spec & MCP discovery card: https://api.paxiom.org/openapi.json & https://api.paxiom.org/.well-known/mcp.json
-- npm packages: https://www.npmjs.com/package/@paxiom/x402-guard & https://www.npmjs.com/package/@paxiom/receipts
-- PyPI packages: https://pypi.org/project/paxiom-x402-guard/ & https://pypi.org/project/paxiom-receipts/
-- Glama MCP Directory & Inspector: https://glama.ai/mcp/servers/k-luecke/paxiom-static | https://glama.ai/mcp/connectors/io.github.k-luecke/paxiom-receipts | https://glama.ai/mcp/inspector
-
-- Research & Audits Index: https://paxiom.org/research.html
-
-- [Retraction-Manifold Confinement Preprint (Zenodo DOI: 10.5281/zenodo.25438027)](https://doi.org/10.5281/zenodo.25438027): Algebraic formulation of multi-turn agent tool confinement via certified idempotent retractions (`R_M o R_M = R_M`), eliminating latent `C o T` composition and parser-aliasing exploits (`0.0%` ASR, `12.2 us` median latency) without monotonic provenance saturation (`100.0%` multi-turn utility through `h = 8`; PDF at https://paxiom.org/papers/Retraction_Manifold_Confinement.pdf).
+- Home (Blind Verifiable AI Infrastructure): https://paxiom.org/
+- Contact, WireTap Pilots & Provider Partnerships: https://paxiom.org/contact.html
+- Developer Cloud, Prepaid Keys, Enclave BYOK & Audit Vaults: https://paxiom.org/cloud.html
+- 4-Model Receipted Benchmark Scorecard: https://paxiom.org/benchmarks.html
+- Physical Inference Energy Standard (`0.313 Wh / Verified Solve`): https://paxiom.org/energy.html
+- Release Technical Whitepaper: https://paxiom.org/whitepaper.html & https://paxiom.org/whitepaper.pdf
+- Receipt v0 Specification & Airgapped Inspector: https://paxiom.org/receipts.html & https://paxiom.org/verify.html
+- API & SDK Reference: https://paxiom.org/api.html
+- Research & Audits Index (Confinement, Underwriting, Whitepapers): https://paxiom.org/research.html
+- Retraction-Manifold Confinement Preprint (`DOI: 10.5281/zenodo.25438027`): https://paxiom.org/confinement.html
+- Neocloud GPU Debt & Compute Clearing Essay: https://paxiom.org/underwriting.html
+- Public Verifiable Benchmark Receipts Repo: https://github.com/k-luecke/monad-1-verifiable-benchmarks
