@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Install & verify mcp-publishe
+      - name: Install & verify mcp-publisher
         run: |
           set -euo pipefail
           curl --fail --location --silent --show-error \
@@ -26,8 +26,8 @@ jobs:
             "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
           echo "${MCP_PUBLISHER_SHA256}  /tmp/mcp-publisher.tar.gz" | sha256sum -c -
           mkdir -p /tmp/mcp-bin
-          tar -xzf /tmp/mcp-publisher.tar.gz -C /tmp/mcp-bin mcp-publishe
-          chmod +x /tmp/mcp-bin/mcp-publishe
+          tar -xzf /tmp/mcp-publisher.tar.gz -C /tmp/mcp-bin mcp-publisher
+          chmod +x /tmp/mcp-bin/mcp-publisher
       - name: Validate & publish standards/receipts/v0/server.json via GitHub OIDC
         working-directory: standards/receipts/v0
         run: |
