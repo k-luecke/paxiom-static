@@ -23,7 +23,7 @@ import {
 const GUEST_DAEMON_URL = new URL('../../sev-enclave-guest/enclave-daemon.mjs', import.meta.url);
 const GUEST_MOD = fs.existsSync(GUEST_DAEMON_URL) ? await import(GUEST_DAEMON_URL) : null;
 const createEnclaveDaemonServer = GUEST_MOD?.createEnclaveDaemonServer || null;
-const GUEST_CODE_SHA256 = GUEST_MOD?.GUEST_CODE_SHA256 || 'd3df7ee153dc91c2748501715c458a6963394688fa3c713eaa086866bd30e6f3';
+const GUEST_CODE_SHA256 = GUEST_MOD?.GUEST_CODE_SHA256 || 'dcf290d01daf900f6e3aa1c3c813c6b941b688ef783ef5a34c57e2c4c9f4a8bf';
 
 // Minimal deterministic CBOR encoder for constructing real signed COSE_Sign1 NitroTPM test vectors.
 function cborUint(major, n) {
