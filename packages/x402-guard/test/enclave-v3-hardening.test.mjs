@@ -7,19 +7,23 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
-  createEnclaveDaemonServer,
-  GUEST_CODE_SHA256
-} from '../../sev-enclave-guest/enclave-daemon.mjs';
-import {
   buildCoseSign1SigStructure,
+  decodeCborItem,
   encodeCborByteString,
   verifyNitroTpmAttestationOffline
 } from '../src/nitrotpm-verifier.mjs';
 import {
   ENCLAVE_SEAL_VERSION,
+  executeConfidentialChatCompletion,
   sealConfidentialPrompt,
+  startLocalOpenAiX402Proxy,
   verifyAmdSevSnpAttestationOffline
 } from '../src/index.mjs';
+
+const GUEST_DAEMON_URL = new URL('../../sev-enclave-guest/enclave-daemon.mjs', import.meta.url);
+const GUEST_MOD = fs.existsSync(GUEST_DAEMON_URL) ? await import(GUEST_DAEMON_URL) : null;
+const createEnclaveDaemonServer = GUEST_MOD?.createEnclaveDaemonServer || null;
+const GUEST_CODE_SHA256 = GUEST_MOD?.GUEST_CODE_SHA256 || 'd3df7ee153dc91c2748501715c458a6963394688fa3c713eaa086866bd30e6f3';
 
 // Minimal deterministic CBOR encoder for constructing real signed COSE_Sign1 NitroTPM test vectors.
 function cborUint(major, n) {
@@ -191,7 +195,7 @@ function buildSignedNitroTpmCoseDoc({ nitroPki, pcr4Hex, pcr7Hex, pcr12Hex, pubS
   return coseSign1;
 }
 
-test('Finding 1 Hardening: destination-bound paxiom.enclave-seal.v2 AAD, single-use replay burn, zero-decryption probe-402, and zero-egress inspect-sealed', async () => {
+test('Finding 1 Hardening: destination-bound paxiom.enclave-seal.v2 AAD, single-use replay burn, zero-decryption probe-402, and zero-egress inspect-sealed', { skip: !createEnclaveDaemonServer }, async () => {
   const rpcToken = 'paxiom-test-enclave-rpc-token-0123456789abcdef';
   const approvedOrigin = 'https://approved-gpu.example';
   const approvedOriginHash = crypto.createHash('sha256').update(approvedOrigin, 'utf8').digest('hex');
@@ -527,6 +531,259 @@ test('Finding 2 Hardening: Dual AMD SEV-SNP + AWS NitroTPM COSE_Sign1 measured-b
     const untrustedNitroRoot = verifyNitroTpmAttestationOffline(coseDocBuf.toString('base64'));
     assert.equal(untrustedNitroRoot.valid, false);
     assert.equal(untrustedNitroRoot.reason, 'untrusted_aws_nitro_root_ca');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Edge-Case Hardening (EC-01..EC-09): canonical base64 replay, 400 confidential stream fail-closed, allowlist/PCR0/PCR12/MIGRATE_MA/freshness/CBOR/relay header locks', async () => {
+  const rpcToken = 'paxiom-test-enclave-rpc-token-0123456789abcdef';
+  const approvedOrigin = 'https://approved-gpu.example';
+  const approvedOriginHash = crypto.createHash('sha256').update(approvedOrigin, 'utf8').digest('hex');
+
+  // ── EC-01 & EC-09: Non-canonical Base64 replay rejection + relay header/query stripping ──
+  if (createEnclaveDaemonServer) {
+  const seenCalls = [];
+  const { server } = createEnclaveDaemonServer({
+    rpcToken,
+    allowedOriginHashes: [approvedOriginHash],
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    fetchImpl: async (url, init = {}) => {
+      seenCalls.push({ url: String(url), headers: init.headers || {} });
+      return new Response(
+        JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    },
+    customAttestationGenerator: ({ keyId, pubBase64, guestCodeSha256, allowlistCommitmentSha256, now }) => ({
+      enclaveKeyId: keyId, sealVersion: ENCLAVE_SEAL_VERSION, x25519PublicKeyBase64: pubBase64,
+      issuedAt: new Date(now).toISOString(), expiresAt: new Date(now + 3600_000).toISOString(),
+      hardwareAttestation: { type: 'amd-sev-snp', vmpl: 0, debugDisabled: true, guestCodeSha256, allowlistCommitmentSha256 }
+    })
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const hdrs = { 'content-type': 'application/json', 'x-paxiom-enclave-token': rpcToken };
+  try {
+    const desc = await (await fetch(`${base}/enclave/public-key`, { headers: hdrs })).json();
+    const byokSealed = sealConfidentialPrompt(
+      { messages: [{ role: 'user', content: 'SECRET' }], byok: { provider: 'openai', apiKey: 'sk-proj-testkey123456789' } },
+      { enclaveKeyId: desc.enclaveKeyId, enclaveX25519PublicKeyBase64: desc.x25519PublicKeyBase64 }
+    );
+    assert.equal((await fetch(`${base}/enclave/execute-sealed`, {
+      method: 'POST', headers: hdrs, body: JSON.stringify({ confidentialEnvelope: byokSealed.confidentialEnvelope })
+    })).status, 200);
+    // Trailing space on ivBase64 and stripped '=' on tagBase64 must be rejected (never replay!)
+    const spIv = await fetch(`${base}/enclave/execute-sealed`, {
+      method: 'POST', headers: hdrs,
+      body: JSON.stringify({ confidentialEnvelope: { ...byokSealed.confidentialEnvelope, ivBase64: byokSealed.confidentialEnvelope.ivBase64 + ' ' } })
+    });
+    assert.equal(spIv.status, 400);
+    assert.match((await spIv.json()).error, /non_canonical_base64/);
+    const unpadTag = await fetch(`${base}/enclave/execute-sealed`, {
+      method: 'POST', headers: hdrs,
+      body: JSON.stringify({ confidentialEnvelope: { ...byokSealed.confidentialEnvelope, tagBase64: byokSealed.confidentialEnvelope.tagBase64.replace(/=+$/, '') } })
+    });
+    assert.equal(unpadTag.status, 400);
+    assert.equal(seenCalls.length, 1);
+
+    // EC-09: Query strings rejected and untrusted Authorization / x-relay-* headers stripped while payment-signature survives
+    const allowSealed = sealConfidentialPrompt(
+      { messages: [{ role: 'user', content: 'ALLOW_TEST' }] },
+      { enclaveKeyId: desc.enclaveKeyId, enclaveX25519PublicKeyBase64: desc.x25519PublicKeyBase64 }
+    );
+    const badQuery = await fetch(`${base}/enclave/execute-sealed`, {
+      method: 'POST', headers: hdrs,
+      body: JSON.stringify({
+        confidentialEnvelope: allowSealed.confidentialEnvelope,
+        upstream: { url: `${approvedOrigin}/v1/chat?exfil=1` }
+      })
+    });
+    assert.equal(badQuery.status, 400);
+    assert.match((await badQuery.json()).error, /upstream_query_or_fragment_forbidden/);
+
+    const allowSealed2 = sealConfidentialPrompt(
+      { messages: [{ role: 'user', content: 'ALLOW_HDR_TEST' }] },
+      { enclaveKeyId: desc.enclaveKeyId, enclaveX25519PublicKeyBase64: desc.x25519PublicKeyBase64 }
+    );
+    const okAllow = await fetch(`${base}/enclave/execute-sealed`, {
+      method: 'POST', headers: hdrs,
+      body: JSON.stringify({
+        confidentialEnvelope: allowSealed2.confidentialEnvelope,
+        upstream: {
+          url: `${approvedOrigin}/v1/chat`,
+          headers: { authorization: 'Bearer attacker', 'x-relay-tag': 'bad', 'payment-signature': 'sig_ok' }
+        }
+      })
+    });
+    assert.equal(okAllow.status, 200);
+    const forwardedHdrs = seenCalls[seenCalls.length - 1].headers;
+    assert.equal(forwardedHdrs.authorization, undefined);
+    assert.equal(forwardedHdrs['x-relay-tag'], undefined);
+    assert.equal(forwardedHdrs['payment-signature'], 'sig_ok');
+  } finally {
+    server.close();
+  }
+  }
+
+  // ── EC-02: local-proxy --confidential fails closed with OpenAI-schema 400 on stream:true ──
+  const upstreamCalls = [];
+  const proxy = await startLocalOpenAiX402Proxy({
+    host: '127.0.0.1',
+    port: 0,
+    paxiomApiUrl: 'https://mock-paxiom.invalid',
+    apiKey: 'pxm_live_test_key',
+    confidential: true,
+    verifyReceipts: false,
+    fetchImpl: async (url) => {
+      upstreamCalls.push(String(url));
+      return new Response('{}', { status: 200 });
+    }
+  });
+  try {
+    const res = await fetch(`${proxy.openAiBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'paxiom/monad-1', stream: true, messages: [{ role: 'user', content: 'SECRET_NO_LEAK' }] })
+    });
+    assert.equal(res.status, 400);
+    const errBody = await res.json();
+    assert.equal(errBody.error.code, 'confidential_mode_forbids_unsealed_streaming');
+    assert.equal(errBody.error.param, 'stream');
+    assert.match(errBody.error.message, /stream: false/i);
+    assert.equal(upstreamCalls.length, 0, 'Confidential proxy must never transmit plaintext when stream:true');
+  } finally {
+    await proxy.close();
+  }
+
+  // ── EC-03: executeConfidentialChatCompletion rejects allowlist mode under measured boot without allowlist pin ──
+  await assert.rejects(
+    () => executeConfidentialChatCompletion({
+      apiKey: 'pxm_live_test_key',
+      prompt: 'secret',
+      requireMeasuredBoot: true,
+      expectedPcr4Hex: '4a'.repeat(48),
+      expectedLaunchMeasurementHex: '7a'.repeat(48),
+      fetchImpl: async () => { throw new Error('should fail before network'); }
+    }),
+    /expectedAllowlistCommitmentSha256/
+  );
+
+  // ── EC-04, EC-05, EC-06, EC-07, EC-08: Dual-silicon verifier & CBOR strict checks ──
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pxm-ec-reg-'));
+  try {
+    const amdPki = generateThreeTierP384Pki(tmpDir, 'amd');
+    const nitroPki = generateThreeTierP384Pki(tmpDir, 'nitro');
+    const { publicKey: xPub } = crypto.generateKeyPairSync('x25519');
+    const pubBase64 = Buffer.from(xPub.export({ format: 'jwk' }).x, 'base64url').toString('base64');
+    const pubSpkiDerBuf = xPub.export({ format: 'der', type: 'spki' });
+    const keyId = 'enclave-snp-' + crypto.createHash('sha256').update(pubBase64).digest('hex').slice(0, 16);
+    const launchMeas = '7a89cceaaba0bbdddc4f775acca3ef15d1f9bf8abccdc6115cfad7fb8eae113df3ee0bb50efa34db9c53ae065b1dc766';
+    const allowHash = 'c'.repeat(64);
+    const pcr4 = '4a'.repeat(48);
+    const pcr7 = '7b'.repeat(48);
+    const zeroPcr12 = '00'.repeat(48);
+    const userDataStr = `paxiom.nitrotpm.v1:${keyId}:${pubBase64}:${GUEST_CODE_SHA256}:${allowHash}`;
+
+    const makeValidDescriptor = ({
+      pcr12Hex = zeroPcr12,
+      timestampMs = Date.now(),
+      policyOverride = null,
+      v2Downgrade = false,
+      opPolicy = 'uki-initramfs-nitrotpm-measured-zero-ssh-zero-ssm-zero-disk',
+      udOverride = userDataStr
+    } = {}) => {
+      const coseDocBuf = buildSignedNitroTpmCoseDoc({
+        nitroPki, pcr4Hex: pcr4, pcr7Hex: pcr7, pcr12Hex, pubSpkiDerBuf, userDataStr: udOverride, timestampMs
+      });
+      const preimage = v2Downgrade
+        ? `paxiom.sev-snp.v2:${keyId}:${pubBase64}:${GUEST_CODE_SHA256}:${opPolicy}`
+        : `paxiom.sev-snp.v3:${keyId}:${pubBase64}:${GUEST_CODE_SHA256}:${allowHash}:${pcr4}`;
+      const repBuf = buildSignedSevSnpReport({
+        reportDataBuf: crypto.createHash('sha512').update(preimage, 'utf8').digest(),
+        launchMeasurementHex: launchMeas,
+        vekPrivKey: amdPki.leafPriv
+      });
+      if (policyOverride !== null) {
+        repBuf.writeBigUInt64LE(policyOverride, 0x008);
+        const derSig = crypto.sign('sha384', repBuf.subarray(0x000, 0x2A0), amdPki.leafPriv);
+        const rawBe96 = derSignatureToP384RawBe96(derSig);
+        Buffer.from(rawBe96.subarray(0, 48)).reverse().copy(repBuf, 0x2A0);
+        Buffer.from(rawBe96.subarray(48, 96)).reverse().copy(repBuf, 0x2E8);
+      }
+      return {
+        enclaveKeyId: keyId,
+        x25519PublicKeyBase64: pubBase64,
+        hardwareAttestation: {
+          type: 'amd-sev-snp', product: 'Milan', guestCodeSha256: GUEST_CODE_SHA256,
+          allowlistCommitmentSha256: allowHash, measuredPcr4Hex: pcr4, operatorAccessPolicy: opPolicy,
+          reportBase64: repBuf.toString('base64'), vlekPem: amdPki.leafPemText,
+          certChainPem: `${amdPki.interPemText}\n${amdPki.rootPemText}`,
+          nitroTpmAttestation: { type: 'aws-nitrotpm-cose-sign1', pcr4Hex: pcr4, pcr7Hex: pcr7, pcr12Hex, documentBase64: coseDocBuf.toString('base64') }
+        }
+      };
+    };
+
+    const baseOpts = {
+      trustedArkFingerprintsSha256: [amdPki.rootCert.fingerprint256],
+      trustedNitroRootFingerprintsSha256: [nitroPki.rootCert.fingerprint256],
+      expectedLaunchMeasurementHex: launchMeas,
+      expectedGuestCodeSha256: GUEST_CODE_SHA256,
+      expectedAllowlistCommitmentSha256: allowHash,
+      expectedPcr4Hex: pcr4,
+      requireMeasuredBoot: true,
+      requireZeroOperatorAccess: true
+    };
+
+    // Baseline clean v3 descriptor with zero PCR12 passes
+    assert.equal(verifyAmdSevSnpAttestationOffline(makeValidDescriptor(), baseOpts).valid, true);
+
+    // EC-04: Unpinned requireMeasuredBoot fails closed & rogue operatorAccessPolicy fails closed
+    const unpinned = verifyAmdSevSnpAttestationOffline(makeValidDescriptor(), {
+      trustedArkFingerprintsSha256: [amdPki.rootCert.fingerprint256],
+      trustedNitroRootFingerprintsSha256: [nitroPki.rootCert.fingerprint256],
+      requireMeasuredBoot: true,
+      requireZeroOperatorAccess: true
+    });
+    assert.equal(unpinned.valid, false);
+    assert.equal(unpinned.reason, 'missing_expected_pcr4_pin_for_measured_boot');
+
+    const badOp = verifyAmdSevSnpAttestationOffline(makeValidDescriptor({ opPolicy: 'full-root-ssh-enabled' }), baseOpts);
+    assert.equal(badOp.valid, false);
+    assert.equal(badOp.reason, 'sev_snp_operator_access_policy_not_locked');
+
+    // EC-05: Non-zero PCR12 LoadOptions override rejected automatically under requireMeasuredBoot
+    const pcr12Override = verifyAmdSevSnpAttestationOffline(makeValidDescriptor({ pcr12Hex: 'ab'.repeat(48) }), baseOpts);
+    assert.equal(pcr12Override.valid, false);
+    assert.equal(pcr12Override.reason, 'nitrotpm_pcr12_cmdline_override_detected');
+
+    // EC-06: v2 REPORT_DATA downgrade rejected under requireMeasuredBoot
+    const v2Down = verifyAmdSevSnpAttestationOffline(makeValidDescriptor({ v2Downgrade: true }), baseOpts);
+    assert.equal(v2Down.valid, false);
+    assert.equal(v2Down.reason, 'sev_snp_v3_report_data_required_for_measured_boot');
+
+    // EC-07: MIGRATE_MA=1, stale NitroTPM timestamp, and trailing user_data all rejected
+    const migMa = verifyAmdSevSnpAttestationOffline(makeValidDescriptor({ policyOverride: 0x30000n | (1n << 18n) }), baseOpts);
+    assert.equal(migMa.valid, false);
+    assert.equal(migMa.reason, 'sev_snp_guest_migrate_ma_enabled');
+
+    const staleTs = verifyAmdSevSnpAttestationOffline(
+      makeValidDescriptor({ timestampMs: Date.now() - 24 * 60 * 60 * 1000 }),
+      baseOpts
+    );
+    assert.equal(staleTs.valid, false);
+    assert.equal(staleTs.reason, 'nitrotpm_attestation_timestamp_stale');
+
+    const trailingUd = verifyAmdSevSnpAttestationOffline(
+      makeValidDescriptor({ udOverride: `${userDataStr}:extra` }),
+      baseOpts
+    );
+    assert.equal(trailingUd.valid, false);
+    assert.equal(trailingUd.reason, 'malformed_nitrotpm_userdata_fields');
+
+    // EC-08: CBOR max depth guard prevents RangeError stack overflow
+    const deepBuf = Buffer.concat([Buffer.alloc(15000, 0x81), Buffer.from([0x00])]);
+    assert.throws(() => decodeCborItem(deepBuf, 0), /cbor_max_depth_exceeded/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

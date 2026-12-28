@@ -14,7 +14,7 @@ export TZ=UTC
 SNPGUEST_URL="https://github.com/virtee/snpguest/releases/download/v0.11.0/snpguest"
 SNPGUEST_SHA256="51b4d3eafd4f5a68bc3b2dc2fb858253b37790ea691b927266bde5ebfdc2a9a8"
 NITRO_TPM_TOOLS_COMMIT="7ef1facac1fed0c989b49f5086f297b678653f77"
-KERNEL_CMDLINE="console=ttyS0,115200n8 rdinit=/init panic=10"
+KERNEL_CMDLINE="console=ttyS0,115200n8 rdinit=/init panic=10 efi=noruntime"
 
 mkdir -p "$OUT_DIR"
 WORK="$(mktemp -d)"

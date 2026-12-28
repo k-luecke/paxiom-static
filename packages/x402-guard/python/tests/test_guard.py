@@ -32,6 +32,8 @@ from paxiom_x402_guard import (
     uninstall_cursor_hook,
     verify_amd_sev_snp_attestation_offline,
     verify_broker_interval_witness_offline,
+    verify_nitrotpm_attestation_offline,
+    _decode_cbor_item,
 )
 
 
@@ -78,7 +80,7 @@ class _MockBaseToolSubclass:
 
 class TestPaxiomX402Guard(unittest.TestCase):
     def test_version_is_093(self) -> None:
-        self.assertEqual(GUARD_VERSION, "0.9.8")
+        self.assertEqual(GUARD_VERSION, "0.9.9")
 
     def test_blocks_decimal_scale_bomb_and_permit2(self) -> None:
         bomb = {
@@ -350,6 +352,182 @@ class TestPaxiomX402Guard(unittest.TestCase):
             )
             out_json = json.loads(proc.stdout.strip())
             self.assertEqual(out_json["hookSpecificOutput"]["permissionDecision"], "allow")
+
+    def test_ec10_fail_closed_attestation_and_cbor_hardening(self) -> None:
+        import base64
+        import hashlib
+        import struct
+        import time
+
+        def _cbor_u(major: int, n: int) -> bytes:
+            if n < 24:
+                return bytes([(major << 5) | n])
+            if n <= 0xFF:
+                return bytes([(major << 5) | 24, n])
+            if n <= 0xFFFF:
+                return bytes([(major << 5) | 25]) + n.to_bytes(2, "big")
+            if n <= 0xFFFFFFFF:
+                return bytes([(major << 5) | 26]) + n.to_bytes(4, "big")
+            return bytes([(major << 5) | 27]) + n.to_bytes(8, "big")
+
+        def _cbor(v: Any) -> bytes:
+            if v is None:
+                return b"\xf6"
+            if isinstance(v, bool):
+                return b"\xf5" if v else b"\xf4"
+            if isinstance(v, int):
+                return _cbor_u(0, v) if v >= 0 else _cbor_u(1, -1 - v)
+            if isinstance(v, str):
+                b = v.encode("utf-8")
+                return _cbor_u(3, len(b)) + b
+            if isinstance(v, (bytes, bytearray)):
+                return _cbor_u(2, len(v)) + bytes(v)
+            if isinstance(v, list):
+                return _cbor_u(4, len(v)) + b"".join(_cbor(x) for x in v)
+            if isinstance(v, dict):
+                return _cbor_u(5, len(v)) + b"".join(_cbor(k) + _cbor(val) for k, val in v.items())
+            raise TypeError(type(v))
+
+        # 1) CBOR strictness: recursion depth guard, missing break byte, duplicate map key
+        with self.assertRaisesRegex(ValueError, "cbor_max_depth_exceeded"):
+            _decode_cbor_item(b"\x81" * 1500 + b"\x00", 0)
+        with self.assertRaisesRegex(ValueError, "cbor_missing_break"):
+            _decode_cbor_item(b"\xbf\x61a\x01", 0)
+        with self.assertRaisesRegex(ValueError, "cbor_duplicate_map_key"):
+            _decode_cbor_item(b"\xa2\x61a\x01\x61a\x02", 0)
+
+        # 2) Forged zero-byte NitroTPM COSE fails CLOSED when `cryptography` is absent!
+        root_der = b"fake-public-root-der-bytes"
+        root_fp = ":".join(f"{b:02X}" for b in hashlib.sha256(root_der).digest())
+        key_id = "enclave-snp-test000000000000"
+        pub_raw = bytes([0x42] * 32)
+        pub_b64 = base64.b64encode(pub_raw).decode("ascii")
+        guest_sha = "1" * 64
+        allow_sha = "2" * 64
+        pcr0 = "11" * 48
+        pcr4 = "4a" * 48
+        pcr12_zero = "00" * 48
+        now_ms = int(time.time() * 1000)
+        ud = f"paxiom.nitrotpm.v1:{key_id}:{pub_b64}:{guest_sha}:{allow_sha}".encode("utf-8")
+        prot = _cbor({1: -35})
+        payload = _cbor({
+            "module_id": "test",
+            "timestamp": now_ms,
+            "digest": "SHA384",
+            "pcrs": {0: bytes.fromhex(pcr0), 4: bytes.fromhex(pcr4), 12: bytes.fromhex(pcr12_zero)},
+            "certificate": b"forged-leaf",
+            "cabundle": [root_der],
+            "public_key": pub_raw,
+            "user_data": ud,
+            "nonce": None,
+        })
+        forged_cose_b64 = base64.b64encode(b"\xd2" + _cbor([prot, {}, payload, b"\x00" * 96])).decode("ascii")
+
+        saved_crypto = sys.modules.get("cryptography")
+        sys.modules["cryptography"] = None  # type: ignore
+        try:
+            fail_nitro = verify_nitrotpm_attestation_offline(
+                forged_cose_b64,
+                trusted_root_fingerprints_sha256=[root_fp],
+                expected_enclave_key_id=key_id,
+                expected_x25519_public_key_base64=pub_b64,
+                expected_guest_code_sha256=guest_sha,
+                expected_allowlist_commitment_sha256=allow_sha,
+                expected_pcr4_hex=pcr4,
+                now_ms=now_ms,
+            )
+            self.assertFalse(fail_nitro["valid"])
+            self.assertEqual(fail_nitro["reason"], "cryptography_package_required_for_signature_verification")
+
+            # Also verify structural-only opt-in enforces freshness, PCR0, PCR12, and MIGRATE_MA
+            stale_payload = _cbor({
+                "module_id": "test",
+                "timestamp": now_ms - 24 * 60 * 60 * 1000,
+                "digest": "SHA384",
+                "pcrs": {0: bytes.fromhex(pcr0), 4: bytes.fromhex(pcr4), 12: bytes.fromhex(pcr12_zero)},
+                "certificate": b"forged-leaf",
+                "cabundle": [root_der],
+                "public_key": pub_raw,
+                "user_data": ud,
+                "nonce": None,
+            })
+            stale_cose = base64.b64encode(b"\xd2" + _cbor([prot, {}, stale_payload, b"\x00" * 96])).decode("ascii")
+            stale_res = verify_nitrotpm_attestation_offline(
+                stale_cose,
+                trusted_root_fingerprints_sha256=[root_fp],
+                allow_unverified_structural_only=True,
+                now_ms=now_ms,
+            )
+            self.assertFalse(stale_res["valid"])
+            self.assertEqual(stale_res["reason"], "nitrotpm_attestation_timestamp_stale")
+
+            # Verify SEV-SNP also fails closed when `cryptography` is absent & enforces MIGRATE_MA and expected_pcr12_hex
+            fake_root_pem = (
+                "-----BEGIN CERTIFICATE-----\n"
+                + base64.b64encode(root_der).decode("ascii")
+                + "\n-----END CERTIFICATE-----"
+            )
+            orig_roots = dict(AMD_SEV_SNP_ROOT_FINGERPRINTS_SHA256)
+            AMD_SEV_SNP_ROOT_FINGERPRINTS_SHA256["UnitTestRoot"] = root_fp
+            try:
+                rep = bytearray(1184)
+                struct.pack_into("<I", rep, 0x000, 5)
+                struct.pack_into("<Q", rep, 0x008, 0x30000 | (1 << 18))  # MIGRATE_MA=1!
+                struct.pack_into("<I", rep, 0x030, 0)
+                struct.pack_into("<I", rep, 0x034, 1)
+                struct.pack_into("<I", rep, 0x048, 1 << 2)
+                rd = hashlib.sha512(f"paxiom.sev-snp.v3:{key_id}:{pub_b64}:{guest_sha}:{allow_sha}:{pcr4}".encode()).digest()
+                rep[0x050:0x090] = rd
+                desc = {
+                    "enclaveKeyId": key_id,
+                    "x25519PublicKeyBase64": pub_b64,
+                    "hardwareAttestation": {
+                        "type": "amd-sev-snp",
+                        "guestCodeSha256": guest_sha,
+                        "allowlistCommitmentSha256": allow_sha,
+                        "operatorAccessPolicy": "uki-initramfs-nitrotpm-measured-zero-ssh-zero-ssm-zero-disk",
+                        "reportBase64": base64.b64encode(bytes(rep)).decode("ascii"),
+                        "vlekPem": fake_root_pem,
+                        "certChainPem": f"{fake_root_pem}\n{fake_root_pem}",
+                        "nitroTpmAttestation": {"documentBase64": forged_cose_b64},
+                    },
+                }
+                mig_res = verify_amd_sev_snp_attestation_offline(desc)
+                self.assertFalse(mig_res["valid"])
+                self.assertEqual(mig_res["reason"], "sev_snp_guest_migrate_ma_enabled")
+
+                # Fix MIGRATE_MA=0, drop nitroTpmAttestation, pass expected_pcr12_hex -> must trigger needs_measured!
+                struct.pack_into("<Q", rep, 0x008, 0x30000)
+                desc["hardwareAttestation"]["reportBase64"] = base64.b64encode(bytes(rep)).decode("ascii")
+                del desc["hardwareAttestation"]["nitroTpmAttestation"]
+                pcr12_req = verify_amd_sev_snp_attestation_offline(desc, expected_pcr12_hex=pcr12_zero)
+                self.assertFalse(pcr12_req["valid"])
+                self.assertEqual(pcr12_req["reason"], "unmeasured_guest_code_requires_nitrotpm_pcr_attestation")
+
+                # Without nitroTpm or measured boot, valid v1 report still fails closed without cryptography!
+                rep_v1 = bytearray(rep)
+                rep_v1[0x050:0x090] = hashlib.sha512(f"paxiom.sev-snp.v1:{key_id}:{pub_b64}".encode()).digest()
+                v1_desc = {
+                    "enclaveKeyId": key_id,
+                    "x25519PublicKeyBase64": pub_b64,
+                    "hardwareAttestation": {
+                        "type": "amd-sev-snp",
+                        "reportBase64": base64.b64encode(bytes(rep_v1)).decode("ascii"),
+                        "vlekPem": fake_root_pem,
+                        "certChainPem": f"{fake_root_pem}\n{fake_root_pem}",
+                    },
+                }
+                no_crypto_snp = verify_amd_sev_snp_attestation_offline(v1_desc)
+                self.assertFalse(no_crypto_snp["valid"])
+                self.assertEqual(no_crypto_snp["reason"], "cryptography_package_required_for_signature_verification")
+            finally:
+                AMD_SEV_SNP_ROOT_FINGERPRINTS_SHA256.clear()
+                AMD_SEV_SNP_ROOT_FINGERPRINTS_SHA256.update(orig_roots)
+        finally:
+            if saved_crypto is None:
+                sys.modules.pop("cryptography", None)
+            else:
+                sys.modules["cryptography"] = saved_crypto
 
 
 if __name__ == "__main__":

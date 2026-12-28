@@ -60,15 +60,20 @@ export const AWS_NITRO_ROOT_CA_FINGERPRINT_SHA256: string;
 export const AWS_EC2_MILAN_OVMF_LAUNCH_MEASUREMENT_HEX: string;
 
 export function verifyNitroTpmAttestationOffline(
-  nitroTpmAttestation: Record<string, unknown>,
+  nitroTpmAttestation: Record<string, unknown> | string,
   options?: {
     expectedX25519PublicKeyBase64?: string | null;
     expectedEnclaveKeyId?: string | null;
     expectedGuestCodeSha256?: string | null;
     expectedAllowlistCommitmentSha256?: string | null;
+    expectedPcr0Hex?: string | null;
     expectedPcr4Hex?: string | null;
     expectedPcr7Hex?: string | null;
     expectedPcr12Hex?: string | null;
+    requireNonZeroPcr0?: boolean;
+    requireCleanCmdlinePcr12?: boolean;
+    maxAttestationAgeMs?: number | null;
+    maxFutureSkewMs?: number;
     trustedRootFingerprintsSha256?: string[];
     skipCertTimeCheck?: boolean;
     nowMs?: number;
@@ -78,14 +83,15 @@ export function verifyNitroTpmAttestationOffline(
   reason?: string;
   moduleId?: string | null;
   digest?: string | null;
-  timestampMs?: number;
+  timestampMs?: number | null;
+  pcr0Hex?: string | null;
   pcr4Hex?: string | null;
   pcr7Hex?: string | null;
   pcr12Hex?: string | null;
   pcrs?: Record<string, string>;
-  rootFingerprintSha256?: string;
+  rootCaFingerprintSha256?: string;
   leafSubject?: string;
-  userDataScheme?: string | null;
+  userData?: string | null;
 };
 
 export function verifyAmdSevSnpAttestationOffline(
@@ -97,11 +103,14 @@ export function verifyAmdSevSnpAttestationOffline(
     expectedLaunchMeasurementHex?: string | null;
     expectedGuestCodeSha256?: string | null;
     expectedAllowlistCommitmentSha256?: string | null;
+    expectedPcr0Hex?: string | null;
     expectedPcr4Hex?: string | null;
     expectedPcr7Hex?: string | null;
     expectedPcr12Hex?: string | null;
     requireMeasuredBoot?: boolean;
     requireZeroOperatorAccess?: boolean;
+    allowUnpinnedMeasuredBoot?: boolean;
+    maxAttestationAgeMs?: number | null;
     skipCertTimeCheck?: boolean;
     nowMs?: number;
   }
@@ -116,13 +125,16 @@ export function verifyAmdSevSnpAttestationOffline(
   reportVersion?: number;
   vmpl?: number;
   debugDisabled?: boolean;
+  migrateMaDisabled?: boolean;
   policyHex?: string;
   launchMeasurementHex?: string;
   reportedTcbHex?: string;
   reportDataScheme?: string | null;
   guestCodeSha256?: string | null;
   allowlistCommitmentSha256?: string | null;
+  measuredPcr0Hex?: string | null;
   measuredPcr4Hex?: string | null;
+  measuredPcr12Hex?: string | null;
   measuredBootVerified?: boolean;
   nitroTpmVerification?: Record<string, unknown> | null;
   operatorAccessPolicy?: string | null;

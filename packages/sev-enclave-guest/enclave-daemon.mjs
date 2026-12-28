@@ -19,6 +19,7 @@ import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -40,12 +41,55 @@ export const ENCLAVE_BYOK_ENDPOINTS = Object.freeze({
 
 const VALID_EGRESS_POLICY_RE = /^(enclave-local|allowlist|byok:(openai|anthropic|openrouter|groq|together|fireworks|deepseek))$/;
 const VALID_NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
+const CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const MAX_CONSUMED_ENVELOPES = 100_000;
+const MAX_CBOR_DEPTH = 16;
+
+// Strict header allowlist for untrusted relay callers in `allowlist` mode (blocks Authorization/Cookie/tracking injection).
+export const ALLOWED_RELAY_UPSTREAM_HEADERS = Object.freeze(new Set([
+  'payment-signature',
+  'x-payment',
+  'x-paxiom-privacy-profile',
+  'x-paxiom-execution-posture',
+  'x-paxiom-persistence-mode',
+  'x-paxiom-disclosure-mode',
+  'x-paxiom-blind-routing',
+  'x-paxiom-geo-policy'
+]));
+
+export function decodeCanonicalBase64(value, expectedByteLength = null) {
+  if (typeof value !== 'string' || value.length === 0 || (value.length % 4) !== 0 || !CANONICAL_BASE64_RE.test(value)) {
+    throw new Error('non_canonical_base64_envelope_field');
+  }
+  const buf = Buffer.from(value, 'base64');
+  if (buf.toString('base64') !== value) {
+    throw new Error('non_canonical_base64_envelope_field');
+  }
+  if (expectedByteLength !== null && buf.length !== expectedByteLength) {
+    throw new Error(`invalid_decoded_base64_length_expected_${expectedByteLength}`);
+  }
+  return buf;
+}
+
+export function filterRelayUpstreamHeaders(rawHeaders) {
+  const safe = {};
+  if (!rawHeaders || typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) return safe;
+  for (const [k, v] of Object.entries(rawHeaders)) {
+    const lk = String(k || '').trim().toLowerCase();
+    if (!ALLOWED_RELAY_UPSTREAM_HEADERS.has(lk)) continue;
+    const sv = String(v ?? '').trim();
+    if (!sv || /[\r\n]/.test(sv) || sv.length > 8192) continue;
+    safe[lk] = sv;
+  }
+  return safe;
+}
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 export const GUEST_CODE_SHA256 = crypto.createHash('sha256').update(fs.readFileSync(SELF_PATH)).digest('hex');
 
 // Minimal zero-dependency RFC 8949 CBOR decoder for parsing NitroTPM COSE_Sign1 PCRs in-guest.
-export function decodeCborItem(buf, offset = 0) {
+export function decodeCborItem(buf, offset = 0, depth = 0) {
+  if (depth > MAX_CBOR_DEPTH) throw new Error('cbor_max_depth_exceeded');
   if (offset >= buf.length) throw new Error('cbor_unexpected_eof');
   const first = buf[offset];
   const major = first >> 5;
@@ -78,21 +122,22 @@ export function decodeCborItem(buf, offset = 0) {
     if (major === 4) {
       const arr = [];
       while (pos < buf.length && buf[pos] !== 0xff) {
-        const [item, nextPos] = decodeCborItem(buf, pos);
+        const [item, nextPos] = decodeCborItem(buf, pos, depth + 1);
         arr.push(item);
         pos = nextPos;
       }
-      if (buf[pos] !== 0xff) throw new Error('cbor_missing_break');
+      if (pos >= buf.length || buf[pos] !== 0xff) throw new Error('cbor_missing_break');
       return [arr, pos + 1];
     }
     const map = new Map();
     while (pos < buf.length && buf[pos] !== 0xff) {
-      const [k, kPos] = decodeCborItem(buf, pos);
-      const [v, vPos] = decodeCborItem(buf, kPos);
+      const [k, kPos] = decodeCborItem(buf, pos, depth + 1);
+      const [v, vPos] = decodeCborItem(buf, kPos, depth + 1);
+      if (map.has(k)) throw new Error('cbor_duplicate_map_key');
       map.set(k, v);
       pos = vPos;
     }
-    if (buf[pos] !== 0xff) throw new Error('cbor_missing_break');
+    if (pos >= buf.length || buf[pos] !== 0xff) throw new Error('cbor_missing_break');
     return [map, pos + 1];
   } else {
     throw new Error(`cbor_unsupported_addl_info_${info}`);
@@ -111,7 +156,7 @@ export function decodeCborItem(buf, offset = 0) {
   if (major === 4) {
     const arr = [];
     for (let i = 0; i < lengthVal; i += 1) {
-      const [item, nextPos] = decodeCborItem(buf, pos);
+      const [item, nextPos] = decodeCborItem(buf, pos, depth + 1);
       arr.push(item);
       pos = nextPos;
     }
@@ -120,8 +165,9 @@ export function decodeCborItem(buf, offset = 0) {
   if (major === 5) {
     const map = new Map();
     for (let i = 0; i < lengthVal; i += 1) {
-      const [k, kPos] = decodeCborItem(buf, pos);
-      const [v, vPos] = decodeCborItem(buf, kPos);
+      const [k, kPos] = decodeCborItem(buf, pos, depth + 1);
+      const [v, vPos] = decodeCborItem(buf, kPos, depth + 1);
+      if (map.has(k)) throw new Error('cbor_duplicate_map_key');
       map.set(k, v);
       pos = vPos;
     }
@@ -129,7 +175,7 @@ export function decodeCborItem(buf, offset = 0) {
   }
   if (major === 6) {
     // Semantic tag (e.g., tag 18 COSE_Sign1)
-    return decodeCborItem(buf, pos);
+    return decodeCborItem(buf, pos, depth + 1);
   }
   if (major === 7) {
     if (info === 20) return [false, pos];
@@ -596,7 +642,7 @@ export function createEnclaveDaemonServer({
           type: 'amd-sev-snp',
           product: 'Milan',
           reportVersion: version,
-          signingKeyType: signingKeyCode === 1 ? 'vlek' : 'vcek',
+          signingKeyType: signingKeyCode === 1 ? 'vlek' : (signingKeyCode === 0 ? 'vcek' : `invalid-${signingKeyCode}`),
           signatureAlgorithm: sigAlgo === 1 ? 'ecdsa-p384-sha384' : `algo-${sigAlgo}`,
           vmpl,
           debugDisabled: debugBit === 0,
@@ -644,6 +690,9 @@ export function createEnclaveDaemonServer({
     if (parsed.port && parsed.port !== '443') {
       throw new Error('upstream_nonstandard_https_port_forbidden');
     }
+    if (parsed.search || parsed.hash) {
+      throw new Error('upstream_query_or_fragment_forbidden');
+    }
     const host = parsed.hostname.toLowerCase();
     if (!host || net.isIP(host) !== 0 || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
       throw new Error('upstream_ip_literal_or_local_host_forbidden');
@@ -661,7 +710,66 @@ export function createEnclaveDaemonServer({
         throw new Error('upstream_dns_resolved_non_public_ip');
       }
     }
-    return parsed.toString();
+    const pinned = addrs[0];
+    return {
+      url: parsed.toString(),
+      hostname: host,
+      pathname: parsed.pathname,
+      resolvedAddress: pinned.address,
+      resolvedFamily: pinned.family || (net.isIP(pinned.address) === 6 ? 6 : 4)
+    };
+  }
+
+  function pinnedHttpsPost(target, headers, bodyStr, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      const parsed = new URL(target.url);
+      const req = https.request(
+        {
+          protocol: 'https:',
+          hostname: target.hostname,
+          port: 443,
+          path: parsed.pathname,
+          method: 'POST',
+          headers,
+          servername: target.hostname,
+          lookup: (_h, _opts, cb) => cb(null, target.resolvedAddress, target.resolvedFamily)
+        },
+        (res) => {
+          if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400) {
+            res.resume();
+            return reject(new Error('upstream_redirect_forbidden'));
+          }
+          const chunks = [];
+          let total = 0;
+          res.on('data', (c) => {
+            total += c.length;
+            if (total > 8 * 1024 * 1024) {
+              req.destroy(new Error('upstream_response_too_large'));
+              return;
+            }
+            chunks.push(c);
+          });
+          res.on('end', () => {
+            const hdrMap = new Headers();
+            for (const [k, v] of Object.entries(res.headers || {})) {
+              if (Array.isArray(v)) hdrMap.set(k, v.join(', '));
+              else if (v !== undefined) hdrMap.set(k, String(v));
+            }
+            resolve({
+              status: Number(res.statusCode || 502),
+              headers: hdrMap,
+              text: async () => Buffer.concat(chunks).toString('utf8')
+            });
+          });
+        }
+      );
+      req.setTimeout(timeoutMs, () => {
+        req.destroy(new Error('upstream_request_timeout'));
+      });
+      req.on('error', reject);
+      req.write(bodyStr);
+      req.end();
+    });
   }
 
   function unsealSingleUseEnvelope(envelope) {
@@ -684,16 +792,36 @@ export function createEnclaveDaemonServer({
       throw new Error('invalid_or_missing_envelope_nonce');
     }
 
+    // Strict canonical Base64 decoding before replay hashing (closes EC-01 non-canonical whitespace/padding bypass)
+    const buyerPubRaw = decodeCanonicalBase64(envelope.buyerEphemeralPublicKey, 32);
+    const iv = decodeCanonicalBase64(envelope.ivBase64, 12);
+    const tag = decodeCanonicalBase64(envelope.tagBase64, 16);
+    const ct = decodeCanonicalBase64(envelope.ciphertextBase64);
+
     const nowMs = Date.now();
     pruneConsumedEnvelopes(nowMs);
+    const ctHashHex = crypto.createHash('sha256').update(ct).digest('hex');
     const envelopeDigest = crypto
       .createHash('sha256')
-      .update(`${sess.keyId}:${envelope.buyerEphemeralPublicKey}:${envelope.ivBase64}:${envelope.tagBase64}:${nonce}`, 'utf8')
+      .update(
+        Buffer.concat([
+          Buffer.from(`${sess.keyId}:${egressPolicy}:${nonce}:`, 'utf8'),
+          buyerPubRaw,
+          iv,
+          tag,
+          Buffer.from(ctHashHex, 'hex')
+        ])
+      )
       .digest('hex');
 
     if (consumedEnvelopes.has(envelopeDigest)) {
       const err = new Error('envelope_replay_rejected');
       err.statusCode = 409;
+      throw err;
+    }
+    if (consumedEnvelopes.size >= MAX_CONSUMED_ENVELOPES) {
+      const err = new Error('replay_cache_capacity_reached_rotate_session');
+      err.statusCode = 503;
       throw err;
     }
 
@@ -703,19 +831,12 @@ export function createEnclaveDaemonServer({
     const replyKey = Buffer.from(crypto.hkdfSync('sha256', sharedSecret, Buffer.from(sess.keyId, 'utf8'), Buffer.from('paxiom.enclave.res.v2', 'utf8'), 32));
     const aadStr = `${ENCLAVE_SEAL_VERSION}:${sess.keyId}:${envelope.buyerEphemeralPublicKey}:${egressPolicy}:${nonce}`;
 
-    const iv = Buffer.from(envelope.ivBase64, 'base64');
-    const ct = Buffer.from(envelope.ciphertextBase64, 'base64');
-    const tag = Buffer.from(envelope.tagBase64, 'base64');
-    if (iv.length !== 12 || tag.length !== 16) {
-      throw new Error('invalid_aes_gcm_iv_or_tag_length');
-    }
-
     const decipher = crypto.createDecipheriv('aes-256-gcm', reqKey, iv);
     decipher.setAAD(Buffer.from(aadStr, 'utf8'));
     decipher.setAuthTag(tag);
     const decBuf = Buffer.concat([decipher.update(ct), decipher.final()]);
 
-    // Atomically burn envelope digest immediately upon valid AEAD authentication (strict single-use).
+    // Atomically burn canonical envelope digest immediately upon valid AEAD authentication (strict single-use).
     consumedEnvelopes.set(envelopeDigest, nowMs);
 
     let plaintextObj;
@@ -802,24 +923,32 @@ export function createEnclaveDaemonServer({
           throw new Error('probe_402_disallowed_for_egress_policy');
         }
         const up = body.upstream || {};
-        const verifiedUrl = await assertAllowedHttpsUpstream(up.url);
+        const verifiedTarget = await assertAllowedHttpsUpstream(up.url);
         const syntheticPayload = buildSyntheticSizingProbePayload(env.ciphertextBase64, up, body.maxOutputTokens);
+        const timeoutMs = Math.min(Math.max(Number(up.timeoutMs || 5000), 500), 15000);
+        const probeHeaders = { 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'paxiom-sev-enclave/3.0' };
+        const probeBodyStr = JSON.stringify(syntheticPayload);
 
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), Math.min(Math.max(Number(up.timeoutMs || 5000), 500), 15000));
         let upRes;
         let upText;
-        try {
-          upRes = await fetchImpl(verifiedUrl, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'paxiom-sev-enclave/3.0' },
-            body: JSON.stringify(syntheticPayload),
-            redirect: 'error',
-            signal: controller.signal
-          });
+        if (fetchImpl === globalThis.fetch) {
+          upRes = await pinnedHttpsPost(verifiedTarget, probeHeaders, probeBodyStr, timeoutMs);
           upText = await upRes.text();
-        } finally {
-          clearTimeout(timer);
+        } else {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          try {
+            upRes = await fetchImpl(verifiedTarget.url, {
+              method: 'POST',
+              headers: probeHeaders,
+              body: probeBodyStr,
+              redirect: 'error',
+              signal: controller.signal
+            });
+            upText = await upRes.text();
+          } finally {
+            clearTimeout(timer);
+          }
         }
         const challengePayload = upRes.status === 402 ? decodeChallengeHeaderOrBody(upRes, upText) : null;
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -926,15 +1055,16 @@ export function createEnclaveDaemonServer({
             throw new Error('missing_allowlisted_upstream');
           }
           for (const up of rawList) {
-            const verifiedUrl = await assertAllowedHttpsUpstream(up?.url);
+            const verifiedTarget = await assertAllowedHttpsUpstream(up?.url);
             const hdrs = {
               'content-type': 'application/json',
               accept: 'application/json',
               'user-agent': 'paxiom-sev-enclave/3.0',
-              ...(up?.headers || {})
+              ...filterRelayUpstreamHeaders(up?.headers)
             };
             candidates.push({
-              verifiedUrl,
+              verifiedUrl: verifiedTarget.url,
+              verifiedTarget,
               isAnthropicByok: false,
               headers: hdrs,
               payload: buildUpstreamPayloadFromPlaintext(plaintextObj, up || {}, body.maxOutputTokens),
@@ -947,25 +1077,38 @@ export function createEnclaveDaemonServer({
         let lastErr = 'all_allowlisted_upstreams_failed';
         for (let idx = 0; idx < candidates.length; idx += 1) {
           const cand = candidates[idx];
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), cand.timeoutMs);
+          const bodyStr = JSON.stringify(cand.payload);
           let upRes;
           let upText;
-          try {
-            upRes = await fetchImpl(cand.verifiedUrl, {
-              method: 'POST',
-              headers: cand.headers,
-              body: JSON.stringify(cand.payload),
-              redirect: 'error',
-              signal: controller.signal
-            });
-            upText = await upRes.text();
-          } catch (netErr) {
-            lastErr = String(netErr?.message || 'upstream_network_error');
-            continue;
-          } finally {
-            clearTimeout(timer);
-            cand.headers = null;
+          if (fetchImpl === globalThis.fetch && cand.verifiedTarget) {
+            try {
+              upRes = await pinnedHttpsPost(cand.verifiedTarget, cand.headers, bodyStr, cand.timeoutMs);
+              upText = await upRes.text();
+            } catch (netErr) {
+              lastErr = String(netErr?.message || 'upstream_network_error');
+              continue;
+            } finally {
+              cand.headers = null;
+            }
+          } else {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), cand.timeoutMs);
+            try {
+              upRes = await fetchImpl(cand.verifiedUrl, {
+                method: 'POST',
+                headers: cand.headers,
+                body: bodyStr,
+                redirect: 'error',
+                signal: controller.signal
+              });
+              upText = await upRes.text();
+            } catch (netErr) {
+              lastErr = String(netErr?.message || 'upstream_network_error');
+              continue;
+            } finally {
+              clearTimeout(timer);
+              cand.headers = null;
+            }
           }
 
           if (upRes.status !== 200) {
