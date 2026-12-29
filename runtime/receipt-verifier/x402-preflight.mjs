@@ -10,7 +10,7 @@
 import https from 'node:https';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { getSupportedNetworkConfig, EVM_ADDRESS_RE } from './onchain-settlement.mjs';
+import { getSupportedNetworkConfig, SUPPORTED_SETTLEMENT_CAIP2_NETWORKS, EVM_ADDRESS_RE } from './onchain-settlement.mjs';
 
 const MAX_URL_LENGTH = 2048;
 const DNS_TIMEOUT_MS = 4000;
@@ -683,7 +683,7 @@ export async function runX402Preflight(validatedTarget, {
     findings.push({
       code: 'unsupported_network',
       severity: 'high',
-      message: `Seller quoted unsupported or unrecognized network "${rawNetwork}" (Paxiom v0 verifies Base & Base Sepolia USDC).`
+      message: `Seller quoted unsupported or unrecognized network "${rawNetwork}" (supported canonical USDC networks: ${SUPPORTED_SETTLEMENT_CAIP2_NETWORKS.join(', ')}).`
     });
   } else if (wantedNetCfg && netCfg.caip2 !== wantedNetCfg.caip2) {
     checks.networkSupported = 'fail';

@@ -504,6 +504,16 @@ async function verifyReceiptLive(receipt, options = {}) {
     }
     reqBody.expectedPayTo = payToStr;
   }
+  if (opts.expectedPayer !== undefined && opts.expectedPayer !== null && opts.expectedPayer !== '') {
+    const payerStr = String(opts.expectedPayer);
+    if (!EVM_ADDRESS_RE.test(payerStr)) {
+      throw new TypeError('options.expectedPayer must be a 0x-prefixed 20-byte EVM hex address');
+    }
+    reqBody.expectedPayer = payerStr;
+  }
+  if (opts.includeSettlementProof !== undefined) {
+    reqBody.includeSettlementProof = Boolean(opts.includeSettlementProof);
+  }
 
   const fetchImpl = opts.fetch || opts.fetchImpl || globalThis.fetch;
   const { response, status, bodyText } = await readBoundedFetchResponse(

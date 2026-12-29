@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Paxiom | API Reference, Protocol Spec &amp; SDKs</title>
-<meta name="description" content="Public HTTP reference verifier, pre-execution confinement API, 247.8M-tx x402 ratings index, MCP server, and @paxiom/x402-guard (v0.9.9) &amp; @paxiom/receipts (v0.9.9) SDKs.">
+<meta name="description" content="Public HTTP reference verifier, pre-execution confinement API, 247.8M-tx x402 ratings index, MCP server, and @paxiom/x402-guard (v0.9.10) &amp; @paxiom/receipts (v0.9.10) SDKs.">
 <meta property="og:title" content="Paxiom | API Reference, Protocol Spec &amp; SDKs">
 <meta property="og:description" content="Issue and verify Ed25519 delivery receipts offline, inspect tool calls inside AMD SEV-SNP memory, and query empirical x402 seller ratings.">
 <meta property="og:url" content="https://paxiom.org/api.html">
@@ -101,12 +101,12 @@ footer a { color: var(--muted); }
 
   <section class="sec" id="sdk">
     <h2>1. Zero-Dependency SDKs, Buyer Guard &amp; MCP</h2>
-    <p><strong>Buyer firewall, local OpenAI-to-x402 proxy, IDE hooks &amp; dual-silicon enclave verifier</strong> (<a href="https://www.npmjs.com/package/@paxiom/x402-guard" target="_blank" rel="noopener noreferrer"><code>@paxiom/x402-guard</code></a> v0.9.9 and <a href="https://pypi.org/project/paxiom-x402-guard/" target="_blank" rel="noopener noreferrer"><code>paxiom-x402-guard</code></a> v0.9.9):</p>
+    <p><strong>Buyer firewall, local OpenAI-to-x402 proxy, IDE hooks &amp; dual-silicon enclave verifier</strong> (<a href="https://www.npmjs.com/package/@paxiom/x402-guard" target="_blank" rel="noopener noreferrer"><code>@paxiom/x402-guard</code></a> v0.9.10 and <a href="https://pypi.org/project/paxiom-x402-guard/" target="_blank" rel="noopener noreferrer"><code>paxiom-x402-guard</code></a> v0.9.10):</p>
 <pre>npx -y @paxiom/x402-guard proxy --port 4020 --model paxiom/monad-1
 npx -y @paxiom/x402-guard verify-enclave https://api.paxiom.org --pin-reference
 pip install paxiom-x402-guard</pre>
 
-    <p><strong>Seller &amp; buyer Ed25519 delivery receipts</strong> (<a href="https://www.npmjs.com/package/@paxiom/receipts" target="_blank" rel="noopener noreferrer"><code>@paxiom/receipts</code></a> v0.9.9 and <a href="https://pypi.org/project/paxiom-receipts/" target="_blank" rel="noopener noreferrer"><code>paxiom-receipts</code></a>, MIT, Node &ge;18, Cloudflare Workers, and Python &ge;3.10):</p>
+    <p><strong>Seller &amp; buyer Ed25519 delivery receipts</strong> (<a href="https://www.npmjs.com/package/@paxiom/receipts" target="_blank" rel="noopener noreferrer"><code>@paxiom/receipts</code></a> v0.9.10 and <a href="https://pypi.org/project/paxiom-receipts/" target="_blank" rel="noopener noreferrer"><code>paxiom-receipts</code></a>, MIT, Node &ge;18, Cloudflare Workers, and Python &ge;3.10):</p>
 <pre>import { withPaxiomReceipt, discoverIssuerKeys, preflightX402, verifyResponseReceipt } from '@paxiom/receipts';
 
 export default withPaxiomReceipt(paidHandler, {
@@ -130,8 +130,8 @@ npx --yes --package=@paxiom/receipts paxiom-receipt-mcp</pre>
           <tr><td><span class="method">POST</span></td><td><code>/v1/guard/inspect</code></td><td>Bearer ($0.0005) / x402 ($0.005)</td><td>AMD SEV-SNP Retraction-Manifold Confinement (<code>paxiom.retraction-manifold.v1</code>, DOI <a href="https://doi.org/10.5281/zenodo.25438027" target="_blank" rel="noopener noreferrer">10.5281/zenodo.25438027</a>): fixed-point idempotent multi-turn <code>retractedMessages</code>, RFC 8259 duplicate/case-aliased key rejection, JCS <code>retractedToolCalls</code>, and Ed25519 clearance receipt.</td></tr>
           <tr><td><span class="method">GET</span></td><td><code>/v1/x402/enclave/public-key</code></td><td>Free</td><td>Signed ephemeral X25519 enclave sealing key + 1,184-byte AMD SEV-SNP VMPL0 report + AWS NitroTPM PCR4 measured-boot attestation.</td></tr>
           <tr><td><span class="method">POST</span></td><td><code>/v1/receipt/verify</code></td><td>Free</td><td>Stateless offline receipt verification returning a 16-state verdict and per-check breakdown.</td></tr>
-          <tr><td><span class="method">POST</span></td><td><code>/v1/receipt/verify-live</code></td><td>Free (60/min)</td><td>Verifies Base Mainnet / Sepolia USDC Transfer logs via JSON-RPC and returns a counter-signed Payment-Receipt.</td></tr>
-          <tr><td><span class="method">POST</span></td><td><code>/v1/x402/preflight</code></td><td>Free (30/min)</td><td>SSRF-hardened pre-payment seller scan checking canonical Base USDC asset, EIP-712 domain, payTo, and published keys.</td></tr>
+          <tr><td><span class="method">POST</span></td><td><code>/v1/receipt/verify-live</code></td><td>Free (60/min)</td><td>Verifies Ethereum, Base, Arbitrum, Optimism &amp; Polygon (+ Sepolia) canonical USDC Transfer logs via JSON-RPC and returns a counter-signed Payment-Receipt.</td></tr>
+          <tr><td><span class="method">POST</span></td><td><code>/v1/x402/preflight</code></td><td>Free (30/min)</td><td>SSRF-hardened pre-payment seller scan checking canonical Circle USDC asset across 8 EVM networks, EIP-712 domain, payTo, and published keys.</td></tr>
           <tr><td><span class="method">GET</span></td><td><code>/v1/ratings/summary</code></td><td>Free</td><td>Empirical summary of 247.8M settled historical x402 transactions across 3,925 domains.</td></tr>
           <tr><td><span class="method">GET</span></td><td><code>/v1/ratings/leaderboard</code></td><td>Free</td><td>Sybil-filtered x402 seller ratings ranked by organic payer diversity and verified delivery.</td></tr>
           <tr><td><span class="method">GET</span></td><td><code>/.well-known/x402-keys.json</code></td><td>Free</td><td>Published Ed25519 verifier and attester public keys (mirrored at <code>/.well-known/paxiom-keys.json</code>).</td></tr>
@@ -146,7 +146,7 @@ npx --yes --package=@paxiom/receipts paxiom-receipt-mcp</pre>
     <ul>
       <li><code>POST /v1/receipt/verify</code> is strictly offline: it makes zero RPC calls and reports unverified transaction hashes as <code>settlement_claimed_not_checked</code>.</li>
       <li>Passing <code>expectedIssuerPublicKeys</code> (from <code>/.well-known/x402-keys.json</code>) and <code>expectedPayTo</code> rejects key substitution with <code>unauthorized_issuer</code>.</li>
-      <li><code>POST /v1/receipt/verify-live</code> verifies canonical Base Mainnet (<code>eip155:8453</code>) and Base Sepolia (<code>eip155:84532</code>) USDC Transfer logs directly against JSON-RPC with automatic failover.</li>
+      <li><code>POST /v1/receipt/verify-live</code> verifies canonical Circle USDC Transfer logs on Ethereum (<code>eip155:1</code>), Ethereum Sepolia (<code>eip155:11155111</code>), Base (<code>eip155:8453</code>), Base Sepolia (<code>eip155:84532</code>), Arbitrum (<code>eip155:42161</code> / <code>eip155:421614</code>), Optimism (<code>eip155:10</code>), and Polygon (<code>eip155:137</code>) with automatic multi-RPC failover.</li>
       <li>Ratings verdicts report factual cryptographic and onchain observations; Paxiom assumes zero counterparty solvency warranty.</li>
     </ul>
   </section>

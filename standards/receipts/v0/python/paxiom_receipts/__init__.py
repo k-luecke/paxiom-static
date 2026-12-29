@@ -110,6 +110,7 @@ from .proofs import (
     verify_root_attestation,
     verify_storage_proof,
     verify_usdc_settlement_proof,
+    verify_wallet_tx_receipt,
 )
 from .verify import RECEIPT_VERSION, explain, verify_from_files, verify_receipt
 from .witness import (
@@ -125,7 +126,7 @@ from .witness import (
     verify_delivery_witness,
 )
 
-__version__ = "0.9.9"
+__version__ = "0.9.10"
 
 __all__ = [
     "__version__",
@@ -233,6 +234,7 @@ __all__ = [
     "build_receipt_trie_proof",
     "verify_evm_receipt_proof",
     "verify_usdc_settlement_proof",
+    "verify_wallet_tx_receipt",
     "root_attestation_signing_bytes",
     "validate_root_attestation_structure",
     "issue_root_attestation",

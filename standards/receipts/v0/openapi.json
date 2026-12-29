@@ -2,9 +2,9 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Paxiom Receipt Verifier",
-    "version": "0.9.9",
+    "version": "0.9.10",
     "x-status": "live",
-    "description": "Free public reference verifier, counter-attestation utility, rolling trust attestation & bonded seller directory, and x402 pre-payment readiness scanner for paxiom.receipt.v0 and paxiom.attestation.v0 \u2014 open MIT proof-bound Ed25519 delivery receipts and pre-payment seller trust badges for x402-paid and agentic APIs.\n\n- **Free offline verification (`POST /v1/receipt/verify`):** verifies receipt structure, Ed25519 signature over canonical JSON, signer authorization (`expectedIssuerPublicKeys` / `expectedPayTo`), `jcs-sha256` or `raw-sha256` output-hash binding, and honest settlement/evidence status with zero RPC calls (`settlement_claimed_not_checked` is never reported as `verified`).\n- **Free rate-limited live on-chain settlement verification (`POST /v1/receipt/verify-live`):** verifies canonical Base Mainnet (`eip155:8453`) and Base Sepolia (`eip155:84532`) USDC `Transfer` logs via multi-RPC failover and emits an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`).\n- **Free rate-limited pre-payment seller readiness scan (`POST /v1/x402/preflight`):** SSRF-hardened preflight scanner that probes an untrusted x402 endpoint before payment, verifying canonical Circle USDC asset address, EIP-712 domain parameters, `payTo` manifest consistency, and `Payment-Receipt` / `X-Paxiom-Receipt` readiness.\n- **Rolling Trust Attestations, Bonded Seller Recourse & Public Directory (`POST /v1/attestation/renew`, `POST /v1/reputation/fraud-proof`, `GET /v1/reputation`, `GET /v1/reputation/leaderboard`, `GET /v1/bonds/status`, `POST /v1/bonds/sync`, `GET /v1/directory/feed`, `GET /v1/badge.svg`):** short-lived `paxiom.attestation.v0` seller trust badges verifiable offline in `<0.4 ms` against `PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS`, public authority-attested seller reputation summaries (`tier`, `organicScore`, `fulfillmentBps`, `bondedMaxPerCallAtomic`), signed EIP-712 `RefundVoucherV0` recourse on verified delivery fraud against bonded sellers, ecosystem catalog feeds, and live SVG status shields.",
+    "description": "Free public reference verifier, counter-attestation utility, rolling trust attestation & bonded seller directory, and x402 pre-payment readiness scanner for paxiom.receipt.v0 and paxiom.attestation.v0 \u2014 open MIT proof-bound Ed25519 delivery receipts and pre-payment seller trust badges for x402-paid and agentic APIs.\n\n- **Free offline verification (`POST /v1/receipt/verify`):** verifies receipt structure, Ed25519 signature over canonical JSON, signer authorization (`expectedIssuerPublicKeys` / `expectedPayTo`), `jcs-sha256` or `raw-sha256` output-hash binding, and honest settlement/evidence status with zero RPC calls (`settlement_claimed_not_checked` is never reported as `verified`).\n- **Free rate-limited live on-chain settlement verification (`POST /v1/receipt/verify-live`):** verifies canonical Circle USDC `Transfer` logs across Ethereum (`eip155:1`), Ethereum Sepolia (`eip155:11155111`), Base (`eip155:8453`), Base Sepolia (`eip155:84532`), Arbitrum (`eip155:42161` / `eip155:421614`), Optimism (`eip155:10`), and Polygon (`eip155:137`) via multi-RPC failover and emits an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`).\n- **Free rate-limited pre-payment seller readiness scan (`POST /v1/x402/preflight`):** SSRF-hardened preflight scanner that probes an untrusted x402 endpoint before payment, verifying canonical Circle USDC asset address, EIP-712 domain parameters, `payTo` manifest consistency, and `Payment-Receipt` / `X-Paxiom-Receipt` readiness.\n- **Rolling Trust Attestations, Bonded Seller Recourse & Public Directory (`POST /v1/attestation/renew`, `POST /v1/reputation/fraud-proof`, `GET /v1/reputation`, `GET /v1/reputation/leaderboard`, `GET /v1/bonds/status`, `POST /v1/bonds/sync`, `GET /v1/directory/feed`, `GET /v1/badge.svg`):** short-lived `paxiom.attestation.v0` seller trust badges verifiable offline in `<0.4 ms` against `PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS`, public authority-attested seller reputation summaries (`tier`, `organicScore`, `fulfillmentBps`, `bondedMaxPerCallAtomic`), signed EIP-712 `RefundVoucherV0` recourse on verified delivery fraud against bonded sellers, ecosystem catalog feeds, and live SVG status shields.",
     "contact": {
       "name": "Paxiom",
       "url": "https://paxiom.org"
@@ -130,7 +130,7 @@
                 "example": {
                   "ok": true,
                   "service": "paxiom-receipt-verifier",
-                  "version": "0.9.9"
+                  "version": "0.9.10"
                 }
               }
             }
@@ -269,8 +269,8 @@
     },
     "/v1/receipt/verify-live": {
       "post": {
-        "summary": "Verify receipt + live Base/Base-Sepolia USDC Transfer log settlement (free, rate-limited)",
-        "description": "Performs offline receipt verification and independently verifies the Base or Base Sepolia USDC Transfer log against JSON-RPC, optionally returning an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`). Free public reference endpoint protected by per-IP burst rate limiting.",
+        "summary": "Verify receipt + live multi-chain EVM USDC Transfer log settlement (free, rate-limited)",
+        "description": "Performs offline receipt verification and independently verifies canonical Circle USDC Transfer logs on Ethereum (eip155:1), Ethereum Sepolia (eip155:11155111), Base (eip155:8453), Base Sepolia (eip155:84532), Arbitrum (eip155:42161 / eip155:421614), Optimism (eip155:10), or Polygon (eip155:137) via JSON-RPC, optionally returning an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`).",
         "operationId": "verifyReceiptLive",
         "requestBody": {
           "required": true,
@@ -300,6 +300,14 @@
                   "counterAttest": {
                     "type": "boolean",
                     "description": "When true (default) and a signing key is configured on the host, emits a counter-attested receipt on verified settlement."
+                  },
+                  "expectedPayer": {
+                    "type": "string",
+                    "description": "Optional expected 0x payer wallet address for the on-chain USDC Transfer log."
+                  },
+                  "includeSettlementProof": {
+                    "type": "boolean",
+                    "description": "When true, requests an opportunistic offline evm_receipt_trie_v0 Merkle-Patricia proof alongside the live check."
                   }
                 }
               }
@@ -335,7 +343,7 @@
     "/v1/x402/preflight": {
       "post": {
         "summary": "SSRF-hardened pre-payment x402 seller readiness & canonical USDC check (free, rate-limited)",
-        "description": "Probes an untrusted https:// x402 endpoint before an agent signs an EIP-3009 payment. Validates public DNS/IP ranges, inspects the 402 PaymentRequirements challenge and /.well-known/x402.json, verifies canonical Base / Base Sepolia USDC token address and EIP-712 domain, detects payTo bait-and-switch, checks Payment-Receipt / X-Paxiom-Receipt and /.well-known/x402-keys.json support, and signs the report.",
+        "description": "Probes an untrusted https:// x402 endpoint before an agent signs an EIP-3009 payment. Validates public DNS/IP ranges, inspects the 402 PaymentRequirements challenge and /.well-known/x402.json, verifies canonical Circle USDC token address across 8 supported EVM networks (Ethereum, Base, Arbitrum, Optimism, Polygon, and Sepolia testnets) and EIP-712 domain, detects payTo bait-and-switch, checks Payment-Receipt / X-Paxiom-Receipt and /.well-known/x402-keys.json support, and signs the report.",
         "operationId": "x402Preflight",
         "requestBody": {
           "required": true,
@@ -367,7 +375,7 @@
                   },
                   "expectedNetwork": {
                     "type": "string",
-                    "description": "Optional expected network (base, eip155:8453, base-sepolia, or eip155:84532)."
+                    "description": "Optional expected CAIP-2 or short network identifier (eip155:1, ethereum, eip155:11155111, sepolia, eip155:8453, base, eip155:84532, base-sepolia, eip155:42161, arbitrum, eip155:421614, arbitrum-sepolia, eip155:10, optimism, eip155:137, or polygon)."
                   }
                 }
               }
@@ -446,13 +454,27 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["tokenIn", "tokenOut", "amountInAtomic"],
+                "required": [
+                  "tokenIn",
+                  "tokenOut",
+                  "amountInAtomic"
+                ],
                 "properties": {
-                  "tokenIn": { "type": "string" },
-                  "tokenOut": { "type": "string" },
-                  "amountInAtomic": { "type": "string" },
-                  "target": { "type": "string" },
-                  "calldata": { "type": "string" }
+                  "tokenIn": {
+                    "type": "string"
+                  },
+                  "tokenOut": {
+                    "type": "string"
+                  },
+                  "amountInAtomic": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "calldata": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -493,7 +515,13 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "pack": { "type": "string", "enum": ["credits_5", "credits_25"] }
+                  "pack": {
+                    "type": "string",
+                    "enum": [
+                      "credits_5",
+                      "credits_25"
+                    ]
+                  }
                 }
               }
             }
@@ -605,7 +633,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["origin", "payTo"],
+                "required": [
+                  "origin",
+                  "payTo"
+                ],
                 "properties": {
                   "origin": {
                     "type": "string",
@@ -618,7 +649,9 @@
                   "networks": {
                     "type": "array",
                     "minItems": 1,
-                    "items": { "type": "string" },
+                    "items": {
+                      "type": "string"
+                    },
                     "description": "Supported CAIP-2 payment networks (e.g. [\"eip155:8453\"])."
                   },
                   "keyId": {
@@ -651,22 +684,36 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "attestation": { "$ref": "#/components/schemas/TrustAttestationV0" },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "attestation": {
+                      "$ref": "#/components/schemas/TrustAttestationV0"
+                    },
                     "attestationHeader": {
                       "type": "string",
                       "description": "Unpadded base64url-encoded paxiom.attestation.v0 token ready for X-Paxiom-Attestation, PaymentRequired.extensions[\"delivery-receipt\"].attestation, WWW-Authenticate: Payment paxiom_attestation, or MCP _meta.paxiom.attestation."
                     },
-                    "reputation": { "$ref": "#/components/schemas/SellerReputationSummary" }
+                    "reputation": {
+                      "$ref": "#/components/schemas/SellerReputationSummary"
+                    }
                   }
                 }
               }
             }
           },
-          "400": { "description": "Invalid origin, payTo, or renewal proof parameters." },
-          "401": { "description": "Seller origin key proof failed verification." },
-          "429": { "description": "Per-IP rate limit exceeded." },
-          "503": { "description": "Attestation authority signing is not enabled on this host." }
+          "400": {
+            "description": "Invalid origin, payTo, or renewal proof parameters."
+          },
+          "401": {
+            "description": "Seller origin key proof failed verification."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded."
+          },
+          "503": {
+            "description": "Attestation authority signing is not enabled on this host."
+          }
         }
       }
     },
@@ -681,7 +728,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["url"],
+                "required": [
+                  "url"
+                ],
                 "properties": {
                   "url": {
                     "type": "string",
@@ -689,17 +738,25 @@
                   },
                   "method": {
                     "type": "string",
-                    "enum": ["GET", "POST"],
+                    "enum": [
+                      "GET",
+                      "POST"
+                    ],
                     "default": "GET",
                     "description": "HTTP method to relay (GET or POST)."
                   },
                   "headers": {
                     "type": "object",
-                    "additionalProperties": { "type": "string" },
+                    "additionalProperties": {
+                      "type": "string"
+                    },
                     "description": "Forwarded request headers (strictly allow-listed to payment-signature, x-payment, content-type, accept, authorization)."
                   },
                   "bodyBase64": {
-                    "type": ["string", "null"],
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "description": "Optional base64-encoded request body bytes for POST requests (<= 256 KiB), or null."
                   }
                 }
@@ -714,17 +771,34 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": ["ok", "response", "witnessToken", "witness"],
+                  "required": [
+                    "ok",
+                    "response",
+                    "witnessToken",
+                    "witness"
+                  ],
                   "properties": {
-                    "ok": { "type": "boolean" },
+                    "ok": {
+                      "type": "boolean"
+                    },
                     "response": {
                       "type": "object",
-                      "required": ["status", "headers", "bodyBase64"],
+                      "required": [
+                        "status",
+                        "headers",
+                        "bodyBase64"
+                      ],
                       "properties": {
-                        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                        "status": {
+                          "type": "integer",
+                          "minimum": 100,
+                          "maximum": 599
+                        },
                         "headers": {
                           "type": "object",
-                          "additionalProperties": { "type": "string" }
+                          "additionalProperties": {
+                            "type": "string"
+                          }
                         },
                         "bodyBase64": {
                           "type": "string",
@@ -736,18 +810,32 @@
                       "type": "string",
                       "description": "Unpadded base64url-encoded paxiom.witness.v0 JSON token ready for submitFraudProof."
                     },
-                    "witness": { "$ref": "#/components/schemas/DeliveryWitnessV0" }
+                    "witness": {
+                      "$ref": "#/components/schemas/DeliveryWitnessV0"
+                    }
                   }
                 }
               }
             }
           },
-          "400": { "description": "Invalid URL, method, headers, base64 body, or SSRF-blocked target." },
-          "404": { "description": "Delivery witness relay is not enabled on this host." },
-          "413": { "description": "Request body exceeds 256 KiB." },
-          "429": { "description": "Per-IP rate limit exceeded (RATE_LIMIT_WITNESS_PER_MIN, default 60/min)." },
-          "502": { "description": "Upstream seller unreachable, redirected, or returned > 256 KiB body." },
-          "504": { "description": "Upstream seller request timed out (20s)." }
+          "400": {
+            "description": "Invalid URL, method, headers, base64 body, or SSRF-blocked target."
+          },
+          "404": {
+            "description": "Delivery witness relay is not enabled on this host."
+          },
+          "413": {
+            "description": "Request body exceeds 256 KiB."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded (RATE_LIMIT_WITNESS_PER_MIN, default 60/min)."
+          },
+          "502": {
+            "description": "Upstream seller unreachable, redirected, or returned > 256 KiB body."
+          },
+          "504": {
+            "description": "Upstream seller request timed out (20s)."
+          }
         }
       }
     },
@@ -811,17 +899,34 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "accepted": { "type": "boolean" },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "accepted": {
+                      "type": "boolean"
+                    },
                     "slashed": {
                       "type": "boolean",
                       "description": "True when verified witnessed delivery fraud or seller self-contradiction triggered slashing."
                     },
-                    "code": { "type": "string" },
-                    "reasonCode": { "type": "string" },
-                    "voucherSkippedReason": { "type": ["string", "null"] },
-                    "refundVoucher": { "$ref": "#/components/schemas/RefundVoucherV0" },
-                    "reputation": { "$ref": "#/components/schemas/SellerReputationSummary" }
+                    "code": {
+                      "type": "string"
+                    },
+                    "reasonCode": {
+                      "type": "string"
+                    },
+                    "voucherSkippedReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "refundVoucher": {
+                      "$ref": "#/components/schemas/RefundVoucherV0"
+                    },
+                    "reputation": {
+                      "$ref": "#/components/schemas/SellerReputationSummary"
+                    }
                   }
                 }
               }
@@ -834,19 +939,38 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "slashed": { "type": "boolean", "example": false },
-                    "disputeRecorded": { "type": "boolean", "example": true },
-                    "reasonCode": { "type": "string", "example": "unwitnessed_output_mismatch" },
-                    "refundVoucher": { "type": "null" }
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "slashed": {
+                      "type": "boolean",
+                      "example": false
+                    },
+                    "disputeRecorded": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "reasonCode": {
+                      "type": "string",
+                      "example": "unwitnessed_output_mismatch"
+                    },
+                    "refundVoucher": {
+                      "type": "null"
+                    }
                   }
                 }
               }
             }
           },
-          "400": { "description": "Malformed or cryptographically unverifiable fraud proof." },
-          "422": { "description": "Invalid/untrusted/expired/replayed witnessToken or buyerRecipient differs from receipt.payload.payment.payer." },
-          "429": { "description": "Per-IP rate limit exceeded." }
+          "400": {
+            "description": "Malformed or cryptographically unverifiable fraud proof."
+          },
+          "422": {
+            "description": "Invalid/untrusted/expired/replayed witnessToken or buyerRecipient differs from receipt.payload.payment.payer."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded."
+          }
         }
       }
     },
@@ -860,21 +984,27 @@
             "name": "origin",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Canonical https:// seller origin (e.g. https://api.seller.example)."
           },
           {
             "name": "payTo",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Seller payTo recipient address (0x EVM or Solana base58)."
           },
           {
             "name": "network",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Optional CAIP-2 network filter (e.g. eip155:8453)."
           }
         ],
@@ -886,16 +1016,26 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "seller": { "$ref": "#/components/schemas/SellerReputationSummary" },
-                    "attestation": { "$ref": "#/components/schemas/TrustAttestationV0" }
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "seller": {
+                      "$ref": "#/components/schemas/SellerReputationSummary"
+                    },
+                    "attestation": {
+                      "$ref": "#/components/schemas/TrustAttestationV0"
+                    }
                   }
                 }
               }
             }
           },
-          "400": { "description": "Missing or invalid origin/payTo query parameter." },
-          "429": { "description": "Per-IP rate limit exceeded." }
+          "400": {
+            "description": "Missing or invalid origin/payTo query parameter."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded."
+          }
         }
       }
     },
@@ -909,7 +1049,9 @@
             "name": "network",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Optional CAIP-2 network filter (e.g. eip155:8453)."
           },
           {
@@ -918,7 +1060,11 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["unverified", "verified", "bonded"]
+              "enum": [
+                "unverified",
+                "verified",
+                "bonded"
+              ]
             },
             "description": "Optional seller trust tier filter."
           },
@@ -943,18 +1089,27 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "updatedAt": { "type": "string", "format": "date-time" },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
                     "sellers": {
                       "type": "array",
-                      "items": { "$ref": "#/components/schemas/SellerReputationSummary" }
+                      "items": {
+                        "$ref": "#/components/schemas/SellerReputationSummary"
+                      }
                     }
                   }
                 }
               }
             }
           },
-          "429": { "description": "Per-IP rate limit exceeded." }
+          "429": {
+            "description": "Per-IP rate limit exceeded."
+          }
         }
       }
     },
@@ -968,21 +1123,27 @@
             "name": "origin",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Canonical https:// seller origin (e.g. https://api.seller.example)."
           },
           {
             "name": "payTo",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Seller payTo recipient address (0x EVM hex)."
           },
           {
             "name": "network",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Optional CAIP-2 network filter (e.g. eip155:8453)."
           }
         ],
@@ -994,13 +1155,27 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "origin": { "type": "string", "nullable": true },
-                    "payTo": { "type": "string", "nullable": true },
-                    "bonded": { "type": "boolean" },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "origin": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "payTo": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "bonded": {
+                      "type": "boolean"
+                    },
                     "tier": {
                       "type": "string",
-                      "enum": ["unverified", "verified", "bonded"]
+                      "enum": [
+                        "unverified",
+                        "verified",
+                        "bonded"
+                      ]
                     },
                     "bondedMaxPerCallAtomic": {
                       "type": "string",
@@ -1010,16 +1185,29 @@
                       "type": "string",
                       "pattern": "^[0-9]+$"
                     },
-                    "chainId": { "type": "integer", "nullable": true },
-                    "vaultAddress": { "type": "string", "nullable": true },
-                    "updatedAt": { "type": "string", "format": "date-time" }
+                    "chainId": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "vaultAddress": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
                   }
                 }
               }
             }
           },
-          "400": { "description": "Missing or invalid origin/payTo query parameter." },
-          "429": { "description": "Per-IP rate limit exceeded." }
+          "400": {
+            "description": "Missing or invalid origin/payTo query parameter."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded."
+          }
         }
       }
     },
@@ -1064,18 +1252,33 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "bonded": { "type": "boolean" },
-                    "bondedMaxPerCallAtomic": { "type": "string", "pattern": "^[0-9]+$" },
-                    "reputation": { "$ref": "#/components/schemas/SellerReputationSummary" }
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "bonded": {
+                      "type": "boolean"
+                    },
+                    "bondedMaxPerCallAtomic": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$"
+                    },
+                    "reputation": {
+                      "$ref": "#/components/schemas/SellerReputationSummary"
+                    }
                   }
                 }
               }
             }
           },
-          "400": { "description": "Invalid origin or payTo parameter." },
-          "429": { "description": "Per-IP rate limit exceeded." },
-          "503": { "description": "Live bond synchronization is not enabled on this host." }
+          "400": {
+            "description": "Invalid origin or payTo parameter."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded."
+          },
+          "503": {
+            "description": "Live bond synchronization is not enabled on this host."
+          }
         }
       }
     },
@@ -1091,7 +1294,12 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["paxiom", "x402", "mcp", "oasf"],
+              "enum": [
+                "paxiom",
+                "x402",
+                "mcp",
+                "oasf"
+              ],
               "default": "paxiom"
             },
             "description": "Catalog projection format."
@@ -1102,7 +1310,11 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["unverified", "verified", "bonded"]
+              "enum": [
+                "unverified",
+                "verified",
+                "bonded"
+              ]
             },
             "description": "Optional seller trust tier filter."
           },
@@ -1110,7 +1322,9 @@
             "name": "network",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Optional CAIP-2 network filter (e.g. eip155:8453)."
           },
           {
@@ -1134,20 +1348,33 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "format": { "type": "string" },
-                    "updatedAt": { "type": "string", "format": "date-time" },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "format": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
                     "items": {
                       "type": "array",
-                      "items": { "type": "object" }
+                      "items": {
+                        "type": "object"
+                      }
                     }
                   }
                 }
               }
             }
           },
-          "400": { "description": "Unsupported catalog format or query filter." },
-          "429": { "description": "Per-IP rate limit exceeded." }
+          "400": {
+            "description": "Unsupported catalog format or query filter."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded."
+          }
         }
       }
     },
@@ -1161,14 +1388,18 @@
             "name": "origin",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Canonical https:// seller origin (e.g. https://api.seller.example)."
           },
           {
             "name": "payTo",
             "in": "query",
             "required": false,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Optional seller payTo recipient address."
           },
           {
@@ -1177,7 +1408,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["flat", "pill"],
+              "enum": [
+                "flat",
+                "pill"
+              ],
               "default": "flat"
             },
             "description": "Visual badge style."
@@ -1194,8 +1428,12 @@
               }
             }
           },
-          "400": { "description": "Missing or invalid origin/payTo query parameter." },
-          "429": { "description": "Per-IP rate limit exceeded." }
+          "400": {
+            "description": "Missing or invalid origin/payTo query parameter."
+          },
+          "429": {
+            "description": "Per-IP rate limit exceeded."
+          }
         }
       }
     }
@@ -1267,6 +1505,14 @@
               "type": "string"
             },
             "description": "Optional Ed25519 public keys trusted to assert settlement.checkedByVerifier=true."
+          },
+          "expectedPayer": {
+            "type": "string",
+            "description": "Optional expected 0x payer wallet address."
+          },
+          "trustedTxReceipt": {
+            "type": "object",
+            "description": "Optional caller-trusted EVM JSON-RPC eth_getTransactionReceipt object (e.g. from the paying wallet's own RPC) to verify status === 0x1 and canonical USDC Transfer(payer, payTo, >= amountAtomic) logs offline."
           }
         }
       },
@@ -1348,11 +1594,17 @@
         "type": "object",
         "description": "Short-lived Ed25519 seller delivery & reputation certificate (paxiom.attestation.v0) verifiable offline in <0.4 ms against trustedAttesterPublicKeys. See standards/receipts/v0/paxiom.attestation.v0.schema.json.",
         "additionalProperties": false,
-        "required": ["attestationVersion", "payload", "signature"],
+        "required": [
+          "attestationVersion",
+          "payload",
+          "signature"
+        ],
         "properties": {
           "attestationVersion": {
             "type": "string",
-            "enum": ["paxiom.attestation.v0"]
+            "enum": [
+              "paxiom.attestation.v0"
+            ]
           },
           "payload": {
             "type": "object",
@@ -1372,7 +1624,10 @@
               "expiresAt"
             ],
             "properties": {
-              "attestationId": { "type": "string", "minLength": 1 },
+              "attestationId": {
+                "type": "string",
+                "minLength": 1
+              },
               "origin": {
                 "type": "string",
                 "minLength": 8,
@@ -1386,16 +1641,29 @@
               "networks": {
                 "type": "array",
                 "minItems": 1,
-                "items": { "type": "string", "minLength": 1 },
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "description": "Supported CAIP-2 network identifiers."
               },
               "tier": {
                 "type": "string",
-                "enum": ["unverified", "verified", "bonded"],
+                "enum": [
+                  "unverified",
+                  "verified",
+                  "bonded"
+                ],
                 "description": "Opaque authority-attested seller trust tier."
               },
-              "verifiedDeliveries30d": { "type": "integer", "minimum": 0 },
-              "uniquePayers30d": { "type": "integer", "minimum": 0 },
+              "verifiedDeliveries30d": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "uniquePayers30d": {
+                "type": "integer",
+                "minimum": 0
+              },
               "organicScore": {
                 "type": "integer",
                 "minimum": 0,
@@ -1413,16 +1681,34 @@
                 "pattern": "^[0-9]+$",
                 "description": "Authority-attested per-call bond cap in atomic units (\"0\" when unbonded)."
               },
-              "issuedAt": { "type": "string", "format": "date-time" },
-              "expiresAt": { "type": "string", "format": "date-time" },
+              "issuedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
               "attester": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["name", "keyId"],
+                "required": [
+                  "name",
+                  "keyId"
+                ],
                 "properties": {
-                  "name": { "type": "string", "minLength": 1 },
-                  "uri": { "type": "string", "minLength": 1 },
-                  "keyId": { "type": "string", "minLength": 1 }
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "uri": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "keyId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               }
             }
@@ -1430,12 +1716,31 @@
           "signature": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["algorithm", "keyId", "publicKey", "value"],
+            "required": [
+              "algorithm",
+              "keyId",
+              "publicKey",
+              "value"
+            ],
             "properties": {
-              "algorithm": { "type": "string", "enum": ["ed25519"] },
-              "keyId": { "type": "string", "minLength": 1 },
-              "publicKey": { "type": "string", "minLength": 40 },
-              "value": { "type": "string", "minLength": 80 }
+              "algorithm": {
+                "type": "string",
+                "enum": [
+                  "ed25519"
+                ]
+              },
+              "keyId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "publicKey": {
+                "type": "string",
+                "minLength": 40
+              },
+              "value": {
+                "type": "string",
+                "minLength": 80
+              }
             }
           }
         }
@@ -1464,12 +1769,18 @@
           },
           "networks": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "description": "Observed or attested CAIP-2 payment networks."
           },
           "tier": {
             "type": "string",
-            "enum": ["unverified", "verified", "bonded"],
+            "enum": [
+              "unverified",
+              "verified",
+              "bonded"
+            ],
             "description": "Opaque authority-attested seller trust tier."
           },
           "verifiedDeliveries30d": {
@@ -1571,28 +1882,63 @@
         "type": "object",
         "description": "Ed25519-signed delivery witness attestation (paxiom.witness.v0) issued by POST /v1/witness/relay binding HTTP request metadata, raw delivered response bytes digest, and seller receiptHash.",
         "additionalProperties": false,
-        "required": ["witnessVersion", "payload", "signature"],
+        "required": [
+          "witnessVersion",
+          "payload",
+          "signature"
+        ],
         "properties": {
           "witnessVersion": {
             "type": "string",
-            "enum": ["paxiom.witness.v0"]
+            "enum": [
+              "paxiom.witness.v0"
+            ]
           },
           "payload": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["witnessId", "observedAt", "request", "response", "receiptHash", "witness"],
+            "required": [
+              "witnessId",
+              "observedAt",
+              "request",
+              "response",
+              "receiptHash",
+              "witness"
+            ],
             "properties": {
-              "witnessId": { "type": "string", "minLength": 1 },
-              "observedAt": { "type": "string", "format": "date-time" },
+              "witnessId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "observedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
               "request": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["method", "url", "requestBodySha256"],
+                "required": [
+                  "method",
+                  "url",
+                  "requestBodySha256"
+                ],
                 "properties": {
-                  "method": { "type": "string", "enum": ["GET", "POST"] },
-                  "url": { "type": "string", "minLength": 8 },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "GET",
+                      "POST"
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 8
+                  },
                   "requestBodySha256": {
-                    "type": ["string", "null"],
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "pattern": "^0x[0-9a-f]{64}$"
                   }
                 }
@@ -1600,26 +1946,61 @@
               "response": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["status", "contentType", "byteLength", "bodySha256"],
+                "required": [
+                  "status",
+                  "contentType",
+                  "byteLength",
+                  "bodySha256"
+                ],
                 "properties": {
-                  "status": { "type": "integer", "minimum": 100, "maximum": 599 },
-                  "contentType": { "type": ["string", "null"] },
-                  "byteLength": { "type": "integer", "minimum": 0 },
-                  "bodySha256": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" }
+                  "status": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 599
+                  },
+                  "contentType": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "byteLength": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "bodySha256": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  }
                 }
               },
               "receiptHash": {
-                "type": ["string", "null"],
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "pattern": "^0x[0-9a-f]{64}$"
               },
               "witness": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["name", "keyId"],
+                "required": [
+                  "name",
+                  "keyId"
+                ],
                 "properties": {
-                  "name": { "type": "string", "minLength": 1 },
-                  "uri": { "type": "string", "minLength": 1 },
-                  "keyId": { "type": "string", "minLength": 1 }
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "uri": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "keyId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               }
             }
@@ -1627,12 +2008,31 @@
           "signature": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["algorithm", "keyId", "publicKey", "value"],
+            "required": [
+              "algorithm",
+              "keyId",
+              "publicKey",
+              "value"
+            ],
             "properties": {
-              "algorithm": { "type": "string", "enum": ["ed25519"] },
-              "keyId": { "type": "string", "minLength": 1 },
-              "publicKey": { "type": "string", "minLength": 40 },
-              "value": { "type": "string", "minLength": 80 }
+              "algorithm": {
+                "type": "string",
+                "enum": [
+                  "ed25519"
+                ]
+              },
+              "keyId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "publicKey": {
+                "type": "string",
+                "minLength": 40
+              },
+              "value": {
+                "type": "string",
+                "minLength": 80
+              }
             }
           }
         }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Paxiom | Trust States &amp; Precedence (paxiom.receipt.v0)</title>
-<meta name="description" content="All sixteen deterministic trust states and top-to-bottom offline evaluation precedence for paxiom.receipt.v0 (v0.9.9) verifiers.">
+<meta name="description" content="All sixteen deterministic trust states and top-to-bottom offline evaluation precedence for paxiom.receipt.v0 (v0.9.10) verifiers.">
 <meta property="og:title" content="Paxiom | Trust States &amp; Precedence (paxiom.receipt.v0)">
 <meta property="og:description" content="Sixteen deterministic verification verdicts and strict top-to-bottom precedence order separating verified cryptographic facts from unconfirmed claims.">
 <meta property="og:url" content="https://paxiom.org/trust-states.html">
@@ -106,7 +106,7 @@ footer a { color: var(--muted); }
 </header>
 <main class="wrap">
   <section class="intro">
-    <div class="eyebrow">paxiom.receipt.v0 (v0.9.9) &middot; Deterministic Verdict Specification</div>
+    <div class="eyebrow">paxiom.receipt.v0 (v0.9.10) &middot; Deterministic Verdict Specification</div>
     <h1>Sixteen deterministic verdicts with strict top-to-bottom precedence.</h1>
     <p>A conforming <code>paxiom.receipt.v0</code> verifier consumes a receipt (and, where supplied, the delivered output and expected seller keys) and emits <strong>exactly one</strong> trust state plus a structured per-check breakdown. Trust states enforce the verification boundary: they separate what was independently verified from what was merely claimed.</p>
     <div class="quick-links">
@@ -163,7 +163,7 @@ footer a { color: var(--muted); }
       <li>Otherwise &rarr; <strong><code>verified</code></strong>.</li>
     </ol>
     <div class="note-bar">
-      <strong>Counter-Attestation Upgrade:</strong> Calling the free public reference endpoint <code>POST https://api.paxiom.org/v1/receipt/verify-live</code> verifies canonical Base USDC <code>Transfer</code> event logs directly on-chain and returns a counter-signed <code>Payment-Receipt</code> verifiable offline when the published verifier key (<code>/.well-known/x402-keys.json</code>) is passed in <code>trustedVerifierPublicKeys</code>.
+      <strong>Settlement Upgrade Paths (Paying Wallet vs. Third-Party Counter-Attestation):</strong> A paying wallet that broadcast the transaction itself can pass its own JSON-RPC <code>eth_getTransactionReceipt</code> object as <code>trustedTxReceipt</code> in <code>verifyReceipt()</code> to verify canonical USDC <code>Transfer(payer, payTo, &gt;= amountAtomic)</code> logs locally for its first-party UI. For portable third-party verification, <code>POST https://api.paxiom.org/v1/receipt/verify-live</code> verifies canonical USDC logs across Ethereum (<code>eip155:1</code>), Base (<code>eip155:8453</code>), Arbitrum, Optimism, Polygon, and Sepolia testnets and returns a counter-signed <code>Payment-Receipt</code> verifiable offline against <code>trustedVerifierPublicKeys</code>.
     </div>
   </section>
 

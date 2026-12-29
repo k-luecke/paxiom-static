@@ -8,7 +8,7 @@ const { canonicalize, signingInputBytes, signingInput, MAX_DEPTH } = require('./
 const { RECEIPT_VERSION, RECEIPT_SCHEMA, normalizePayToId, validateReceiptSchema } = require('./schema.cjs');
 const { isByteArray, asUint8Array, utf8ToBytes, bytesToUtf8, bytesToHex, hexToBytes, concatBytes, bytesToBase64, base64ToBytes, strictDecodeBase64Bytes, bytesToBase64Url, base64UrlToBytes, decodeFlexibleBase64JsonObject } = require('./bytes.cjs');
 const { explain } = require('./explain.cjs');
-const { ALLOWED_FINALITY_TIERS, verifyRootAttestation, evaluateReceiptOfflineProofsSync } = require('./proofs.cjs');
+const { ALLOWED_FINALITY_TIERS, verifyRootAttestation, evaluateReceiptOfflineProofsSync, verifyWalletTxReceiptSync } = require('./proofs.cjs');
 const { ATTESTATION_VERSION, PAXIOM_LIVE_ATTESTER_PUBLIC_KEY, PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS, MAX_ATTESTATION_HEADER_CHARS, MAX_ATTESTATION_TTL_MS, ALLOWED_ATTESTATION_TIERS, ATTESTATION_SCHEMA, normalizeAttestationOrigin, encodeAttestationHeader, decodeAttestationHeader, validateAttestationSchema, verifyTrustAttestationSync, verifyTrustAttestation } = require('./attestation.cjs');
 const { WITNESS_VERSION, MAX_WITNESS_TOKEN_CHARS, DEFAULT_MAX_WITNESS_AGE_MS, DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS, ALLOWED_WITNESS_METHODS, WITNESS_SCHEMA, encodeWitnessToken, decodeWitnessToken, validateWitnessSchema, verifyDeliveryWitnessSync, verifyDeliveryWitness } = require('./witness.cjs');
 
@@ -756,6 +756,7 @@ async function verifyReceipt(receipt, opts = {}) {
   }
 
   let offlineProofSettled = false;
+  let walletTxSettled = false;
   let unanchoredProofNote = null;
   if (safeOpts.claimProof !== undefined || safeOpts.settlementProof !== undefined) {
     const proofEval = evaluateReceiptOfflineProofsSync({
@@ -781,12 +782,24 @@ async function verifyReceipt(receipt, opts = {}) {
     }
   }
 
+  if (!offlineProofSettled && safeOpts.trustedTxReceipt !== undefined && safeOpts.trustedTxReceipt !== null) {
+    const txEval = verifyWalletTxReceiptSync(receipt, safeOpts.trustedTxReceipt, safeOpts);
+    if (txEval.outcome === 'fail') {
+      if (txEval.checkSettlement) checks.settlement = txEval.checkSettlement;
+      return done(txEval.trustState, txEval.summary);
+    }
+    if (txEval.outcome === 'verified_settled') {
+      walletTxSettled = true;
+      checks.settlement = 'verified_settled';
+    }
+  }
+
   // (11) unconfirmed onchain settlement or untrusted counter-verifier claim
   const trustedVerifierSet = rawTrustedKeys ? new Set(rawTrustedKeys) : null;
   const isTrustedVerifierSigner = Boolean(trustedVerifierSet && trustedVerifierSet.has(receipt.signature.publicKey));
   const assertsVerifierCheck = Boolean(p.payment.settlement.checkedByVerifier || p.payment.settlement.checkedByPaxiom);
 
-  if (!offlineProofSettled) {
+  if (!offlineProofSettled && !walletTxSettled) {
     if (assertsVerifierCheck && !isTrustedVerifierSigner) {
       return done(
         'settlement_claimed_not_checked',
@@ -823,12 +836,16 @@ async function verifyReceipt(receipt, opts = {}) {
       'Signature valid. No output supplied, so payment-to-output binding was not checked.'
     );
   }
-  if (st === 'unknown' && !offlineProofSettled) {
+  if (st === 'unknown' && !offlineProofSettled && !walletTxSettled) {
     return done('valid_signature_only', 'Signature and output verified, but settlement status is unknown.');
   }
 
   // (13) verified
-  const effectiveSettlement = offlineProofSettled ? 'verified_settled (offline MPT proof)' : st;
+  const effectiveSettlement = offlineProofSettled
+    ? 'verified_settled (offline MPT proof)'
+    : walletTxSettled
+      ? 'verified_settled (caller txReceipt)'
+      : st;
   return done(
     'verified',
     `Receipt verified: schema, Ed25519 signature, output binding, and settlement (${effectiveSettlement}) all consistent.`
@@ -2125,6 +2142,16 @@ async function verifyReceiptLive(receipt, options = {}) {
     }
     reqBody.expectedPayTo = payToStr;
   }
+  if (opts.expectedPayer !== undefined && opts.expectedPayer !== null && opts.expectedPayer !== '') {
+    const payerStr = String(opts.expectedPayer);
+    if (!EVM_ADDRESS_RE.test(payerStr)) {
+      throw new TypeError('options.expectedPayer must be a 0x-prefixed 20-byte EVM hex address');
+    }
+    reqBody.expectedPayer = payerStr;
+  }
+  if (opts.includeSettlementProof !== undefined) {
+    reqBody.includeSettlementProof = Boolean(opts.includeSettlementProof);
+  }
 
   const fetchImpl = opts.fetch || opts.fetchImpl || globalThis.fetch;
   const { response, status, bodyText } = await readBoundedFetchResponse(
@@ -2452,6 +2479,7 @@ exports.decodeWitnessToken = decodeWitnessToken;
 exports.validateWitnessSchema = validateWitnessSchema;
 exports.verifyDeliveryWitnessSync = verifyDeliveryWitnessSync;
 exports.verifyDeliveryWitness = verifyDeliveryWitness;
+exports.verifyWalletTxReceiptSync = verifyWalletTxReceiptSync;
 exports.STANDARD_RECEIPT_HEADER_NAME = STANDARD_RECEIPT_HEADER_NAME;
 exports.RECEIPT_HEADER_NAME = RECEIPT_HEADER_NAME;
 exports.ATTESTATION_HEADER_NAME = ATTESTATION_HEADER_NAME;

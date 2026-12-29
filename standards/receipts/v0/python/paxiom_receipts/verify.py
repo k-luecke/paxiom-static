@@ -10,7 +10,7 @@ from typing import Any
 
 from .canonicalize import MAX_DEPTH, hash_canonical, sha256_hex, signing_input
 from .ed25519_pure import ed25519_verify
-from .proofs import ALLOWED_FINALITY_TIERS, evaluate_receipt_offline_proofs
+from .proofs import ALLOWED_FINALITY_TIERS, evaluate_receipt_offline_proofs, verify_wallet_tx_receipt
 
 RECEIPT_VERSION = "paxiom.receipt.v0"
 
@@ -333,6 +333,10 @@ def verify_receipt(
     settlement_proof: Any = None,
     claim_proof: Any = None,
     root_attestation: Any = None,
+    trusted_tx_receipt: Any = None,
+    trusted_token_address: str | None = None,
+    min_confirmations: int | str | None = None,
+    latest_block_number: int | str | None = None,
     now: float | datetime | str | None = None,
 ) -> dict[str, Any]:
     has_output = output is not _SENTINEL
@@ -513,6 +517,7 @@ def verify_receipt(
         return done("error", f"allowed_finality_tiers must be a sequence of {ALLOWED_FINALITY_TIERS}")
 
     offline_settled = False
+    wallet_tx_settled = False
     unanchored_note: str | None = None
     if claim_proof is not None or settlement_proof is not None:
         proof_eval = evaluate_receipt_offline_proofs(
@@ -543,11 +548,29 @@ def verify_receipt(
         elif proof_eval["outcome"] == "claim_verified":
             checks["proof"] = "verified"
 
+    if not offline_settled and trusted_tx_receipt is not None:
+        tx_eval = verify_wallet_tx_receipt(
+            receipt,
+            trusted_tx_receipt,
+            expected_pay_to=expected_pay_to,
+            expected_payer=expected_payer,
+            trusted_token_address=trusted_token_address,
+            min_confirmations=min_confirmations,
+            latest_block_number=latest_block_number,
+        )
+        if tx_eval["outcome"] == "fail":
+            if tx_eval.get("checkSettlement"):
+                checks["settlement"] = tx_eval["checkSettlement"]
+            return done(tx_eval["trustState"], tx_eval["summary"])
+        if tx_eval["outcome"] == "verified_settled":
+            wallet_tx_settled = True
+            checks["settlement"] = "verified_settled"
+
     trusted_set = set(raw_trusted) if raw_trusted is not None else None
     is_trusted_verifier = bool(trusted_set and receipt["signature"]["publicKey"] in trusted_set)
     asserts_verifier = bool(settlement.get("checkedByVerifier") or settlement.get("checkedByPaxiom"))
 
-    if not offline_settled:
+    if not offline_settled and not wallet_tx_settled:
         if asserts_verifier and not is_trusted_verifier:
             return done(
                 "settlement_claimed_not_checked",
@@ -577,10 +600,16 @@ def verify_receipt(
             "valid_signature_only",
             "Signature valid. No output supplied, so payment-to-output binding was not checked.",
         )
-    if st == "unknown" and not offline_settled:
+    if st == "unknown" and not offline_settled and not wallet_tx_settled:
         return done("valid_signature_only", "Signature and output verified, but settlement status is unknown.")
 
-    eff_st = "verified_settled (offline MPT proof)" if offline_settled else st
+    eff_st = (
+        "verified_settled (offline MPT proof)"
+        if offline_settled
+        else "verified_settled (caller txReceipt)"
+        if wallet_tx_settled
+        else st
+    )
     return done(
         "verified",
         f"Receipt verified: schema, Ed25519 signature, output binding, and settlement ({eff_st}) all consistent.",

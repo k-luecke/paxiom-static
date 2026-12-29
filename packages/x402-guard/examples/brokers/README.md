@@ -1,4 +1,4 @@
-# GPU Compute Broker & RVI Collateral Templates (`@paxiom/x402-guard@0.9.9`)
+# GPU Compute Broker & RVI Collateral Templates (`@paxiom/x402-guard@0.9.10`)
 
 Drop-in deployment templates that convert raw brokered GPU slices into dual-mode **Paxiom Fail-Dark Enterprise Leases + Base USDC `x402 v2` Spot Clearing** in under 60 seconds, with zero external npm dependencies and offline-verifiable interval witnesses.
 

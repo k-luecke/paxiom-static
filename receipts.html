@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Paxiom | Delivery Receipt &amp; Attestation Specification (paxiom.receipt.v0)</title>
-<meta name="description" content="Open MIT specification (paxiom.receipt.v0, v0.9.9) binding HTTP requests, canonical JSON or raw binary payload digests, seller key identity, and Base USDC settlement into an Ed25519 Payment-Receipt header.">
+<meta name="description" content="Open MIT specification (paxiom.receipt.v0, v0.9.10) binding HTTP requests, canonical JSON or raw binary payload digests, seller key identity, and Base USDC settlement into an Ed25519 Payment-Receipt header.">
 <meta property="og:title" content="Paxiom | Delivery Receipt &amp; Attestation Specification (paxiom.receipt.v0)">
 <meta property="og:description" content="x402 proves a payment moved. Paxiom proves what the payment delivered, offline or counter-attested against live Base Mainnet settlement.">
 <meta property="og:url" content="https://paxiom.org/receipts.html">
@@ -122,7 +122,7 @@ footer a { color: var(--muted); }
 </header>
 <main class="wrap">
   <section class="intro">
-    <div class="eyebrow">Open MIT Standard &middot; paxiom.receipt.v0 &amp; paxiom.attestation.v0 (v0.9.9)</div>
+    <div class="eyebrow">Open MIT Standard &middot; paxiom.receipt.v0 &amp; paxiom.attestation.v0 (v0.9.10)</div>
     <h1>x402 proves a payment moved. Paxiom proves what the payment delivered.</h1>
     <p>Paxiom binds the HTTP request, canonical JSON or raw binary payload digest, seller key identity, and on-chain settlement reference into an Ed25519-signed <code>Payment-Receipt</code> header that buyers, audit vaults, and underwriters can verify offline or counter-attest against live Base Mainnet USDC settlement.</p>
     <div class="quick-links">
@@ -169,7 +169,7 @@ footer a { color: var(--muted); }
           <li><code>POST /v1/receipt/verify-live</code> (60/min)</li>
           <li><code>POST /v1/x402/preflight</code> (30/min)</li>
           <li><code>GET /v1/reputation/leaderboard</code></li>
-          <li>Base &amp; Base Sepolia RPC failover</li>
+          <li>Ethereum, Base, Arbitrum, Optimism &amp; Polygon RPC failover (+ Sepolia testnets)</li>
           <li>Canonical USDC <code>Transfer</code> log match</li>
           <li>Ed25519 counter-attestation header</li>
         </ul>
@@ -185,7 +185,7 @@ footer a { color: var(--muted); }
       </div>
     </div>
     <div class="note-bar">
-      <strong>Strict Claim Boundary:</strong> Schema-valid is never called receipt-verified. In offline mode, a receipt carrying an unverified <code>transactionHash</code> resolves to <code>settlement_claimed_not_checked</code>, never <code>verified</code>. Only independent on-chain log verification counter-signed by a pinned verifier key in <code>/.well-known/x402-keys.json</code> upgrades settlement to <code>verified_settled</code>.
+      <strong>Strict Claim Boundary:</strong> Schema-valid is never called receipt-verified. In offline mode without settlement proof input, a receipt carrying an unverified <code>transactionHash</code> resolves to <code>settlement_claimed_not_checked</code>, never <code>verified</code>. Settlement upgrades to <code>verified</code> via (1) a paying wallet's own RPC transaction receipt (<code>trustedTxReceipt</code> for first-party wallet UIs), (2) an offline EVM receipt-trie Merkle-Patricia proof (<code>settlementProof</code>), or (3) independent multi-chain JSON-RPC verification counter-signed by a pinned verifier key (<code>POST /v1/receipt/verify-live</code>).
     </div>
   </section>
 
@@ -206,9 +206,30 @@ footer a { color: var(--muted); }
     <p style="margin-bottom:0;">Read all sixteen trust states and their strict evaluation precedence in <a href="/trust-states.html">Trust States &amp; Precedence &rarr;</a></p>
   </section>
 
+  <section class="sec" id="wallets">
+    <h2>Paying-Wallet Integration: First-Party RPC vs. Third-Party Counter-Attestation</h2>
+    <p>Non-custodial AI and agent wallets that broadcast the payment transaction themselves can verify delivery and settlement locally in one pure-WebCrypto call (<code>@paxiom/receipts/web</code>, zero external API calls and zero user-activity leakage), while using <code>POST /v1/receipt/verify-live</code> whenever a user exports a portable third-party audit receipt:</p>
+<pre><span class="c">// 1. First-party check inside a browser / extension wallet (Ethereum eip155:1, Base eip155:8453, Arbitrum, Optimism, Polygon):</span>
+import { verifyReceipt } from '@paxiom/receipts/web';
+
+const txReceipt = await walletProvider.request({
+  method: 'eth_getTransactionReceipt',
+  params: [txHash]
+});
+
+const verdict = await verifyReceipt(receipt, {
+  output: responseBody,
+  expectedIssuerPublicKeys: sellerKeys,
+  expectedPayTo: challenge.payTo,
+  expectedPayer: walletAddress,
+  trustedTxReceipt: txReceipt
+});
+<span class="c">// -&gt; { valid: true, trustState: 'verified', checks: { ..., settlement: 'verified_settled' } }</span></pre>
+  </section>
+
   <section class="sec" id="run">
     <h2>Quickstart: SDKs, CLI &amp; MCP</h2>
-    <p>The reference SDKs, CLI, and MCP server ship with zero required runtime dependencies on npm (<code>@paxiom/receipts@0.9.9</code>, Node &ge;18, including <code>/web</code>, <code>/guard</code>, <code>/proofs</code>, and <code>/cloud</code>) and PyPI (<code>paxiom-receipts==0.9.9</code>, Python &ge;3.10):</p>
+    <p>The reference SDKs, CLI, and MCP server ship with zero required runtime dependencies on npm (<code>@paxiom/receipts@0.9.10</code>, Node &ge;18, including <code>/web</code>, <code>/guard</code>, <code>/proofs</code>, and <code>/cloud</code>) and PyPI (<code>paxiom-receipts==0.9.10</code>, Python &ge;3.10):</p>
 <pre><span class="c"># Install in an x402 seller or buyer project:</span>
 npm install @paxiom/receipts
 
@@ -227,13 +248,13 @@ pip install paxiom-receipts</pre>
     <div class="table-wrap"><table>
       <thead><tr><th>Artifact</th><th>Description</th></tr></thead>
       <tbody>
-        <tr><td><a href="https://www.npmjs.com/package/@paxiom/receipts">@paxiom/receipts (npm)</a></td><td>Node, TypeScript, and Edge WebCrypto SDK (<code>v0.9.9</code>), dual <code>x402</code>/<code>MPP</code> middleware, spend firewall (<code>/guard</code>), MPT proofs (<code>/proofs</code>), CLI, and MCP.</td></tr>
-        <tr><td><a href="https://pypi.org/project/paxiom-receipts/">paxiom-receipts (PyPI)</a></td><td>Zero-dependency Python 3.10+ SDK (<code>v0.9.9</code>), buyer verification client, <code>paxiom_cloud</code>, and FastAPI ASGI middleware.</td></tr>
+        <tr><td><a href="https://www.npmjs.com/package/@paxiom/receipts">@paxiom/receipts (npm)</a></td><td>Node, TypeScript, and Edge WebCrypto SDK (<code>v0.9.10</code>), dual <code>x402</code>/<code>MPP</code> middleware, spend firewall (<code>/guard</code>), MPT proofs (<code>/proofs</code>), CLI, and MCP.</td></tr>
+        <tr><td><a href="https://pypi.org/project/paxiom-receipts/">paxiom-receipts (PyPI)</a></td><td>Zero-dependency Python 3.10+ SDK (<code>v0.9.10</code>), buyer verification client, <code>paxiom_cloud</code>, and FastAPI ASGI middleware.</td></tr>
         <tr><td><a href="/standards/receipts/v0/x402-delivery-receipt-extension.md">x402 v2 Extension Draft</a></td><td>Vendor-neutral <code>Payment-Receipt</code> header, <code>paxiom.attestation.v0</code> badge, and <code>/.well-known/x402-keys.json</code> discovery draft.</td></tr>
         <tr><td><a href="/standards/receipts/v0/paxiom.receipt.v0.schema.json">Receipt JSON Schema</a></td><td>Canonical structural validation schema for <code>paxiom.receipt.v0</code>.</td></tr>
         <tr><td><a href="/canonicalization.html">Canonicalization Profile</a></td><td>Deterministic UTF-8 <code>jcs-sha256</code> and <code>raw-sha256</code> preimages (<a href="/standards/receipts/v0/canonicalization.md">raw .md</a>).</td></tr>
         <tr><td><a href="/trust-states.html">Trust States &amp; Precedence</a></td><td>All sixteen verdicts and offline precedence order (<a href="/standards/receipts/v0/trust-states.md">raw .md</a>).</td></tr>
-        <tr><td><a href="/standards/receipts/v0/openapi.json">OpenAPI 3.1</a></td><td>Machine-readable HTTP specification for <code>api.paxiom.org</code> (<code>v0.9.9</code>).</td></tr>
+        <tr><td><a href="/standards/receipts/v0/openapi.json">OpenAPI 3.1</a></td><td>Machine-readable HTTP specification for <code>api.paxiom.org</code> (<code>v0.9.10</code>).</td></tr>
         <tr><td><a href="/standards/receipts/v0/examples/valid.receipt.json">Example Signed Receipt</a></td><td>Official Ed25519 conformance test fixture.</td></tr>
         <tr><td><a href="/llms.txt">llms.txt</a></td><td>Agent-facing specification summary and explicit claim boundaries.</td></tr>
       </tbody>

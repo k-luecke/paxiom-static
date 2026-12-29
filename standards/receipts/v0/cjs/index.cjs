@@ -123,6 +123,7 @@ Object.defineProperty(exports, 'buildReceiptTrieProof', { enumerable: true, get:
 Object.defineProperty(exports, 'verifyEvmReceiptProof', { enumerable: true, get: function () { return _reexport_12.verifyEvmReceiptProof; } });
 Object.defineProperty(exports, 'verifyUsdcSettlementProofSync', { enumerable: true, get: function () { return _reexport_12.verifyUsdcSettlementProofSync; } });
 Object.defineProperty(exports, 'verifyUsdcSettlementProof', { enumerable: true, get: function () { return _reexport_12.verifyUsdcSettlementProof; } });
+Object.defineProperty(exports, 'verifyWalletTxReceiptSync', { enumerable: true, get: function () { return _reexport_12.verifyWalletTxReceiptSync; } });
 Object.defineProperty(exports, 'rootAttestationSigningBytes', { enumerable: true, get: function () { return _reexport_12.rootAttestationSigningBytes; } });
 Object.defineProperty(exports, 'validateRootAttestationStructure', { enumerable: true, get: function () { return _reexport_12.validateRootAttestationStructure; } });
 Object.defineProperty(exports, 'issueRootAttestation', { enumerable: true, get: function () { return _reexport_12.issueRootAttestation; } });

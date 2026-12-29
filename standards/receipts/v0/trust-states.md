@@ -38,7 +38,7 @@ Evaluate top-to-bottom; **return the first that applies**. This ordering ensures
 9. Output supplied **and** its hash (`jcs-sha256` or `raw-sha256`) ≠ `delivery.outputHash` → `output_hash_mismatch`.
 10. `settlement.status = failed` → `settlement_failed`.
 11. Evidence retrieved and invalid → `proof_invalid`; referenced but unreachable → `proof_unavailable`.
-12. `settlement.status ∈ { claimed_not_checked, verified_settled }` (unless `verified_settled` + `checkedByVerifier: true` signed by a key in `trustedVerifierPublicKeys`), or non-null `transactionHash` under `{ not_required, disabled, verify_only }` → **`settlement_claimed_not_checked`**.
+12. `settlement.status ∈ { claimed_not_checked, verified_settled }` (unless satisfied by a caller-supplied `trustedTxReceipt` matching canonical USDC `Transfer(payer, payTo, >= amountAtomic)` + `status = 0x1`, an anchored offline `settlementProof`, or `verified_settled` + `checkedByVerifier: true` signed by a key in `trustedVerifierPublicKeys`), or non-null `transactionHash` under `{ not_required, disabled, verify_only }` without such proof → **`settlement_claimed_not_checked`**.
 13. Output **not** supplied, or `settlement.status = unknown` → `valid_signature_only`.
 14. Otherwise → **`verified`**.
 

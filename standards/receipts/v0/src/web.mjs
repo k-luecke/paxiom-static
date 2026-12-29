@@ -28,7 +28,8 @@ import { explain } from './explain.mjs';
 import {
   ALLOWED_FINALITY_TIERS,
   verifyRootAttestation,
-  evaluateReceiptOfflineProofsSync
+  evaluateReceiptOfflineProofsSync,
+  verifyWalletTxReceiptSync
 } from './proofs.mjs';
 import {
   ATTESTATION_VERSION,
@@ -99,7 +100,8 @@ export {
   decodeWitnessToken,
   validateWitnessSchema,
   verifyDeliveryWitnessSync,
-  verifyDeliveryWitness
+  verifyDeliveryWitness,
+  verifyWalletTxReceiptSync
 };
 
 export const STANDARD_RECEIPT_HEADER_NAME = 'payment-receipt';
@@ -844,6 +846,7 @@ export async function verifyReceipt(receipt, opts = {}) {
   }
 
   let offlineProofSettled = false;
+  let walletTxSettled = false;
   let unanchoredProofNote = null;
   if (safeOpts.claimProof !== undefined || safeOpts.settlementProof !== undefined) {
     const proofEval = evaluateReceiptOfflineProofsSync({
@@ -869,12 +872,24 @@ export async function verifyReceipt(receipt, opts = {}) {
     }
   }
 
+  if (!offlineProofSettled && safeOpts.trustedTxReceipt !== undefined && safeOpts.trustedTxReceipt !== null) {
+    const txEval = verifyWalletTxReceiptSync(receipt, safeOpts.trustedTxReceipt, safeOpts);
+    if (txEval.outcome === 'fail') {
+      if (txEval.checkSettlement) checks.settlement = txEval.checkSettlement;
+      return done(txEval.trustState, txEval.summary);
+    }
+    if (txEval.outcome === 'verified_settled') {
+      walletTxSettled = true;
+      checks.settlement = 'verified_settled';
+    }
+  }
+
   // (11) unconfirmed onchain settlement or untrusted counter-verifier claim
   const trustedVerifierSet = rawTrustedKeys ? new Set(rawTrustedKeys) : null;
   const isTrustedVerifierSigner = Boolean(trustedVerifierSet && trustedVerifierSet.has(receipt.signature.publicKey));
   const assertsVerifierCheck = Boolean(p.payment.settlement.checkedByVerifier || p.payment.settlement.checkedByPaxiom);
 
-  if (!offlineProofSettled) {
+  if (!offlineProofSettled && !walletTxSettled) {
     if (assertsVerifierCheck && !isTrustedVerifierSigner) {
       return done(
         'settlement_claimed_not_checked',
@@ -911,12 +926,16 @@ export async function verifyReceipt(receipt, opts = {}) {
       'Signature valid. No output supplied, so payment-to-output binding was not checked.'
     );
   }
-  if (st === 'unknown' && !offlineProofSettled) {
+  if (st === 'unknown' && !offlineProofSettled && !walletTxSettled) {
     return done('valid_signature_only', 'Signature and output verified, but settlement status is unknown.');
   }
 
   // (13) verified
-  const effectiveSettlement = offlineProofSettled ? 'verified_settled (offline MPT proof)' : st;
+  const effectiveSettlement = offlineProofSettled
+    ? 'verified_settled (offline MPT proof)'
+    : walletTxSettled
+      ? 'verified_settled (caller txReceipt)'
+      : st;
   return done(
     'verified',
     `Receipt verified: schema, Ed25519 signature, output binding, and settlement (${effectiveSettlement}) all consistent.`
@@ -2212,6 +2231,16 @@ export async function verifyReceiptLive(receipt, options = {}) {
       throw new TypeError('options.expectedPayTo must be a 0x-prefixed 20-byte EVM hex address');
     }
     reqBody.expectedPayTo = payToStr;
+  }
+  if (opts.expectedPayer !== undefined && opts.expectedPayer !== null && opts.expectedPayer !== '') {
+    const payerStr = String(opts.expectedPayer);
+    if (!EVM_ADDRESS_RE.test(payerStr)) {
+      throw new TypeError('options.expectedPayer must be a 0x-prefixed 20-byte EVM hex address');
+    }
+    reqBody.expectedPayer = payerStr;
+  }
+  if (opts.includeSettlementProof !== undefined) {
+    reqBody.includeSettlementProof = Boolean(opts.includeSettlementProof);
   }
 
   const fetchImpl = opts.fetch || opts.fetchImpl || globalThis.fetch;

@@ -1,4 +1,4 @@
-// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.9.9):
+// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.9.10):
 //   - Offline routes (`/health`, `/version`, `/v1/receipt/demo`, `POST /v1/receipt/verify`,
 //     `GET /.well-known/x402-keys.json`, `GET /.well-known/paxiom-keys.json`, `POST /mcp`)
 //     are always active with zero env vars and zero external calls.
@@ -27,6 +27,7 @@ import { WITNESS_VERSION } from '../../standards/receipts/v0/src/witness.mjs';
 import {
   verifyOnchainUsdcSettlement,
   getSupportedNetworkConfig,
+  SUPPORTED_SETTLEMENT_CAIP2_NETWORKS,
   EVM_ADDRESS_RE
 } from './onchain-settlement.mjs';
 import {
@@ -68,7 +69,7 @@ import { createQuantApiService } from './quant-api.mjs';
 import { handleTestnetX402Echo } from './x402-testnet-echo.mjs';
 import { getRatingsSummary, lookupSellerRating, getRatingsLeaderboard } from './seller-ratings.mjs';
 
-export const RUNTIME_VERSION = '0.9.9';
+export const RUNTIME_VERSION = '0.9.10';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 const MAX_CHAT_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB for OpenAI /v1/chat/completions long-context probes
 const MAX_CHAT_RESPONSE_BYTES = 8 * 1024 * 1024; // 8 MiB for 16,384-token completions and SSE streams
@@ -716,8 +717,14 @@ function buildRootServiceIndex(env = process.env) {
 
 const RENDER_PRODUCTION_DEFAULTS = Object.freeze({
   LIVE_VERIFY_ENABLED: 'true',
+  ETHEREUM_RPC_URL: 'https://ethereum-rpc.publicnode.com,https://eth.llamarpc.com,https://1rpc.io/eth',
+  ETHEREUM_SEPOLIA_RPC_URL: 'https://ethereum-sepolia-rpc.publicnode.com,https://rpc.sepolia.org',
   BASE_RPC_URL: 'https://base-rpc.publicnode.com,https://mainnet.base.org,https://1rpc.io/base',
   BASE_SEPOLIA_RPC_URL: 'https://base-sepolia-rpc.publicnode.com,https://sepolia.base.org',
+  ARBITRUM_RPC_URL: 'https://arbitrum-one-rpc.publicnode.com,https://arb1.arbitrum.io/rpc',
+  ARBITRUM_SEPOLIA_RPC_URL: 'https://arbitrum-sepolia-rpc.publicnode.com,https://sepolia-rollup.arbitrum.io/rpc',
+  OPTIMISM_RPC_URL: 'https://optimism-rpc.publicnode.com,https://mainnet.optimism.io',
+  POLYGON_RPC_URL: 'https://polygon-bor-rpc.publicnode.com,https://polygon-rpc.com',
   X402_ENABLED: 'false',
   X402_NETWORK: 'base',
   X402_PRICE_ATOMIC: '2000',
@@ -779,6 +786,7 @@ function buildVersionPayload(env = process.env) {
     capabilities: {
       offlineVerification: true,
       offlineMptProofVerification: true,
+      firstPartyWalletTxVerification: true,
       signerKeyDiscovery: true,
       rawAndJcsPayloadBinding: true,
       liveSettlementVerification: liveEnabled,
@@ -787,6 +795,7 @@ function buildVersionPayload(env = process.env) {
       counterAttestation: Boolean(getConfiguredPaxiomKey(env)),
       deliveryWitnessRelay: witnessEnabled
     },
+    supportedSettlementNetworks: liveEnabled ? [...SUPPORTED_SETTLEMENT_CAIP2_NETWORKS] : [],
     rateLimits: liveEnabled && !x402Enabled
       ? {
           windowSeconds: Math.max(1, Math.floor((Number(env.RATE_LIMIT_WINDOW_MS) || 60_000) / 1000)),
@@ -832,7 +841,7 @@ function buildVersionPayload(env = process.env) {
     },
     x402Enabled,
     note: liveEnabled
-      ? 'Free public reference verifier for paxiom.receipt.v0 (MIT). POST /v1/receipt/verify runs offline; POST /v1/receipt/verify-live confirms Base & Base Sepolia USDC Transfer logs via JSON-RPC; POST /v1/x402/preflight scans x402 seller endpoints before payment. Protected by per-IP burst rate limits.'
+      ? 'Free public reference verifier for paxiom.receipt.v0 (MIT). POST /v1/receipt/verify runs offline; POST /v1/receipt/verify-live confirms Ethereum, Ethereum Sepolia, Base, Base Sepolia, Arbitrum, Arbitrum Sepolia, Optimism, & Polygon USDC Transfer logs via JSON-RPC; POST /v1/x402/preflight scans x402 seller endpoints before payment. Protected by per-IP burst rate limits.'
       : 'Developer-preview reference verifier for paxiom.receipt.v0. Verifies receipt schema, Ed25519 signature, signer authorization, and output binding offline. Free — no payment gating.'
   };
 }
@@ -1001,6 +1010,12 @@ async function handleOfflineVerify(req, res, env, stats) {
     if (parsed.settlementProof !== undefined) opts.settlementProof = parsed.settlementProof;
     if (parsed.claimProof !== undefined) opts.claimProof = parsed.claimProof;
     if (parsed.rootAttestation !== undefined) opts.rootAttestation = parsed.rootAttestation;
+    if (parsed.trustedTxReceipt !== undefined) opts.trustedTxReceipt = parsed.trustedTxReceipt;
+    if (typeof parsed.trustedTokenAddress === 'string' && parsed.trustedTokenAddress.trim()) {
+      opts.trustedTokenAddress = parsed.trustedTokenAddress;
+    }
+    if (parsed.minConfirmations !== undefined) opts.minConfirmations = parsed.minConfirmations;
+    if (parsed.latestBlockNumber !== undefined) opts.latestBlockNumber = parsed.latestBlockNumber;
     const verdict = verifyReceipt(parsed.receipt, opts);
     if (stats) {
       stats.offlineVerify.calls += 1;
@@ -1467,7 +1482,7 @@ async function handleX402Preflight(req, res, { env, fetchImpl, lookupImpl, stats
   if (parsed.expectedNetwork !== undefined && parsed.expectedNetwork !== null && parsed.expectedNetwork !== '') {
     const netStr = String(parsed.expectedNetwork);
     if (!getSupportedNetworkConfig(netStr)) {
-      return send(res, 400, errBody('unsupported_expected_network', 'Field "expectedNetwork" must be base, eip155:8453, base-sepolia, or eip155:84532.'));
+      return send(res, 400, errBody('unsupported_expected_network', `Field "expectedNetwork" must be a supported canonical USDC network (${SUPPORTED_SETTLEMENT_CAIP2_NETWORKS.join(', ')} or short alias ethereum, sepolia, base, base-sepolia, arbitrum, arbitrum-sepolia, optimism, polygon).`));
     }
     expectedNetwork = netStr;
   }

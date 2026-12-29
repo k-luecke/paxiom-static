@@ -149,7 +149,7 @@ def _build_json_headers(api_key: str | None, payment_header: str | None) -> dict
     headers = {
         "accept": "application/json",
         "content-type": "application/json",
-        "user-agent": "paxiom-receipts-python/0.9.9",
+        "user-agent": "paxiom-receipts-python/0.9.10",
     }
     if api_key is not None and str(api_key).strip():
         headers["x-api-key"] = str(api_key).strip()
@@ -205,7 +205,7 @@ def discover_issuer_keys(
         if transport is not None:
             status, _hdrs, body_text = transport(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.9"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.10"},
                 None,
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
@@ -213,14 +213,14 @@ def discover_issuer_keys(
         elif get_transport is not None:
             status, _hdrs, body_text = get_transport(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.9"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.10"},
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
             )
         else:
             status, _hdrs, body_text = _default_urllib_request(
                 url,
-                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.9"},
+                {"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.10"},
                 None,
                 eff_timeout,
                 MAX_KEYS_RESPONSE_BYTES,
@@ -492,6 +492,8 @@ def verify_receipt_live(
     *,
     output: Any = _SENTINEL,
     expected_pay_to: str | None = None,
+    expected_payer: str | None = None,
+    include_settlement_proof: bool | None = None,
     base_url: str = DEFAULT_PAXIOM_API_URL,
     api_key: str | None = None,
     payment_header: str | None = None,
@@ -513,6 +515,13 @@ def verify_receipt_live(
         if not _EVM_ADDRESS_RE.match(pay_to_str):
             raise TypeError("expected_pay_to must be a 0x-prefixed 20-byte EVM hex address")
         req_body["expectedPayTo"] = pay_to_str
+    if expected_payer is not None and str(expected_payer) != "":
+        payer_str = str(expected_payer)
+        if not _EVM_ADDRESS_RE.match(payer_str):
+            raise TypeError("expected_payer must be a 0x-prefixed 20-byte EVM hex address")
+        req_body["expectedPayer"] = payer_str
+    if include_settlement_proof is not None:
+        req_body["includeSettlementProof"] = bool(include_settlement_proof)
 
     call_fn = transport or _default_urllib_transport
     status, resp_headers, body_text = call_fn(
@@ -685,7 +694,7 @@ def get_seller_reputation(
 
     req_headers: dict[str, str] = {
         "accept": "application/json",
-        "user-agent": "paxiom-receipts-python/0.9.9",
+        "user-agent": "paxiom-receipts-python/0.9.10",
     }
     if api_key is not None and str(api_key).strip():
         req_headers["x-api-key"] = str(api_key).strip()
@@ -933,7 +942,7 @@ def get_bond_status(
 
     req_headers: dict[str, str] = {
         "accept": "application/json",
-        "user-agent": "paxiom-receipts-python/0.9.9",
+        "user-agent": "paxiom-receipts-python/0.9.10",
     }
     if api_key is not None and str(api_key).strip():
         req_headers["x-api-key"] = str(api_key).strip()
@@ -1045,7 +1054,7 @@ def get_ratings_summary(
     status, _hdrs, body = _http_request(
         "GET",
         f"{origin}/v1/ratings/summary",
-        headers={"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.9"},
+        headers={"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.10"},
         timeout=timeout,
     )
     parsed = _safe_json_loads(body)
@@ -1075,7 +1084,7 @@ def get_seller_rating(
     status, _hdrs, body = _http_request(
         "GET",
         f"{api_origin}/v1/ratings/seller?{qs}",
-        headers={"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.9"},
+        headers={"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.10"},
         timeout=timeout,
     )
     parsed = _safe_json_loads(body)
@@ -1113,7 +1122,7 @@ def get_ratings_leaderboard(
     status, _hdrs, body = _http_request(
         "GET",
         f"{api_origin}/v1/ratings/leaderboard?{qs}",
-        headers={"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.9"},
+        headers={"accept": "application/json", "user-agent": "paxiom-receipts-python/0.9.10"},
         timeout=timeout,
     )
     parsed = _safe_json_loads(body)

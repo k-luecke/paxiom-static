@@ -115,6 +115,7 @@ export {
   verifyEvmReceiptProof,
   verifyUsdcSettlementProofSync,
   verifyUsdcSettlementProof,
+  verifyWalletTxReceiptSync,
   rootAttestationSigningBytes,
   validateRootAttestationStructure,
   issueRootAttestation,

@@ -2400,3 +2400,251 @@ def decode_erc8021_suffix(calldata: Any) -> dict[str, Any]:
         }
 
     return {"ok": False, "present": True, "code": "unsupported_erc8021_schema", "reason": f"Unsupported schemaId={schema_id}.", "schemaId": schema_id, "attribution": None}
+
+
+def _parse_flexible_uint(val: Any, label: str) -> int:
+    if isinstance(val, bool):
+        raise TypeError(f"{label} must be a non-negative integer or hex/decimal string")
+    if isinstance(val, int):
+        if val < 0:
+            raise TypeError(f"{label} must be non-negative")
+        return val
+    if isinstance(val, str):
+        s = val.strip()
+        if re.match(r"^0x[0-9a-fA-F]+$", s):
+            return int(s, 16)
+        if re.match(r"^[0-9]+$", s):
+            return int(s, 10)
+    raise TypeError(f"{label} must be a non-negative integer, decimal string, or 0x hex string")
+
+
+def _normalize_topic_addr20(topic_hex: Any) -> str | None:
+    if not isinstance(topic_hex, str) or not re.match(r"^0x[0-9a-fA-F]{64}$", topic_hex):
+        return None
+    return "0x" + topic_hex[26:].lower()
+
+
+def _normalize_pay_to_id_py(raw: str) -> str:
+    s = raw.strip()
+    if s.startswith("eip155:"):
+        parts = s.split(":")
+        if len(parts) == 3 and _EVM_ADDR_RE.match(parts[2]):
+            return parts[2].lower()
+    if _EVM_ADDR_RE.match(s):
+        return s.lower()
+    return s
+
+
+def verify_wallet_tx_receipt(
+    receipt: Any,
+    tx_receipt: Any,
+    *,
+    expected_pay_to: str | None = None,
+    expected_payer: str | None = None,
+    trusted_token_address: str | None = None,
+    min_confirmations: int | str | None = None,
+    latest_block_number: int | str | None = None,
+) -> dict[str, Any]:
+    """Deterministically verify a receipt's claimed EVM settlement against a caller-trusted eth_getTransactionReceipt dict."""
+    def fail(trust_state: str, check_settlement: str | None, summary: str, code: str | None = None) -> dict[str, Any]:
+        return {
+            "ok": False,
+            "verified": False,
+            "outcome": "fail",
+            "code": code or trust_state,
+            "trustState": trust_state,
+            "checkSettlement": check_settlement,
+            "summary": summary,
+            "matchedTransfer": None,
+        }
+
+    if not isinstance(tx_receipt, dict):
+        return fail("error", None, "trusted_tx_receipt must be a non-null JSON-RPC transaction receipt dict.", "invalid_tx_receipt")
+
+    payment = ((receipt.get("payload") or {}).get("payment") or {}) if isinstance(receipt, dict) else {}
+    settlement = payment.get("settlement") or {}
+    claimed_tx = settlement.get("transactionHash")
+    if not isinstance(claimed_tx, str) or not _HEX32_RE.match(claimed_tx.strip()):
+        return fail(
+            "settlement_failed",
+            "failed_onchain_check",
+            "Receipt does not bind a valid 32-byte 0x EVM settlement.transactionHash.",
+            "missing_transaction_hash",
+        )
+    want_tx_hash = claimed_tx.strip().lower()
+
+    got_tx = tx_receipt.get("transactionHash")
+    if not isinstance(got_tx, str) or not _HEX32_RE.match(got_tx.strip()):
+        return fail("error", None, "trusted_tx_receipt.transactionHash must be a 0x-prefixed 32-byte hex string.", "invalid_tx_receipt")
+    if got_tx.strip().lower() != want_tx_hash:
+        return fail(
+            "settlement_failed",
+            "failed_onchain_check",
+            f"trusted_tx_receipt.transactionHash ({got_tx.strip().lower()}) does not match receipt settlement.transactionHash ({want_tx_hash}).",
+            "tx_hash_mismatch",
+        )
+
+    raw_status = tx_receipt.get("status")
+    status_ok = False
+    if raw_status is True or (isinstance(raw_status, int) and not isinstance(raw_status, bool) and raw_status == 1):
+        status_ok = True
+    elif raw_status is False or (isinstance(raw_status, int) and not isinstance(raw_status, bool) and raw_status == 0):
+        status_ok = False
+    elif isinstance(raw_status, str):
+        st_trim = raw_status.strip().lower()
+        if st_trim == "1" or re.match(r"^0x0*1$", st_trim):
+            status_ok = True
+        elif st_trim == "0" or re.match(r"^0x0+$", st_trim):
+            status_ok = False
+        else:
+            return fail("error", None, f'Unrecognized trusted_tx_receipt.status "{raw_status}".', "invalid_tx_receipt")
+    else:
+        return fail("error", None, 'trusted_tx_receipt.status is required (expected "0x1" or "0x0").', "invalid_tx_receipt")
+
+    if not status_ok:
+        return fail("settlement_failed", "failed_onchain_check", f"Transaction {want_tx_hash} reverted on-chain (status 0x0).", "tx_reverted")
+
+    confirmations: int | None = None
+    if min_confirmations is not None:
+        try:
+            min_conf = _parse_flexible_uint(min_confirmations, "min_confirmations")
+        except Exception as exc:
+            return fail("error", None, str(exc), "invalid_options")
+        if min_conf > 1 or latest_block_number is not None:
+            if tx_receipt.get("blockNumber") is None:
+                return fail("settlement_claimed_not_checked", None, "trusted_tx_receipt.blockNumber is missing (pending transaction).", "insufficient_confirmations")
+            if latest_block_number is None:
+                return fail("error", None, "latest_block_number is required when min_confirmations > 1.", "invalid_options")
+            try:
+                tx_blk = _parse_flexible_uint(tx_receipt["blockNumber"], "trusted_tx_receipt.blockNumber")
+                head_blk = _parse_flexible_uint(latest_block_number, "latest_block_number")
+            except Exception as exc:
+                return fail("error", None, str(exc), "invalid_options")
+            confirmations = (head_blk - tx_blk + 1) if head_blk >= tx_blk else 0
+            if confirmations < min_conf:
+                return fail(
+                    "settlement_claimed_not_checked",
+                    None,
+                    f"Transaction {want_tx_hash} has {confirmations} confirmation(s), fewer than required min_confirmations ({min_conf}).",
+                    "insufficient_confirmations",
+                )
+
+    norm_net = normalize_evm_network_id(str(payment.get("network") or ""))
+    if trusted_token_address is not None and str(trusted_token_address).strip() != "":
+        ctok = str(trusted_token_address).strip()
+        if not _EVM_ADDR_RE.match(ctok):
+            return fail("error", None, "trusted_token_address must be a 0x-prefixed 20-byte EVM hex address.", "invalid_options")
+        expected_token = ctok.lower()
+    elif norm_net and norm_net in CANONICAL_USDC_BY_NETWORK:
+        expected_token = CANONICAL_USDC_BY_NETWORK[norm_net].lower()
+    else:
+        return fail(
+            "settlement_claimed_not_checked",
+            None,
+            f'No canonical USDC contract registered for network "{payment.get("network")}"; supply trusted_token_address to verify custom network settlement.',
+            "unsupported_network",
+        )
+
+    raw_asset = str(payment.get("asset") or "").strip()
+    if raw_asset.upper() != "USDC" and raw_asset.lower() != expected_token:
+        return fail(
+            "settlement_failed",
+            "failed_onchain_check",
+            f'Receipt payment.asset "{raw_asset}" does not match expected token contract ({expected_token}) on {norm_net or payment.get("network")}.',
+            "asset_mismatch",
+        )
+
+    amount_str = str(payment.get("amountAtomic") if payment.get("amountAtomic") is not None else "").strip()
+    if not re.match(r"^[0-9]+$", amount_str):
+        return fail("settlement_failed", "failed_onchain_check", "Receipt payment.amountAtomic must be a base-10 non-negative integer string.", "invalid_amount")
+    required_amount = int(amount_str, 10)
+
+    explicit_to: str | None = None
+    if expected_pay_to is not None and str(expected_pay_to).strip() != "":
+        nto = _normalize_pay_to_id_py(str(expected_pay_to))
+        if not _EVM_ADDR_RE.match(nto):
+            return fail("error", None, "expected_pay_to must be a 0x-prefixed 20-byte EVM hex address.", "invalid_options")
+        explicit_to = nto.lower()
+
+    issuer = (receipt.get("payload") or {}).get("issuer") or {}
+    bound_to_raw = payment.get("payTo") or issuer.get("payTo")
+    bound_to = _normalize_pay_to_id_py(str(bound_to_raw)).lower() if bound_to_raw else None
+    if bound_to and not _EVM_ADDR_RE.match(bound_to):
+        return fail("settlement_failed", "failed_onchain_check", f'Receipt binds non-EVM payTo "{bound_to_raw}".', "invalid_pay_to")
+    if explicit_to and bound_to and explicit_to != bound_to:
+        return fail("unauthorized_issuer", "failed_onchain_check", f"Receipt payTo ({bound_to}) does not match expected_pay_to ({explicit_to}).", "pay_to_mismatch")
+    want_to = explicit_to or bound_to
+    if not want_to:
+        return fail("settlement_claimed_not_checked", None, "Cannot verify ERC-20 Transfer recipient without receipt payTo or expected_pay_to.", "missing_pay_to")
+
+    explicit_from: str | None = None
+    if expected_payer is not None and str(expected_payer).strip() != "":
+        nfrom = _normalize_pay_to_id_py(str(expected_payer))
+        if not _EVM_ADDR_RE.match(nfrom):
+            return fail("error", None, "expected_payer must be a 0x-prefixed 20-byte EVM hex address.", "invalid_options")
+        explicit_from = nfrom.lower()
+
+    bound_from_raw = payment.get("payer")
+    bound_from = _normalize_pay_to_id_py(str(bound_from_raw)).lower() if bound_from_raw else None
+    if bound_from and not _EVM_ADDR_RE.match(bound_from):
+        return fail("settlement_failed", "failed_onchain_check", f'Receipt binds non-EVM payer "{bound_from_raw}".', "invalid_payer")
+    if explicit_from and bound_from and explicit_from != bound_from:
+        return fail("unauthorized_issuer", "failed_onchain_check", f"Receipt payment.payer ({bound_from}) does not match expected_payer ({explicit_from}).", "payer_mismatch")
+    want_from = explicit_from or bound_from
+
+    logs = tx_receipt.get("logs")
+    if not isinstance(logs, list):
+        return fail("error", None, "trusted_tx_receipt.logs must be a list of EVM log dicts.", "invalid_tx_receipt")
+
+    for log in logs:
+        if not isinstance(log, dict):
+            continue
+        if str(log.get("address") or "").lower() != expected_token:
+            continue
+        if log.get("removed") is True:
+            continue
+        topics = log.get("topics")
+        if not isinstance(topics, list) or len(topics) < 3:
+            continue
+        if str(topics[0] or "").lower() != ERC20_TRANSFER_TOPIC0:
+            continue
+        from_addr = _normalize_topic_addr20(topics[1])
+        to_addr = _normalize_topic_addr20(topics[2])
+        if not from_addr or not to_addr:
+            continue
+        raw_data = str(log.get("data")).strip() if log.get("data") and log.get("data") != "0x" else "0x0"
+        if not re.match(r"^0x[0-9a-fA-F]+$", raw_data):
+            continue
+        value = int(raw_data, 16)
+        if value < required_amount:
+            continue
+        if to_addr != want_to:
+            continue
+        if want_from and from_addr != want_from:
+            continue
+
+        return {
+            "ok": True,
+            "verified": True,
+            "outcome": "verified_settled",
+            "code": "verified_settled",
+            "trustState": "verified",
+            "checkSettlement": "verified_settled",
+            "network": norm_net or str(payment.get("network")),
+            "transactionHash": want_tx_hash,
+            "confirmations": confirmations,
+            "matchedTransfer": {
+                "tokenAddress": expected_token,
+                "from": from_addr,
+                "to": to_addr,
+                "amountAtomic": str(value),
+            },
+            "summary": f"Transaction {want_tx_hash} on {norm_net or payment.get('network')} transferred {value} atomic units to {to_addr}.",
+        }
+
+    return fail(
+        "settlement_failed",
+        "failed_onchain_check",
+        f"Transaction {want_tx_hash} succeeded, but no matching Transfer >= {required_amount} from {expected_token} to {want_to}{f' from payer {want_from}' if want_from else ''} was emitted.",
+        "matching_transfer_not_found",
+    )

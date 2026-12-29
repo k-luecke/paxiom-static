@@ -36,35 +36,98 @@ function setCachedBlockBundle(cacheKey, val) {
   blockReceiptsProofCache.set(cacheKey, val);
 }
 
+export const SUPPORTED_SETTLEMENT_CAIP2_NETWORKS = Object.freeze([
+  'eip155:1',
+  'eip155:11155111',
+  'eip155:8453',
+  'eip155:84532',
+  'eip155:42161',
+  'eip155:421614',
+  'eip155:10',
+  'eip155:137'
+]);
+
+const ETH_MAINNET_CFG = Object.freeze({
+  chainIdHex: '0x1',
+  caip2: 'eip155:1',
+  usdcAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+  eip712Name: 'USD Coin',
+  rpcEnvVar: 'ETHEREUM_RPC_URL'
+});
+const ETH_SEPOLIA_CFG = Object.freeze({
+  chainIdHex: '0xaa36a7',
+  caip2: 'eip155:11155111',
+  usdcAddress: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+  eip712Name: 'USDC',
+  rpcEnvVar: 'ETHEREUM_SEPOLIA_RPC_URL'
+});
+const BASE_MAINNET_CFG = Object.freeze({
+  chainIdHex: '0x2105',
+  caip2: 'eip155:8453',
+  usdcAddress: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+  eip712Name: 'USD Coin',
+  rpcEnvVar: 'BASE_RPC_URL'
+});
+const BASE_SEPOLIA_CFG = Object.freeze({
+  chainIdHex: '0x14a34',
+  caip2: 'eip155:84532',
+  usdcAddress: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+  eip712Name: 'USDC',
+  rpcEnvVar: 'BASE_SEPOLIA_RPC_URL'
+});
+const ARBITRUM_MAINNET_CFG = Object.freeze({
+  chainIdHex: '0xa4b1',
+  caip2: 'eip155:42161',
+  usdcAddress: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+  eip712Name: 'USD Coin',
+  rpcEnvVar: 'ARBITRUM_RPC_URL'
+});
+const ARBITRUM_SEPOLIA_CFG = Object.freeze({
+  chainIdHex: '0x66eee',
+  caip2: 'eip155:421614',
+  usdcAddress: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d',
+  eip712Name: 'USDC',
+  rpcEnvVar: 'ARBITRUM_SEPOLIA_RPC_URL'
+});
+const OPTIMISM_MAINNET_CFG = Object.freeze({
+  chainIdHex: '0xa',
+  caip2: 'eip155:10',
+  usdcAddress: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85',
+  eip712Name: 'USD Coin',
+  rpcEnvVar: 'OPTIMISM_RPC_URL'
+});
+const POLYGON_MAINNET_CFG = Object.freeze({
+  chainIdHex: '0x89',
+  caip2: 'eip155:137',
+  usdcAddress: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359',
+  eip712Name: 'USD Coin',
+  rpcEnvVar: 'POLYGON_RPC_URL'
+});
+
 export const NETWORK_CONFIGS = Object.freeze(Object.assign(Object.create(null), {
-  base: Object.freeze({
-    chainIdHex: '0x2105',
-    caip2: 'eip155:8453',
-    usdcAddress: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-    eip712Name: 'USD Coin',
-    rpcEnvVar: 'BASE_RPC_URL'
-  }),
-  'eip155:8453': Object.freeze({
-    chainIdHex: '0x2105',
-    caip2: 'eip155:8453',
-    usdcAddress: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-    eip712Name: 'USD Coin',
-    rpcEnvVar: 'BASE_RPC_URL'
-  }),
-  'base-sepolia': Object.freeze({
-    chainIdHex: '0x14a34',
-    caip2: 'eip155:84532',
-    usdcAddress: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
-    eip712Name: 'USDC',
-    rpcEnvVar: 'BASE_SEPOLIA_RPC_URL'
-  }),
-  'eip155:84532': Object.freeze({
-    chainIdHex: '0x14a34',
-    caip2: 'eip155:84532',
-    usdcAddress: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
-    eip712Name: 'USDC',
-    rpcEnvVar: 'BASE_SEPOLIA_RPC_URL'
-  })
+  ethereum: ETH_MAINNET_CFG,
+  mainnet: ETH_MAINNET_CFG,
+  eth: ETH_MAINNET_CFG,
+  'eip155:1': ETH_MAINNET_CFG,
+  sepolia: ETH_SEPOLIA_CFG,
+  'ethereum-sepolia': ETH_SEPOLIA_CFG,
+  'eip155:11155111': ETH_SEPOLIA_CFG,
+  base: BASE_MAINNET_CFG,
+  'base-mainnet': BASE_MAINNET_CFG,
+  'eip155:8453': BASE_MAINNET_CFG,
+  'base-sepolia': BASE_SEPOLIA_CFG,
+  'eip155:84532': BASE_SEPOLIA_CFG,
+  arbitrum: ARBITRUM_MAINNET_CFG,
+  'arbitrum-one': ARBITRUM_MAINNET_CFG,
+  'eip155:42161': ARBITRUM_MAINNET_CFG,
+  'arbitrum-sepolia': ARBITRUM_SEPOLIA_CFG,
+  'eip155:421614': ARBITRUM_SEPOLIA_CFG,
+  optimism: OPTIMISM_MAINNET_CFG,
+  'op-mainnet': OPTIMISM_MAINNET_CFG,
+  'eip155:10': OPTIMISM_MAINNET_CFG,
+  polygon: POLYGON_MAINNET_CFG,
+  'polygon-pos': POLYGON_MAINNET_CFG,
+  'eip155:137': POLYGON_MAINNET_CFG
 }));
 
 export function getSupportedNetworkConfig(network) {
@@ -300,7 +363,7 @@ export async function verifyOnchainUsdcSettlement(receipt, {
   let cryptographicProofVerified = false;
   const shouldBuildMpt = Boolean(
     env.PAXIOM_DISABLE_MPT_SETTLEMENT_PROOF !== 'true' &&
-    (includeSettlementProof || txReceipt.blockHash)
+    (includeSettlementProof || (txReceipt.blockHash && netCfg.caip2 !== 'eip155:1'))
   );
   if (shouldBuildMpt) {
     try {

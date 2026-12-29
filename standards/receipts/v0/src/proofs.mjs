@@ -3293,3 +3293,270 @@ export function decodeErc8021Suffix(calldata) {
     attribution: null
   };
 }
+
+// ─── 10. First-Party Paying-Wallet EVM Transaction Receipt Verifier ─────
+
+function parseFlexibleUintBigInt(val, label) {
+  if (typeof val === 'bigint') {
+    if (val < 0n) throw new TypeError(`${label} must be non-negative`);
+    return val;
+  }
+  if (typeof val === 'number') {
+    if (!Number.isSafeInteger(val) || val < 0) {
+      throw new TypeError(`${label} must be a non-negative safe integer`);
+    }
+    return BigInt(val);
+  }
+  if (typeof val === 'string') {
+    const s = val.trim();
+    if (/^0x[0-9a-fA-F]+$/.test(s)) return BigInt(s);
+    if (/^[0-9]+$/.test(s)) return BigInt(s);
+  }
+  throw new TypeError(`${label} must be a non-negative integer, bigint, decimal string, or 0x hex string`);
+}
+
+function normalizeTopicAddress20(topicHex) {
+  if (typeof topicHex !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(topicHex)) return null;
+  return '0x' + topicHex.slice(26).toLowerCase();
+}
+
+/**
+ * Deterministically verify a `paxiom.receipt.v0` receipt's claimed EVM settlement
+ * against a caller-trusted JSON-RPC `eth_getTransactionReceipt` object (e.g. fetched
+ * directly by the paying wallet from its own RPC provider after broadcasting the payment).
+ *
+ * Pure Web-Standard synchronous check (zero network I/O, zero `node:*` imports).
+ */
+export function verifyWalletTxReceiptSync(receipt, txReceipt, opts = {}) {
+  const safeOpts = opts && typeof opts === 'object' ? opts : {};
+  const fail = (trustState, checkSettlement, summary, code = trustState) => ({
+    ok: false,
+    verified: false,
+    outcome: 'fail',
+    code,
+    trustState,
+    checkSettlement,
+    summary,
+    matchedTransfer: null
+  });
+
+  if (!txReceipt || typeof txReceipt !== 'object' || Array.isArray(txReceipt)) {
+    return fail('error', null, 'trustedTxReceipt must be a non-null JSON-RPC transaction receipt object.', 'invalid_tx_receipt');
+  }
+
+  const payment = receipt && receipt.payload && receipt.payload.payment;
+  const claimedTx = payment && payment.settlement && payment.settlement.transactionHash;
+  if (typeof claimedTx !== 'string' || !HEX32_RE.test(claimedTx.trim())) {
+    return fail(
+      'settlement_failed',
+      'failed_onchain_check',
+      'Receipt does not bind a valid 32-byte 0x EVM settlement.transactionHash.',
+      'missing_transaction_hash'
+    );
+  }
+  const wantTxHash = claimedTx.trim().toLowerCase();
+
+  const gotTxRaw = txReceipt.transactionHash;
+  if (typeof gotTxRaw !== 'string' || !HEX32_RE.test(gotTxRaw.trim())) {
+    return fail('error', null, 'trustedTxReceipt.transactionHash must be a 0x-prefixed 32-byte hex string.', 'invalid_tx_receipt');
+  }
+  if (gotTxRaw.trim().toLowerCase() !== wantTxHash) {
+    return fail(
+      'settlement_failed',
+      'failed_onchain_check',
+      `trustedTxReceipt.transactionHash (${gotTxRaw.trim().toLowerCase()}) does not match receipt settlement.transactionHash (${wantTxHash}).`,
+      'tx_hash_mismatch'
+    );
+  }
+
+  // Check execution status (`0x1` / `1` / `true` = success; `0x0` / `0` / `false` = reverted)
+  const rawStatus = txReceipt.status;
+  let statusOk = false;
+  if (rawStatus === true || rawStatus === 1 || rawStatus === 1n) {
+    statusOk = true;
+  } else if (typeof rawStatus === 'string') {
+    const stTrim = rawStatus.trim().toLowerCase();
+    if (stTrim === '1' || (/^0x0*1$/.test(stTrim))) statusOk = true;
+    else if (stTrim === '0' || (/^0x0+$/.test(stTrim))) statusOk = false;
+    else {
+      return fail('error', null, `Unrecognized trustedTxReceipt.status "${rawStatus}".`, 'invalid_tx_receipt');
+    }
+  } else if (rawStatus === false || rawStatus === 0 || rawStatus === 0n) {
+    statusOk = false;
+  } else {
+    return fail('error', null, 'trustedTxReceipt.status is required (expected "0x1" or "0x0").', 'invalid_tx_receipt');
+  }
+  if (!statusOk) {
+    return fail(
+      'settlement_failed',
+      'failed_onchain_check',
+      `Transaction ${wantTxHash} reverted on-chain (status 0x0).`,
+      'tx_reverted'
+    );
+  }
+
+  // Optional confirmation depth check when caller supplies minConfirmations / latestBlockNumber
+  let confirmations = null;
+  if (safeOpts.minConfirmations !== undefined && safeOpts.minConfirmations !== null) {
+    let minConf;
+    try {
+      minConf = parseFlexibleUintBigInt(safeOpts.minConfirmations, 'minConfirmations');
+    } catch (err) {
+      return fail('error', null, String((err && err.message) || err), 'invalid_options');
+    }
+    if (minConf > 1n || safeOpts.latestBlockNumber !== undefined) {
+      if (txReceipt.blockNumber === undefined || txReceipt.blockNumber === null) {
+        return fail('settlement_claimed_not_checked', null, 'trustedTxReceipt.blockNumber is missing (pending transaction).', 'insufficient_confirmations');
+      }
+      if (safeOpts.latestBlockNumber === undefined || safeOpts.latestBlockNumber === null) {
+        return fail('error', null, 'latestBlockNumber is required when minConfirmations > 1.', 'invalid_options');
+      }
+      let txBlk;
+      let headBlk;
+      try {
+        txBlk = parseFlexibleUintBigInt(txReceipt.blockNumber, 'trustedTxReceipt.blockNumber');
+        headBlk = parseFlexibleUintBigInt(safeOpts.latestBlockNumber, 'latestBlockNumber');
+      } catch (err) {
+        return fail('error', null, String((err && err.message) || err), 'invalid_options');
+      }
+      confirmations = headBlk >= txBlk ? Number(headBlk - txBlk + 1n) : 0;
+      if (BigInt(confirmations) < minConf) {
+        return fail(
+          'settlement_claimed_not_checked',
+          null,
+          `Transaction ${wantTxHash} has ${confirmations} confirmation(s), fewer than required minConfirmations (${minConf.toString()}).`,
+          'insufficient_confirmations'
+        );
+      }
+    }
+  }
+
+  // Resolve expected ERC-20 token contract (canonical Circle USDC by CAIP-2 network, or explicit trustedTokenAddress)
+  const normNet = normalizeEvmNetworkId(String(payment.network || ''));
+  let expectedToken = null;
+  if (safeOpts.trustedTokenAddress !== undefined && safeOpts.trustedTokenAddress !== null && safeOpts.trustedTokenAddress !== '') {
+    const customTok = String(safeOpts.trustedTokenAddress).trim();
+    if (!EVM_ADDRESS_RE.test(customTok)) {
+      return fail('error', null, 'trustedTokenAddress must be a 0x-prefixed 20-byte EVM hex address.', 'invalid_options');
+    }
+    expectedToken = customTok.toLowerCase();
+  } else if (normNet && Object.hasOwn(CANONICAL_USDC_BY_NETWORK, normNet)) {
+    expectedToken = CANONICAL_USDC_BY_NETWORK[normNet].toLowerCase();
+  } else {
+    return fail(
+      'settlement_claimed_not_checked',
+      null,
+      `No canonical USDC contract registered for network "${payment.network}"; supply trustedTokenAddress to verify custom network settlement.`,
+      'unsupported_network'
+    );
+  }
+
+  const rawAsset = String(payment.asset || '').trim();
+  if (rawAsset.toUpperCase() !== 'USDC' && rawAsset.toLowerCase() !== expectedToken) {
+    return fail(
+      'settlement_failed',
+      'failed_onchain_check',
+      `Receipt payment.asset "${rawAsset}" does not match expected token contract (${expectedToken}) on ${normNet || payment.network}.`,
+      'asset_mismatch'
+    );
+  }
+
+  const amountStr = String(payment.amountAtomic ?? '').trim();
+  if (!/^[0-9]+$/.test(amountStr)) {
+    return fail('settlement_failed', 'failed_onchain_check', 'Receipt payment.amountAtomic must be a base-10 non-negative integer string.', 'invalid_amount');
+  }
+  const requiredAmount = BigInt(amountStr);
+
+  // Resolve mandatory recipient (payTo) and optional payer (from) constraints
+  let explicitTo = null;
+  if (safeOpts.expectedPayTo !== undefined && safeOpts.expectedPayTo !== null && String(safeOpts.expectedPayTo).trim() !== '') {
+    const normTo = normalizePayToId(String(safeOpts.expectedPayTo));
+    if (!EVM_ADDRESS_RE.test(normTo)) {
+      return fail('error', null, 'expectedPayTo must be a 0x-prefixed 20-byte EVM hex address.', 'invalid_options');
+    }
+    explicitTo = normTo.toLowerCase();
+  }
+  const boundToRaw = payment.payTo || (receipt.payload.issuer && receipt.payload.issuer.payTo) || null;
+  const boundTo = boundToRaw ? normalizePayToId(String(boundToRaw)).toLowerCase() : null;
+  if (boundTo && !EVM_ADDRESS_RE.test(boundTo)) {
+    return fail('settlement_failed', 'failed_onchain_check', `Receipt binds non-EVM payTo "${boundToRaw}".`, 'invalid_pay_to');
+  }
+  if (explicitTo && boundTo && explicitTo !== boundTo) {
+    return fail('unauthorized_issuer', 'failed_onchain_check', `Receipt payTo (${boundTo}) does not match expectedPayTo (${explicitTo}).`, 'pay_to_mismatch');
+  }
+  const wantTo = explicitTo || boundTo;
+  if (!wantTo) {
+    return fail(
+      'settlement_claimed_not_checked',
+      null,
+      'Cannot verify ERC-20 Transfer recipient without receipt payTo or options.expectedPayTo.',
+      'missing_pay_to'
+    );
+  }
+
+  let explicitFrom = null;
+  if (safeOpts.expectedPayer !== undefined && safeOpts.expectedPayer !== null && String(safeOpts.expectedPayer).trim() !== '') {
+    const normFrom = normalizePayToId(String(safeOpts.expectedPayer));
+    if (!EVM_ADDRESS_RE.test(normFrom)) {
+      return fail('error', null, 'expectedPayer must be a 0x-prefixed 20-byte EVM hex address.', 'invalid_options');
+    }
+    explicitFrom = normFrom.toLowerCase();
+  }
+  const boundFromRaw = payment.payer || null;
+  const boundFrom = boundFromRaw ? normalizePayToId(String(boundFromRaw)).toLowerCase() : null;
+  if (boundFrom && !EVM_ADDRESS_RE.test(boundFrom)) {
+    return fail('settlement_failed', 'failed_onchain_check', `Receipt binds non-EVM payer "${boundFromRaw}".`, 'invalid_payer');
+  }
+  if (explicitFrom && boundFrom && explicitFrom !== boundFrom) {
+    return fail('unauthorized_issuer', 'failed_onchain_check', `Receipt payment.payer (${boundFrom}) does not match expectedPayer (${explicitFrom}).`, 'payer_mismatch');
+  }
+  const wantFrom = explicitFrom || boundFrom;
+
+  if (!Array.isArray(txReceipt.logs)) {
+    return fail('error', null, 'trustedTxReceipt.logs must be an array of EVM log objects.', 'invalid_tx_receipt');
+  }
+
+  for (const log of txReceipt.logs) {
+    if (!log || typeof log !== 'object') continue;
+    if (String(log.address || '').toLowerCase() !== expectedToken) continue;
+    if (log.removed === true) continue;
+    const topics = Array.isArray(log.topics) ? log.topics : [];
+    if (topics.length < 3) continue;
+    if (String(topics[0] || '').toLowerCase() !== ERC20_TRANSFER_TOPIC0) continue;
+    const fromAddr = normalizeTopicAddress20(topics[1]);
+    const toAddr = normalizeTopicAddress20(topics[2]);
+    if (!fromAddr || !toAddr) continue;
+    const rawData = log.data && log.data !== '0x' ? String(log.data).trim() : '0x0';
+    if (!/^0x[0-9a-fA-F]+$/.test(rawData)) continue;
+    const value = BigInt(rawData);
+    if (value < requiredAmount) continue;
+    if (toAddr !== wantTo) continue;
+    if (wantFrom && fromAddr !== wantFrom) continue;
+
+    return {
+      ok: true,
+      verified: true,
+      outcome: 'verified_settled',
+      code: 'verified_settled',
+      trustState: 'verified',
+      checkSettlement: 'verified_settled',
+      network: normNet || String(payment.network),
+      transactionHash: wantTxHash,
+      confirmations,
+      matchedTransfer: {
+        tokenAddress: expectedToken,
+        from: fromAddr,
+        to: toAddr,
+        amountAtomic: value.toString()
+      },
+      summary: `Transaction ${wantTxHash} on ${normNet || payment.network} transferred ${value.toString()} atomic units to ${toAddr}.`
+    };
+  }
+
+  return fail(
+    'settlement_failed',
+    'failed_onchain_check',
+    `Transaction ${wantTxHash} succeeded, but no matching Transfer >= ${requiredAmount.toString()} from ${expectedToken} to ${wantTo}${wantFrom ? ` from payer ${wantFrom}` : ''} was emitted.`,
+    'matching_transfer_not_found'
+  );
+}

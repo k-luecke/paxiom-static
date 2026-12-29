@@ -2,7 +2,7 @@
   "version": 1,
   "x402Version": 2,
   "provider": "Paxiom Verified Compute & Delivery Receipts (Driftbound Labs LLC)",
-  "releaseVersion": "0.9.9",
+  "releaseVersion": "0.9.10",
   "documentation": "https://paxiom.org/cloud.html",
   "openApi": "https://paxiom.org/openapi.json",
   "apiOpenApi": "https://api.paxiom.org/openapi.json",

@@ -455,3 +455,51 @@ export interface DecodedErc8021Result {
 export function encodeErc8021Suffix(attribution: Erc8021AttributionInput): string;
 export function appendErc8021Suffix(calldata: FlexibleBytesInput, attribution: Erc8021AttributionInput): string;
 export function decodeErc8021Suffix(calldata: FlexibleBytesInput): DecodedErc8021Result;
+
+export interface EvmTransactionReceiptLogLike {
+  address: string;
+  topics: readonly string[];
+  data?: string;
+  removed?: boolean;
+}
+
+export interface EvmTransactionReceiptLike {
+  transactionHash: string;
+  status: string | number | bigint | boolean;
+  blockNumber?: string | number | bigint | null;
+  blockHash?: string | null;
+  logs: readonly EvmTransactionReceiptLogLike[];
+}
+
+export interface VerifyWalletTxReceiptOptions {
+  expectedPayTo?: string;
+  expectedPayer?: string;
+  trustedTokenAddress?: string;
+  minConfirmations?: number | bigint | string;
+  latestBlockNumber?: number | bigint | string;
+}
+
+export interface VerifyWalletTxReceiptResult {
+  ok: boolean;
+  verified: boolean;
+  outcome: 'verified_settled' | 'fail';
+  code: string;
+  trustState: string;
+  checkSettlement: string | null;
+  network?: string;
+  transactionHash?: string;
+  confirmations?: number | null;
+  matchedTransfer: {
+    tokenAddress: string;
+    from: string;
+    to: string;
+    amountAtomic: string;
+  } | null;
+  summary: string;
+}
+
+export function verifyWalletTxReceiptSync(
+  receipt: unknown,
+  txReceipt: EvmTransactionReceiptLike,
+  options?: VerifyWalletTxReceiptOptions
+): VerifyWalletTxReceiptResult;

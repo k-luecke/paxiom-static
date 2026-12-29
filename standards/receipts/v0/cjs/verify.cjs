@@ -6,7 +6,7 @@ const { signingInput } = require('./canonicalize.cjs');
 const { sha256Hex, hashCanonical } = require('./hash.cjs');
 const { RECEIPT_VERSION, RECEIPT_SCHEMA, normalizePayToId, validateReceiptSchema } = require('./schema.cjs');
 const { strictDecodeBase64Bytes, bytesToBase64Url, isByteArray, utf8ToBytes } = require('./bytes.cjs');
-const { ALLOWED_FINALITY_TIERS, isCanonicalEd25519Scalar, validateRootAttestationStructure, rootAttestationSigningBytes, evaluateReceiptOfflineProofsSync } = require('./proofs.cjs');
+const { ALLOWED_FINALITY_TIERS, isCanonicalEd25519Scalar, validateRootAttestationStructure, rootAttestationSigningBytes, evaluateReceiptOfflineProofsSync, verifyWalletTxReceiptSync } = require('./proofs.cjs');
 
 
 
@@ -282,6 +282,7 @@ function verifyReceipt(receipt, opts = {}) {
   }
 
   let offlineProofSettled = false;
+  let walletTxSettled = false;
   let unanchoredProofNote = null;
   if (safeOpts.claimProof !== undefined || safeOpts.settlementProof !== undefined) {
     const proofEval = evaluateReceiptOfflineProofsSync({
@@ -307,12 +308,24 @@ function verifyReceipt(receipt, opts = {}) {
     }
   }
 
+  if (!offlineProofSettled && safeOpts.trustedTxReceipt !== undefined && safeOpts.trustedTxReceipt !== null) {
+    const txEval = verifyWalletTxReceiptSync(receipt, safeOpts.trustedTxReceipt, safeOpts);
+    if (txEval.outcome === 'fail') {
+      if (txEval.checkSettlement) checks.settlement = txEval.checkSettlement;
+      return done(txEval.trustState, txEval.summary);
+    }
+    if (txEval.outcome === 'verified_settled') {
+      walletTxSettled = true;
+      checks.settlement = 'verified_settled';
+    }
+  }
+
   // (11) unconfirmed onchain settlement or untrusted counter-verifier claim
   const trustedVerifierSet = rawTrustedKeys ? new Set(rawTrustedKeys) : null;
   const isTrustedVerifierSigner = Boolean(trustedVerifierSet && trustedVerifierSet.has(receipt.signature.publicKey));
   const assertsVerifierCheck = Boolean(p.payment.settlement.checkedByVerifier || p.payment.settlement.checkedByPaxiom);
 
-  if (!offlineProofSettled) {
+  if (!offlineProofSettled && !walletTxSettled) {
     if (assertsVerifierCheck && !isTrustedVerifierSigner) {
       return done('settlement_claimed_not_checked',
         unanchoredProofNote ||
@@ -339,12 +352,16 @@ function verifyReceipt(receipt, opts = {}) {
     return done('valid_signature_only',
       'Signature valid. No output supplied, so payment-to-output binding was not checked.');
   }
-  if (st === 'unknown' && !offlineProofSettled) {
+  if (st === 'unknown' && !offlineProofSettled && !walletTxSettled) {
     return done('valid_signature_only', 'Signature and output verified, but settlement status is unknown.');
   }
 
   // (13) verified
-  const effectiveSettlement = offlineProofSettled ? 'verified_settled (offline MPT proof)' : st;
+  const effectiveSettlement = offlineProofSettled
+    ? 'verified_settled (offline MPT proof)'
+    : walletTxSettled
+      ? 'verified_settled (caller txReceipt)'
+      : st;
   return done('verified',
     `Receipt verified: schema, Ed25519 signature, output binding, and settlement (${effectiveSettlement}) all consistent.`);
 }
