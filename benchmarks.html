@@ -67,12 +67,12 @@ footer a { color: #52525B; }
   <div class="topbar-inner">
     <a class="brand" href="/"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg><span>Paxiom</span></a>
     <nav class="topnav" aria-label="Primary">
-      <a href="/cloud.html">Cloud</a>
-      <a href="/benchmarks.html" class="active">Benchmarks</a>
-      <a href="/research.html">Research</a>
-      <a href="/api.html">API &amp; Spec</a>
-      <a href="/verify.html">Inspector</a>
-      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
+      <a href="/security.html">Security</a>
+      <a href="/receipts.html">Receipts</a>
+      <a href="/cloud.html">Clearing</a>
+      <a href="/underwriting.html">Underwriting</a>
+      <a class="active" href="/benchmarks.html">Benchmarks</a>
+      <a href="/contact.html">Contact</a>
     </nav>
   </div>
 </header>
@@ -80,7 +80,7 @@ footer a { color: #52525B; }
 <main class="wrap">
   <section class="intro">
     <div class="eyebrow">Cryptographically Receipted 4-Model Public Evaluation &middot; 2,856 Live Runs &middot; 1,566 Ed25519 Proofs</div>
-    <h1>Hardware-Blind Allied Clearing + Verified Compound Intelligence</h1>
+    <h1>Empirical Benchmarks: Blind Split Security &amp; Receipted Reasoning</h1>
     <p>Static cloud APIs and stateless <code>HTTP 402</code> wrappers expose plaintext prompts inside host-visible userspace while pre-billing unused <code>max_tokens</code> budgets. Paxiom clears encrypted workloads dynamically over <code>x402</code> across verified allied bare-metal GPUs inside <code>AMD SEV-SNP</code> (<code>VMPL0</code>, <code>DEBUG=0</code>) blind enclaves (with optional <code>X-Paxiom-Geo-Policy</code> pinning), sealing every completion in an offline-verifiable <code>paxiom.receipt.v0</code> proof.</p>
     <p>Below are exact apples-to-apples scores for <strong>4 real live models</strong> evaluated on the identical <strong>714-item unmodified public evaluation suite</strong> (<code>temperature = 0.0</code>, steelmanned <code>8,192</code>-token budget for standalone <code>openai/gpt-oss-120b</code> and <code>2,048</code>-token provider max for standalone <code>DeepSeek-V4.1-Flash</code>).</p>
     <div class="cta-row">
@@ -89,6 +89,42 @@ footer a { color: #52525B; }
       <a class="btn-outline" href="/energy.html">Wh / Verified Solve Energy Metrics</a>
       <a class="btn-outline" href="/whitepaper.pdf">Download Whitepaper PDF</a>
       <a class="btn-outline" href="/cloud.html#credits">Start via x402 or Prepaid Credits</a>
+    </div>
+  </section>
+
+  <section class="section" id="blind-split-a100">
+    <h2>0. Blind Split Inference, Black-Box Weight-Lock &amp; Silicon SDC (NVIDIA A100-80GB)</h2>
+    <p>Live measurements across unmodified dense and 128-expert Sparse MoE architectures at 25 ms WAN round-trip latency with zero tokenizer or vocabulary loaded on the remote GPU. See <a href="/security.html">Paxiom Security</a> for architectural details.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Unmodified Model (A100-80GB)</th>
+            <th>Remote Offload</th>
+            <th>Wire / Tok</th>
+            <th>Naive Split (25 ms)</th>
+            <th>Paxiom Blind WAN</th>
+            <th>Speedup</th>
+            <th>SDC Catch / FP</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Qwen2.5-7B-Instruct</strong> (28L)</td><td>82.1%</td><td>14.0 KB</td><td>18.6 tok/s</td><td class="win">133.3 tok/s</td><td>7.17x</td><td class="sec-win">100% / 0.0%</td></tr>
+          <tr><td><strong>Qwen2.5-14B-Instruct</strong> (48L)</td><td>89.6%</td><td>20.0 KB</td><td>18.9 tok/s</td><td class="win">132.1 tok/s</td><td>6.99x</td><td class="sec-win">100% / 0.0%</td></tr>
+          <tr><td><strong>Qwen2.5-32B-Instruct</strong> (64L)</td><td>92.2%</td><td>20.0 KB</td><td>13.3 tok/s</td><td class="win">102.5 tok/s</td><td>7.71x</td><td class="sec-win">100% / 0.0%</td></tr>
+          <tr><td><strong>Qwen3-30B-A3B</strong> (128-Exp MoE, 48L)</td><td>89.6%</td><td class="sec-win">8.0 KB</td><td>10.6 tok/s</td><td class="win">73.1 tok/s</td><td>6.90x</td><td class="sec-win">100% / 0.0%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid2" style="margin-top:16px;">
+      <div class="card" style="margin:0;">
+        <h3 style="font-size:15.5px;margin-bottom:8px;">Adversarial Inversion Floor (Qwen3-30B-A3B)</h3>
+        <p style="font-size:14px;margin-bottom:0;">Unprotected split leaks 100.0% across SipIt, Cosine NN, and white-box Ridge probes. Paxiom pre-Layer-0 aliasing plus contrastive subspace scrubbing removes 97.3% to 100% of entity variance and collapses all three attacks to exact <strong>12.5%</strong> random chance (1/8) with <strong>0 leaked cleartext bytes across 13.09 MB audited</strong>.</p>
+      </div>
+      <div class="card" style="margin:0;">
+        <h3 style="font-size:15.5px;margin-bottom:8px;">Black-Box Weight-Lock &amp; Precision Tiers</h3>
+        <p style="font-size:14px;margin-bottom:0;">Detects stealth <strong>5% LoRA tampering</strong> on 3/59 trunk layers of Qwen2.5-32B (<strong>-104% / +36.5%</strong> linear-channel shift where standard cosine stays green at 0.99988) with zero access to closed weights, separates honest FP8 (+0.29%) and MXFP4 (-0.70%) from degraded INT4 (<strong>21.06% total spread</strong>), and evacuates drifted nodes inside the same Merkle Compliance Ring in <strong>7.44 ms</strong>.</p>
+      </div>
     </div>
   </section>
 

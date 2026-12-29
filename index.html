@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Paxiom | Blind, Verifiable AI Infrastructure</title>
-<meta name="description" content="Run 80% to 92% of frontier LLM inference on remote GPUs with zero cleartext egress, black-box Weight-Lock against silent LoRA and INT4 tampering, 100% silicon SDC detection, and offline Ed25519 receipts.">
-<meta property="og:title" content="Paxiom | Blind, Verifiable AI Infrastructure">
-<meta property="og:description" content="Zero-vocabulary blind split inference (0 leaked bytes, 102.5 tok/s at 32B), black-box Weight-Lock, 100% GPU SDC detection, and offline Ed25519 provenance receipts.">
+<title>Paxiom | Verifiable Infrastructure for Blind AI</title>
+<meta name="description" content="Paxiom provides blind AI security, open MIT cryptographic receipts, dual-rail compute clearing, and verifiable AI risk underwriting infrastructure by Driftbound Labs LLC.">
+<meta property="og:title" content="Paxiom | Verifiable Infrastructure for Blind AI">
+<meta property="og:description" content="Run remote AI without exposing private data, verify every response offline with Ed25519 receipts, clear compute across compliant pools, and underwrite AI risk with mathematical evidence.">
 <meta property="og:url" content="https://paxiom.org/">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://paxiom.org/og-card.png">
@@ -24,12 +24,8 @@
   --line: #E4E4E7;
   --hair: #EFEFEB;
   --card-bg: #FFFFFF;
-  --code-bg: #F4F4F1;
-  --pre-bg: #18181B;
-  --pre-ink: #E4E4E7;
   --link: #1E3A8A;
   --ok: #166534;
-  --danger: #991B1B;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -51,19 +47,8 @@ a {
 }
 a:hover { color: var(--ink); }
 
-code, pre {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-code {
-  font-size: 0.86em;
-  background: var(--code-bg);
-  padding: 1px 5px;
-  border-radius: 3px;
-  color: var(--ink);
-}
-
 .wrap {
-  max-width: 940px;
+  max-width: 920px;
   margin: 0 auto;
   padding: 0 28px;
 }
@@ -71,7 +56,7 @@ code {
 /* ---- Topbar ---- */
 .topbar { border-bottom: 1px solid var(--line); }
 .topbar-inner {
-  max-width: 940px;
+  max-width: 920px;
   margin: 0 auto;
   padding: 20px 28px;
   display: flex;
@@ -100,9 +85,9 @@ code {
 .topnav a { color: var(--muted); text-decoration: none; }
 .topnav a:hover { color: var(--ink); text-decoration: underline; }
 
-/* ---- Hero ---- */
+/* ---- Welcoming Hero ---- */
 .hero {
-  padding: 76px 0 56px;
+  padding: 88px 0 68px;
   border-bottom: 1px solid var(--line);
 }
 .eyebrow {
@@ -111,22 +96,22 @@ code {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--link);
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 .hero h1 {
-  font-size: clamp(34px, 4.8vw, 52px);
+  font-size: clamp(36px, 5vw, 56px);
   font-weight: 700;
-  line-height: 1.08;
+  line-height: 1.07;
   letter-spacing: -0.03em;
-  max-width: 18ch;
-  margin-bottom: 20px;
+  max-width: 21ch;
+  margin-bottom: 22px;
 }
 .hero-lead {
-  font-size: 18.5px;
-  line-height: 1.6;
+  font-size: 19px;
+  line-height: 1.62;
   color: var(--muted);
-  max-width: 54ch;
-  margin-bottom: 28px;
+  max-width: 55ch;
+  margin-bottom: 32px;
 }
 .cta-row {
   display: flex;
@@ -138,10 +123,10 @@ code {
   background: var(--link);
   color: #FFFFFF;
   text-decoration: none;
-  padding: 11px 20px;
+  padding: 12px 22px;
   border-radius: 5px;
   font-weight: 600;
-  font-size: 14.5px;
+  font-size: 15px;
 }
 .btn-primary:hover { color: #FFFFFF; opacity: 0.9; }
 .btn-outline {
@@ -149,18 +134,17 @@ code {
   background: transparent;
   color: var(--ink);
   text-decoration: none;
-  padding: 11px 18px;
+  padding: 12px 20px;
   border-radius: 5px;
   border: 1px solid var(--line);
   font-weight: 600;
-  font-size: 14.5px;
+  font-size: 15px;
 }
 .btn-outline:hover { background: var(--card-bg); border-color: var(--ink); color: var(--ink); }
 
-/* Quiet editorial metric strip (no heavy boxes) */
 .metrics {
-  margin-top: 52px;
-  padding-top: 28px;
+  margin-top: 60px;
+  padding-top: 30px;
   border-top: 1px solid var(--line);
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -183,10 +167,9 @@ code {
   color: var(--muted);
 }
 
-/* ---- Sections ---- */
-.sec {
-  padding: 64px 0;
-  border-bottom: 1px solid var(--line);
+/* ---- Four Pillars ---- */
+.pillars {
+  padding: 68px 0 28px;
 }
 .sec-kicker {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -196,218 +179,63 @@ code {
   color: var(--faint);
   margin-bottom: 10px;
 }
-.sec h2 {
+.pillars h2 {
   font-size: clamp(22px, 2.8vw, 28px);
   font-weight: 700;
   letter-spacing: -0.02em;
-  line-height: 1.2;
-  margin-bottom: 12px;
-}
-.sec-sub {
-  font-size: 16px;
-  color: var(--muted);
-  max-width: 60ch;
-  margin-bottom: 30px;
-}
-
-/* ---- Minimalist Architecture Diagram ---- */
-.arch-frame {
-  background: var(--card-bg);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 22px 20px 18px;
-  margin-bottom: 20px;
-}
-.arch-frame svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-/* ---- Zero-JS Interactive Proof Tabs ---- */
-.proof-tabs {
-  background: var(--card-bg);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.tab-radio {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.tab-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 14px;
-  background: var(--code-bg);
-  border-bottom: 1px solid var(--line);
-}
-.tab-lbl {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  padding: 6px 12px;
-  border-radius: 4px;
-  cursor: pointer;
-  user-select: none;
-}
-.tab-lbl:hover { color: var(--ink); background: var(--card-bg); }
-.tab-panel {
-  display: none;
-  padding: 20px;
-}
-
-#t-split:checked ~ .tab-bar label[for="t-split"],
-#t-lora:checked ~ .tab-bar label[for="t-lora"],
-#t-sdc:checked ~ .tab-bar label[for="t-sdc"] {
-  background: var(--ink);
-  color: #FFFFFF;
-}
-#t-split:checked ~ .p-split,
-#t-lora:checked ~ .p-lora,
-#t-sdc:checked ~ .p-sdc {
-  display: block;
-}
-
-.proof-grid {
-  display: grid;
-  grid-template-columns: 1.25fr 0.85fr;
-  gap: 20px;
-  align-items: start;
-}
-pre {
-  background: var(--pre-bg);
-  color: var(--pre-ink);
-  padding: 16px 18px;
-  border-radius: 5px;
-  font-size: 12.2px;
-  line-height: 1.6;
-  overflow-x: auto;
-}
-pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
-pre .c { color: #A1A1AA; }
-
-.verdict {
-  padding: 4px 2px;
-}
-.pill {
-  display: inline-block;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 4px;
-  margin-bottom: 12px;
-}
-.pill.ok { background: #F0FDF4; color: var(--ok); border: 1px solid #BBF7D0; }
-.pill.bad { background: #FEF2F2; color: var(--danger); border: 1px solid #FECACA; }
-.checks {
-  list-style: none;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 12px;
-  margin-bottom: 14px;
-}
-.checks li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--hair);
-  color: var(--muted);
-}
-.checks li:last-child { border-bottom: 0; }
-.checks .pass { color: var(--ok); font-weight: 700; }
-.checks .fail { color: var(--danger); font-weight: 700; }
-.verdict-note {
-  font-size: 13.5px;
-  color: var(--muted);
-  line-height: 1.5;
-}
-
-/* ---- Clean Editorial Benchmark Table ---- */
-.table-wrap {
-  width: 100%;
-  overflow-x: auto;
-  border-top: 1px solid var(--ink);
-  border-bottom: 1px solid var(--line);
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 15px;
-  min-width: 580px;
-}
-th, td {
-  text-align: left;
-  padding: 14px 12px 14px 0;
-  border-bottom: 1px solid var(--hair);
-  font-variant-numeric: tabular-nums;
-}
-tr:last-child td { border-bottom: 0; }
-th {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--faint);
-  font-weight: 600;
-  border-bottom: 1px solid var(--line);
-}
-.num-strong {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-weight: 700;
-  color: var(--link);
-}
-.num-ok {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-weight: 600;
-  color: var(--ok);
-}
-.table-foot {
-  margin-top: 18px;
-  font-size: 14.5px;
-  color: var(--muted);
-}
-
-/* ---- Calm Entry-Point Rows (Editorial List) ---- */
-.door-list {
-  border-top: 1px solid var(--line);
-}
-.door {
-  display: grid;
-  grid-template-columns: 240px 1fr;
-  gap: 12px 36px;
-  padding: 28px 0;
-  border-bottom: 1px solid var(--line);
-  align-items: start;
-}
-.door-tag {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--faint);
-  margin-bottom: 4px;
-}
-.door h3 {
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-.door p {
-  font-size: 15.5px;
-  color: var(--muted);
-  max-width: 56ch;
+  line-height: 1.22;
   margin-bottom: 10px;
 }
-.door-links {
+.pillars-sub {
+  font-size: 16px;
+  color: var(--muted);
+  max-width: 58ch;
+  margin-bottom: 34px;
+}
+
+.pillar-list {
+  border-top: 1px solid var(--line);
+}
+.pillar {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 12px 36px;
+  padding: 30px 0;
+  border-bottom: 1px solid var(--line);
+  align-items: start;
+}
+.pillar-num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+  margin-bottom: 5px;
+}
+.pillar h3 {
+  font-size: 18.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.pillar h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.pillar h3 a:hover {
+  color: var(--link);
+}
+.pillar p {
+  font-size: 15.8px;
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 56ch;
+  margin-bottom: 12px;
+}
+.pillar-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: 8px 22px;
   font-size: 14.5px;
   font-weight: 600;
 }
@@ -433,11 +261,11 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
 
 @media (max-width: 820px) {
   .metrics { grid-template-columns: repeat(2, 1fr); }
-  .proof-grid, .door { grid-template-columns: 1fr; }
+  .pillar { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
-  .hero { padding: 48px 0 40px; }
-  .sec { padding: 48px 0; }
+  .hero { padding: 52px 0 44px; }
+  .pillars { padding: 48px 0 20px; }
   .wrap, .topbar-inner { padding-left: 20px; padding-right: 20px; }
 }
 </style>
@@ -450,7 +278,7 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
   "operatingSystem": "Linux, macOS, Windows",
   "url": "https://paxiom.org/",
   "image": "https://paxiom.org/og-card.png",
-  "description": "Blind, cryptographically verifiable AI infrastructure: zero-vocabulary split-trunk inference (0 leaked bytes, 102.5 tok/s at 32B), black-box Weight-Lock, 100% GPU SDC detection, AMD SEV-SNP tool confinement, and offline Ed25519 receipts.",
+  "description": "Verifiable infrastructure for blind AI: blind split-trunk security, open MIT Ed25519 delivery receipts, dual-rail compute clearing, and verifiable AI risk underwriting.",
   "softwareVersion": "0.9.9",
   "license": "https://opensource.org/licenses/MIT",
   "publisher": {
@@ -471,11 +299,11 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
       <span>Paxiom</span>
     </a>
     <nav class="topnav" aria-label="Primary">
+      <a href="/security.html">Security</a>
+      <a href="/receipts.html">Receipts</a>
+      <a href="/cloud.html">Clearing</a>
+      <a href="/underwriting.html">Underwriting</a>
       <a href="/benchmarks.html">Benchmarks</a>
-      <a href="/cloud.html">Developer Cloud</a>
-      <a href="/api.html">API &amp; Spec</a>
-      <a href="/research.html">Research</a>
-      <a href="/verify.html">Inspector</a>
       <a href="/contact.html">Contact</a>
     </nav>
   </div>
@@ -484,9 +312,9 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
 <main class="wrap">
 
   <section class="hero">
-    <div class="eyebrow">Driftbound Labs LLC &middot; SAM.gov UEI G35GGLFY1AH7</div>
-    <h1>Blind, verifiable AI over untrusted remote GPUs.</h1>
-    <p class="hero-lead">Offload 80% to 92% of frontier LLM inference to external GPUs with zero cleartext egress. Catch silent LoRA tampering, INT4 downgrades, and GPU bit-flips without inspecting closed weights.</p>
+    <div class="eyebrow">Paxiom &middot; Driftbound Labs LLC &middot; SAM.gov UEI G35GGLFY1AH7</div>
+    <h1>Verifiable infrastructure for blind AI.</h1>
+    <p class="hero-lead">Run remote AI without exposing private data, verify every model call with an offline cryptographic receipt, clear compute across compliant pools, and underwrite AI risk with mathematical proof.</p>
 
     <div class="cta-row">
       <a class="btn-primary" href="/contact.html#demo">Book Live WireTap Demo</a>
@@ -496,221 +324,83 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
     <div class="metrics" aria-label="Verified empirical metrics">
       <div>
         <div class="metric-val ok">0 bytes</div>
-        <div class="metric-lbl">Cleartext egress across 13.09 MB audited</div>
+        <div class="metric-lbl">Cleartext egress on wire</div>
       </div>
       <div>
         <div class="metric-val blue">102.5 tok/s</div>
-        <div class="metric-lbl">32B blind split over 25 ms WAN</div>
+        <div class="metric-lbl">32B blind split (25 ms WAN)</div>
       </div>
       <div>
         <div class="metric-val ok">100%</div>
-        <div class="metric-lbl">GPU SDC bit-flip catch (0.0% FP)</div>
+        <div class="metric-lbl">GPU bit-flip &amp; LoRA catch</div>
       </div>
       <div>
         <div class="metric-val blue">0.0%</div>
-        <div class="metric-lbl">AgentDojo prompt-injection breach</div>
+        <div class="metric-lbl">AgentDojo hijack breach rate</div>
       </div>
     </div>
   </section>
 
-  <section class="sec" id="architecture">
-    <div class="sec-kicker">01 / Architecture</div>
-    <h2>Three cryptographic boundaries on every call.</h2>
-    <p class="sec-sub">Sensitive PHI, CUI, and MNPI never leave your local enclave, remote GPUs never load a tokenizer or vocabulary, and every returned token passes black-box drift and silicon integrity checks.</p>
+  <section class="pillars" aria-label="Four product pillars">
+    <div class="sec-kicker">One Verifiable Stack</div>
+    <h2>Start with the layer your team needs.</h2>
+    <p class="pillars-sub">Four focused product lines built on one shared cryptographic foundation: secure execution, prove delivery offline, clear across compliant compute, and underwrite residual risk.</p>
 
-    <div class="arch-frame">
-      <svg viewBox="0 0 880 124" role="img" aria-label="Three-stage Paxiom pipeline: Local Enclave aliasing and scrubbing, Remote Zero-Vocabulary GPU Trunk, and Black-Box Weight-Lock with Ed25519 Receipts">
-        <defs>
-          <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#1E3A8A"/>
-          </marker>
-        </defs>
-
-        <rect x="8" y="14" width="256" height="96" rx="6" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.4"/>
-        <text x="26" y="40" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="#1E3A8A">01 &middot; LOCAL ENCLAVE</text>
-        <text x="26" y="64" font-family="DM Sans, sans-serif" font-size="15.5" font-weight="700" fill="#18181B">Alias, Scrub &amp; Head</text>
-        <text x="26" y="88" font-family="DM Sans, sans-serif" font-size="12.5" fill="#52525B">Secrets stay in local RAM</text>
-
-        <line x1="264" y1="62" x2="306" y2="62" stroke="#1E3A8A" stroke-width="1.5" marker-end="url(#a)"/>
-
-        <rect x="312" y="14" width="256" height="96" rx="6" fill="#18181B" stroke="#18181B" stroke-width="1.4"/>
-        <text x="330" y="40" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#A1A1AA">02 &middot; REMOTE GPU (80-92%)</text>
-        <text x="330" y="64" font-family="DM Sans, sans-serif" font-size="15.5" font-weight="700" fill="#FFFFFF">Zero-Vocab Trunk</text>
-        <text x="330" y="88" font-family="DM Sans, sans-serif" font-size="12.5" fill="#D4D4D8">No tokenizer or vocab loaded</text>
-
-        <line x1="568" y1="62" x2="610" y2="62" stroke="#1E3A8A" stroke-width="1.5" marker-end="url(#a)"/>
-
-        <rect x="616" y="14" width="256" height="96" rx="6" fill="#F0FDF4" stroke="#166534" stroke-width="1.4"/>
-        <text x="634" y="40" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="#166534">03 &middot; VERIFY &amp; PROVE</text>
-        <text x="634" y="64" font-family="DM Sans, sans-serif" font-size="15.5" font-weight="700" fill="#18181B">Weight-Lock &amp; Receipt</text>
-        <text x="634" y="88" font-family="DM Sans, sans-serif" font-size="12.5" fill="#52525B">LoRA, INT4, SDC &amp; Ed25519</text>
-      </svg>
-    </div>
-
-    <div class="proof-tabs">
-      <input class="tab-radio" type="radio" name="proof" id="t-split" checked>
-      <input class="tab-radio" type="radio" name="proof" id="t-lora">
-      <input class="tab-radio" type="radio" name="proof" id="t-sdc">
-
-      <div class="tab-bar" role="tablist" aria-label="Verification outcomes">
-        <label class="tab-lbl" for="t-split">1. Zero-Egress Split</label>
-        <label class="tab-lbl" for="t-lora">2. Stealth 5% LoRA Caught</label>
-        <label class="tab-lbl" for="t-sdc">3. GPU SDC &amp; Ed25519 Receipts</label>
-      </div>
-
-      <div class="tab-panel p-split">
-        <div class="proof-grid">
-          <pre><code><span class="c">// Local enclave strips entities before wire egress</span>
-Input:   "Review chart for Margaret Holloway (MRN-8841920)"
-WireTap: 0 readable words | 0 token IDs | 0 / 13.09 MB leaked
-
-<span class="c">// Inversion attacks on intercepted tensors (Qwen3-30B-A3B)</span>
-Naive Split:   SipIt 100.0% | Cosine 100.0% | Ridge 100.0%
-Paxiom Split:  SipIt  12.5% | Cosine  12.5% | Ridge  12.5%</code></pre>
-          <div class="verdict">
-            <span class="pill ok">ZERO-EGRESS VERIFIED</span>
-            <ul class="checks">
-              <li><span>Entity variance scrubbed</span><span class="pass">97.3% -> 100%</span></li>
-              <li><span>Inversion floor (1/8)</span><span class="pass">12.5% CHANCE</span></li>
-              <li><span>Cross-ring escape</span><span class="pass">HTTP 403</span></li>
-            </ul>
-            <p class="verdict-note"><a href="/contact.html#demo">Inspect a live packet capture on your own synthetic doc &rarr;</a></p>
+    <div class="pillar-list">
+      <div class="pillar">
+        <div>
+          <div class="pillar-num">01 &middot; Execute Blindly</div>
+          <h3><a href="/security.html">Security</a></h3>
+        </div>
+        <div>
+          <p>Zero-vocabulary split-trunk inference offloads 80% to 92% of compute to external GPUs with zero cleartext egress, paired with black-box Weight-Lock against silent LoRA/INT4 tampering, 100% GPU SDC fault detection, and 1 ms AMD SEV-SNP tool confinement.</p>
+          <div class="pillar-links">
+            <a href="/security.html">Explore Security &rarr;</a>
+            <a href="/benchmarks.html">A100 Benchmarks &rarr;</a>
+            <a href="/confinement.html">Confinement Paper &rarr;</a>
           </div>
         </div>
       </div>
 
-      <div class="tab-panel p-lora">
-        <div class="proof-grid">
-          <pre><code><span class="c">// Stealth 5% LoRA tamper on 3 of 59 layers (32B trunk)</span>
-Cosine Similarity:   0.99988  <span class="c">// false green</span>
-Paxiom Weight-Lock:  -104% / +36.5% shift (zero weight access)
-
-<span class="c">// Enclave fails closed and evacuates inside compliance ring</span>
-verdict:  HTTP 502 FAIL-CLOSED  |  failover: 7.44 ms</code></pre>
-          <div class="verdict">
-            <span class="pill bad">WEIGHT_LOCK_DRIFT &middot; BLOCKED</span>
-            <ul class="checks">
-              <li><span>Closed weights inspected</span><span class="pass">0 BYTES</span></li>
-              <li><span>Cosine monitor</span><span class="fail">MISSED (0.99988)</span></li>
-              <li><span>Same-ring failover</span><span class="pass">7.44 ms</span></li>
-            </ul>
-            <p class="verdict-note">Verifies closed commercial models without asking labs to disclose proprietary weights.</p>
+      <div class="pillar">
+        <div>
+          <div class="pillar-num">02 &middot; Prove Offline</div>
+          <h3><a href="/receipts.html">Receipts</a></h3>
+        </div>
+        <div>
+          <p>Open MIT Ed25519 delivery receipts (<code>paxiom.receipt.v0</code>) and rolling trust attestations binding every output digest, silicon measurement, and policy compartment for sub-millisecond offline verification across Node, Python, and MCP.</p>
+          <div class="pillar-links">
+            <a href="/receipts.html">Explore Receipts &rarr;</a>
+            <a href="/verify.html">Airgapped Inspector &rarr;</a>
+            <a href="/api.html">API &amp; SDKs &rarr;</a>
           </div>
         </div>
       </div>
 
-      <div class="tab-panel p-sdc">
-        <div class="proof-grid">
-          <pre><code><span class="c">// 128-Expert MoE precision tiers + IEEE-754 bit-flip guard</span>
-Honest FP8 / MXFP4:   +0.29% / -0.70%   -> PASS
-Degraded INT4:        -19.73% vs tier   -> CAUGHT (21.06% spread)
-1-bit GPU fault:      100.0% detected   -> 0.0% false alarms
-
-<span class="c">// Offline-verifiable proof bound to every response</span>
-paxiom.receipt.v0  |  833 Wycheproof vectors  |  &lt;0.4 ms verify</code></pre>
-          <div class="verdict">
-            <span class="pill ok">100% SDC CATCH &middot; 0.0% FP</span>
-            <ul class="checks">
-              <li><span>Silent INT4 downgrade</span><span class="fail">CAUGHT</span></li>
-              <li><span>AgentDojo tool hijack</span><span class="pass">0.0% ASR</span></li>
-              <li><span>Offline receipt verify</span><span class="pass">&lt;0.4 ms</span></li>
-            </ul>
-            <p class="verdict-note"><a href="/verify.html">Verify live Ed25519 receipts in an airgapped browser &rarr;</a></p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec" id="benchmarks">
-    <div class="sec-kicker">02 / Empirical Proof</div>
-    <h2>Verified on unmodified NVIDIA A100-80GB models.</h2>
-    <p class="sec-sub">Live measurements at 25 ms WAN round-trip latency across production dense and 128-expert Sparse MoE scales with zero vocabulary on the remote GPU.</p>
-
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Unmodified Model</th>
-            <th>Remote Offload</th>
-            <th>Blind WAN Speed (25 ms)</th>
-            <th>SDC Catch / FP</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>Qwen2.5-7B</strong> (Dense)</td>
-            <td>82.1% &middot; 14 KB/tok</td>
-            <td class="num-strong">133.3 tok/s (7.2x)</td>
-            <td class="num-ok">100% / 0.0%</td>
-          </tr>
-          <tr>
-            <td><strong>Qwen2.5-14B</strong> (Dense)</td>
-            <td>89.6% &middot; 20 KB/tok</td>
-            <td class="num-strong">132.1 tok/s (7.0x)</td>
-            <td class="num-ok">100% / 0.0%</td>
-          </tr>
-          <tr>
-            <td><strong>Qwen2.5-32B</strong> (Dense)</td>
-            <td>92.2% &middot; 20 KB/tok</td>
-            <td class="num-strong">102.5 tok/s (7.7x)</td>
-            <td class="num-ok">100% / 0.0%</td>
-          </tr>
-          <tr>
-            <td><strong>Qwen3-30B-A3B</strong> (128-Exp MoE)</td>
-            <td>89.6% &middot; 8 KB/tok</td>
-            <td class="num-strong">73.1 tok/s (6.9x)</td>
-            <td class="num-ok">100% / 0.0%</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="table-foot">See the full 4-model reasoning scorecard (88.3% AIME, 87.5% BFCL v4), physical energy metrics, and 1,566 verifiable Ed25519 receipts on <a href="/benchmarks.html">Benchmarks &rarr;</a></p>
-  </section>
-
-  <section class="sec" id="start" style="border-bottom:0;padding-bottom:28px;">
-    <div class="sec-kicker">03 / Deploy or Partner</div>
-    <h2>Start where your team operates.</h2>
-
-    <div class="door-list">
-      <div class="door">
+      <div class="pillar">
         <div>
-          <div class="door-tag">01 &middot; Regulated Buyers</div>
-          <h3>Enterprise, Defense &amp; Healthcare</h3>
+          <div class="pillar-num">03 &middot; Route &amp; Settle</div>
+          <h3><a href="/cloud.html">Clearing</a></h3>
         </div>
         <div>
-          <p>Drop in a 1-line local enclave gateway for CUI, HIPAA PHI, IC entities, or financial MNPI. Standard Net-30 USD invoicing or federal OTA/SBIR contracting.</p>
-          <div class="door-links">
-            <a href="/contact.html#demo">Book 14-Day WireTap Pilot &rarr;</a>
+          <p>Dual-rail compute clearing across compliant US and allied GPU pools: Net-30 USD / HSM invoicing and federal OTA/SBIR delivery for regulated organizations, alongside programmable HTTP 402 (<code>x402</code> / <code>MPP</code>), live <code>paxiom/monad-1</code>, and Enclave BYOK for autonomous agents.</p>
+          <div class="pillar-links">
+            <a href="/cloud.html">Explore Clearing &rarr;</a>
+            <a href="/contact.html#partners">Provider Partnerships &rarr;</a>
           </div>
         </div>
       </div>
 
-      <div class="door">
+      <div class="pillar">
         <div>
-          <div class="door-tag">02 &middot; Providers &amp; Insurers</div>
-          <h3>Model Labs, GPU Clouds &amp; Underwriters</h3>
+          <div class="pillar-num">04 &middot; Price Risk</div>
+          <h3><a href="/underwriting.html">Underwriting</a></h3>
         </div>
         <div>
-          <p>Unlock regulated enterprise volume while keeping 80% to 92% of proprietary weights untouched and holding zero plaintext liability. Available as an approved zero-drift risk control for affirmative AI underwriters.</p>
-          <div class="door-links">
-            <a href="/contact.html#partners">Partner Integration &rarr;</a>
-            <a href="https://driftboundlabs.com">Corporate &amp; Capital &rarr;</a>
-          </div>
-        </div>
-      </div>
-
-      <div class="door">
-        <div>
-          <div class="door-tag">03 &middot; Open Standard</div>
-          <h3>Developers, Guard &amp; Cloud API</h3>
-        </div>
-        <div>
-          <p>Use the live <code>AMD SEV-SNP</code> tool-confinement firewall, <code>paxiom/monad-1</code> API, airgapped receipt verifier, and open MIT Node/Python SDKs (<code>@paxiom/receipts</code>, <code>@paxiom/x402-guard</code>).</p>
-          <div class="door-links">
-            <a href="/cloud.html">Developer Cloud &rarr;</a>
-            <a href="/api.html">API &amp; SDK Reference &rarr;</a>
-            <a href="/research.html">Research &amp; Papers &rarr;</a>
+          <p>Approved zero-egress and zero-drift runtime controls for affirmative AI liability underwriters, paired with empirical research on neocloud GPU SPV debt, physical silicon degradation, and verifiable compute utilization.</p>
+          <div class="pillar-links">
+            <a href="/underwriting.html">Explore Underwriting &rarr;</a>
+            <a href="/research.html">Research &amp; Audits &rarr;</a>
           </div>
         </div>
       </div>
@@ -720,11 +410,11 @@ paxiom.receipt.v0  |  833 Wycheproof vectors  |  &lt;0.4 ms verify</code></pre>
   <footer>
     <div class="footer-brand"><svg class="footer-seal" viewBox="0 0 100 100" fill="none" aria-hidden="true"><circle cx="50" cy="50" r="40" stroke="currentColor" stroke-width="6"/><path d="M14.8 31 H22 A8 8 0 0 1 30 39 V84.64" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><path d="M85.2 69 H78 A8 8 0 0 1 70 61 V15.36" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="36" x2="62.75" y2="36" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="50" x2="62.75" y2="50" stroke="#234E43" stroke-width="6" stroke-linecap="butt"/><line x1="37.25" y1="64" x2="62.75" y2="64" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><circle cx="20.2" cy="56.5" r="4.5" fill="#234E43"/><circle cx="79.8" cy="43.5" r="4.5" fill="#234E43"/></svg><span>Paxiom &middot; Operated by <a href="https://driftboundlabs.com">Driftbound Labs LLC</a></span></div>
     <div>
-      <a href="/cloud.html">Cloud</a> &middot;
+      <a href="/security.html">Security</a> &middot;
+      <a href="/receipts.html">Receipts</a> &middot;
+      <a href="/cloud.html">Clearing</a> &middot;
+      <a href="/underwriting.html">Underwriting</a> &middot;
       <a href="/benchmarks.html">Benchmarks</a> &middot;
-      <a href="/research.html">Research</a> &middot;
-      <a href="/api.html">API</a> &middot;
-      <a href="/verify.html">Inspector</a> &middot;
       <a href="/contact.html">Contact</a>
     </div>
   </footer>

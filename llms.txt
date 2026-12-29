@@ -35,7 +35,8 @@ Paxiom operates three tightly coupled layers maintained by **Driftbound Labs LLC
 - Every receipt verification returns one of 16 deterministic trust states: https://paxiom.org/standards/receipts/v0/trust-states.md
 
 ## Key URLs
-- Home (Blind Verifiable AI Infrastructure): https://paxiom.org/
+- Home (4-Pillar Overview): https://paxiom.org/
+- Security (Blind Split Inference, Weight-Lock, 100% SDC & Confinement): https://paxiom.org/security.html
 - Contact, WireTap Pilots & Provider Partnerships: https://paxiom.org/contact.html
 - Developer Cloud, Prepaid Keys, Enclave BYOK & Audit Vaults: https://paxiom.org/cloud.html
 - 4-Model Receipted Benchmark Scorecard: https://paxiom.org/benchmarks.html

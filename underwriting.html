@@ -71,17 +71,23 @@ sup { font-family: 'DM Sans', sans-serif; font-size: 0.72em; font-weight: 600; m
   <div class="topbar-inner">
     <a class="brand" href="/"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#paxiom-mark"/></svg><span>Paxiom</span></a>
     <nav class="topnav" aria-label="Primary">
-      <a href="/cloud.html">Cloud</a>
+      <a href="/security.html">Security</a>
+      <a href="/receipts.html">Receipts</a>
+      <a href="/cloud.html">Clearing</a>
+      <a class="active" href="/underwriting.html">Underwriting</a>
       <a href="/benchmarks.html">Benchmarks</a>
-      <a href="/research.html" class="active">Research</a>
-      <a href="/api.html">API &amp; Spec</a>
-      <a href="/verify.html">Inspector</a>
-      <a href="https://github.com/k-luecke/paxiom-static">GitHub</a>
+      <a href="/contact.html">Contact</a>
     </nav>
   </div>
 </header>
 
 <article class="paper-shell">
+  <div id="affirmative-ai-controls" style="background:#FFFFFF;border:1px solid #E4E4E7;border-left:3px solid #1E3A8A;border-radius:6px;padding:18px 20px;margin:0 0 28px;">
+    <div style="font-family:'JetBrains Mono',monospace;font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#1E3A8A;margin-bottom:6px;">Affirmative AI Underwriting Controls &middot; Active Program</div>
+    <p style="margin:0 0 10px;font-size:15px;color:#18181B;"><strong>For AI liability carriers, MGAs, and reinsurance brokers:</strong> Paxiom eliminates the two correlated catastrophe risks inside standalone AI policies: third-party prompt/PHI data leakage (<strong>0 leaked cleartext bytes</strong> via <a href="/security.html">blind split inference</a>) and silent upstream model drift or INT4 downgrades (caught via <strong>black-box Weight-Lock</strong> without reading closed weights), backed by offline-verifiable Ed25519 claims receipts (<a href="/receipts.html"><code>paxiom.receipt.v0</code></a>).</p>
+    <p style="margin:0;font-size:14px;color:#52525B;"><a href="/contact.html#partners" style="font-weight:600;">Request Approved Risk-Control Evaluation &rarr;</a> &middot; <a href="/security.html">Inspect Security Architecture</a> &middot; Below: our primary infrastructure-credit essay on neocloud GPU SPV debt and RVI collateral.</p>
+  </div>
+
   <header class="wp-header">
     <div class="wp-meta">Paxiom Systems &amp; Infrastructure Credit Essay &middot; December 19, 2026</div>
     <h1>Neocloud GPU Debt, Retirement Money, and the Missing Clearinghouse for Compute</h1>
