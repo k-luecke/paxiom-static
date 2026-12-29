@@ -214,7 +214,7 @@
   "scripts": {
     "build:cjs": "node ./scripts/build-cjs.mjs",
     "validate": "node ./scripts/validate.mjs && node ./scripts/build-cjs.mjs --check",
-    "test": "node --test ./test/ ./server/ ./mcp/"
+    "test": "node --test ./test/*.test.mjs ./server/*.test.mjs ./mcp/*.test.mjs"
   },
   "keywords": [
     "x402",
