@@ -5,7 +5,7 @@
 ## Flagship Enterprise & Sovereign Capabilities (`https://paxiom.org` · `kyle@paxiom.org`)
 - **Zero-Vocabulary Split-Trunk Blind Inference:** Local enclave retains entity aliasing (`AES-256-GCM`), contrastive subspace scrubbing (`97.3% -> 100%` identity variance removed; SipIt, Cosine NN, and Ridge inversion collapsed to exact `12.5%` chance; `0` leaked bytes across `13.09 MB` audited), early/terminal layers, and unembedding head. External GPUs execute 80% to 92.2% of middle layers with zero tokenizer or vocabulary loaded.
 - **Black-Box Cryptographic Weight-Lock & 100% Silicon SDC Guard:** Finite-difference orthogonal Jacobian probes catch stealth `5%` LoRA tampering and silent `INT4` precision downgrades without reading closed weights; held-out Mahalanobis guard catches `100%` of IEEE-754 exponent and warp bit-flips with `0.0%` false alarms across 5 unmodified GPU scales on NVIDIA A100-80GB (`0.5B` to `32B` dense + `128-Expert Sparse MoE`).
-- **Partner & Pilot Contact:** Direct to founder Kyle W. Luecke (`kyle@paxiom.org` · https://paxiom.org/contact.html) for 14-day NDA WireTap shadow pilots, federal OTA/SBIR evaluations, closed-weight model lab & sovereign GPU trunk integrations, and affirmative AI underwriting controls.
+- **Partner & Pilot Contact:** Direct to founder Kyle W. Luecke (`kyle@paxiom.org` · https://paxiom.org/contact.html) for 14-day NDA shadow pilots, federal OTA/SBIR evaluations, closed-weight model lab & sovereign GPU trunk integrations, and affirmative AI underwriting controls.
 
 ## Quick-Start Live Endpoints (`https://api.paxiom.org` · OpenAPI at `https://paxiom.org/openapi.json`)
 - **OpenAI-Compatible Inference (`paxiom/monad-1`, `$0.28 / $0.85` per 1M tokens, `AMD SEV-SNP` + `Payment-Receipt`):** `POST https://api.paxiom.org/v1/chat/completions` (credit packs: `POST https://api.paxiom.org/v1/infer/credits/buy` or https://paxiom.org/cloud.html#credits)
@@ -37,7 +37,7 @@ Paxiom operates three tightly coupled layers maintained by **Driftbound Labs LLC
 ## Key URLs
 - Home (4-Pillar Overview): https://paxiom.org/
 - Security (Blind Split Inference, Weight-Lock, 100% SDC & Confinement): https://paxiom.org/security.html
-- Contact, WireTap Pilots & Provider Partnerships: https://paxiom.org/contact.html
+- Contact, Shadow Pilots & Provider Partnerships: https://paxiom.org/contact.html
 - Developer Cloud, Prepaid Keys, Enclave BYOK & Audit Vaults: https://paxiom.org/cloud.html
 - 4-Model Receipted Benchmark Scorecard: https://paxiom.org/benchmarks.html
 - Physical Inference Energy Standard (`0.313 Wh / Verified Solve`): https://paxiom.org/energy.html
