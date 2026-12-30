@@ -4,7 +4,7 @@ Drop-in deployment templates that convert raw brokered GPU slices into dual-mode
 
 ## 0. Native Kubernetes Helm Chart & Zero-Touch Pod Annotation (`paxiom.org/x402-sidecar: "true"`)
 
-Install once per cluster (zero `cert-manager` prerequisite, pre-baked non-root OCI image `ghcr.io/k-luecke/paxiom-x402-guard:0.9.9` with `<80 ms` cold start and `0` runtime npm network calls), then annotate any existing `vLLM`, `SGLang`, `KServe`, or `Ray Serve` workload:
+Install once per cluster (zero `cert-manager` prerequisite, pre-baked non-root OCI image `ghcr.io/k-luecke/paxiom-x402-guard:0.9.10` with `<80 ms` cold start and `0` runtime npm network calls), then annotate any existing `vLLM`, `SGLang`, `KServe`, or `Ray Serve` workload:
 
 ```bash
 helm repo add paxiom https://paxiom.org/charts && helm repo update
