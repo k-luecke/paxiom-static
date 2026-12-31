@@ -21,6 +21,7 @@ from .attestation import (
 from .canonicalize import hash_canonical, sha256_hex
 from .client import DEFAULT_PAXIOM_API_URL, resolve_safe_api_origin, submit_fraud_proof
 from .issue import decode_receipt_header
+from .proofs import find_canonical_evm_token, parse_caip19_erc20_asset, resolve_expected_evm_token
 from .verify import verify_receipt
 from .witness import verify_delivery_witness
 
@@ -360,7 +361,8 @@ def _parse_mpp_www_authenticate_challenges(
                 atomic_val = s
             elif re.match(r"^[0-9]+\.[0-9]+$", s):
                 whole, frac = s.split(".", 1)
-                decimals = 2 if str(raw_asset or "").upper() == "USD" else 6
+                canon_tok = find_canonical_evm_token(net_norm, str(raw_asset)) if (net_norm and raw_asset) else None
+                decimals = 2 if str(raw_asset or "").upper() == "USD" else (int(canon_tok["decimals"]) if canon_tok else 6)
                 padded_frac = frac[:decimals].ljust(decimals, "0")
                 atomic_val = str(int(whole) * (10 ** decimals) + int(padded_frac))
 
@@ -781,8 +783,38 @@ def _evaluate_candidate(
 
     raw_assets = _get_policy_opt(policy, "allowedAssets", "allowed_assets", None)
     if isinstance(raw_assets, list) and raw_assets:
-        norm_assets = {_normalize_pay_to(str(a)) for a in raw_assets}
-        if not cand.get("asset") or _normalize_pay_to(str(cand["asset"])) not in norm_assets:
+        expanded_allowed: set[str] = set()
+        for raw_a in raw_assets:
+            a_str = str(raw_a or "").strip()
+            if not a_str:
+                continue
+            expanded_allowed.add(_normalize_pay_to(a_str))
+            expanded_allowed.add(a_str.upper())
+            c19 = parse_caip19_erc20_asset(a_str)
+            if c19 is not None and (not cand.get("network") or c19["network"] == cand.get("network")):
+                expanded_allowed.add(c19["address"])
+            if cand.get("network"):
+                canon = find_canonical_evm_token(cand["network"], a_str)
+                if canon is not None:
+                    expanded_allowed.add(str(canon["address"]).lower())
+                    expanded_allowed.add(str(canon["symbol"]).upper())
+                    for al in canon.get("aliases") or ():
+                        expanded_allowed.add(str(al).upper())
+        cand_raw = str(cand.get("asset") or "").strip()
+        cand_c19 = parse_caip19_erc20_asset(cand_raw)
+        cand_norm = (
+            ("__caip19_net_mismatch__" if (cand.get("network") and cand_c19["network"] != cand.get("network")) else cand_c19["address"])
+            if cand_c19 is not None
+            else _normalize_pay_to(cand_raw)
+        )
+        cand_matched = bool(
+            cand_raw
+            and (
+                cand_norm in expanded_allowed
+                or (not EVM_ADDRESS_RE.match(cand_raw) and cand_c19 is None and cand_raw.upper() in expanded_allowed)
+            )
+        )
+        if not cand_matched:
             return False, "asset_not_allowed", f'Asset "{cand.get("asset")}" is not in allowedAssets.', None
 
     norm_cand_pay_to = _normalize_pay_to(cand["payTo"])
@@ -800,12 +832,30 @@ def _evaluate_candidate(
         if norm_cand_pay_to not in {_normalize_pay_to(str(x)) for x in allowed_pay_to}:
             return False, "untrusted_pay_to", f'payTo ({cand["payTo"]}) is not in allowedPayTo.', None
 
+    tok_decimals = 6
+    raw_td = _get_policy_opt(policy, "tokenDecimals", "token_decimals", None)
+    if isinstance(raw_td, int) and not isinstance(raw_td, bool) and 0 <= raw_td <= 36:
+        tok_decimals = raw_td
+    elif cand.get("asset"):
+        if str(cand["asset"]).strip().upper() == "USD":
+            tok_decimals = 2
+        else:
+            res_tok = resolve_expected_evm_token(
+                network=cand.get("network"),
+                receipt_asset=cand.get("asset"),
+                trusted_token=_get_policy_opt(policy, "trustedToken", "trusted_token", None),
+                trusted_tokens=_get_policy_opt(policy, "trustedTokens", "trusted_tokens", None),
+            )
+            if res_tok.get("ok") and isinstance(res_tok["token"].get("decimals"), int):
+                tok_decimals = int(res_tok["token"]["decimals"])
+    decimal_bomb_ceiling = 1_000_000 * (10 ** tok_decimals)
+
     allow_decimal_bomb = bool(_get_policy_opt(policy, "allowDecimalScaleBomb", "allow_decimal_scale_bomb", False))
-    if not allow_decimal_bomb and amt >= DECIMAL_BOMB_THRESHOLD_6DEC:
+    if not allow_decimal_bomb and amt >= decimal_bomb_ceiling:
         return (
             False,
             "decimal_scale_bomb",
-            f"Amount ({amt}) meets/exceeds 6-decimal USDC safety ceiling ({DECIMAL_BOMB_THRESHOLD_6DEC}); likely 18-decimal quote bomb.",
+            f"Amount ({amt}) meets/exceeds {tok_decimals}-decimal token safety ceiling ({decimal_bomb_ceiling}); likely decimal-mismatch quote bomb.",
             None,
         )
 
@@ -1310,9 +1360,20 @@ def evaluate_delivery_arbiter(
             if challenge.get("asset") and pay_blk.get("asset"):
                 want_asset = str(challenge["asset"]).strip()
                 got_asset = str(pay_blk["asset"]).strip()
-                if _EVM_ADDR_RE.match(want_asset) and _EVM_ADDR_RE.match(got_asset):
-                    if want_asset.lower() != got_asset.lower():
+                eff_net = normalize_caip2_network_id(challenge.get("network") or pay_blk.get("network"))
+                want_c19 = parse_caip19_erc20_asset(want_asset)
+                got_c19 = parse_caip19_erc20_asset(got_asset)
+                want_canon = find_canonical_evm_token(eff_net, want_asset) if eff_net else None
+                got_canon = find_canonical_evm_token(eff_net, got_asset) if eff_net else None
+                want_addr = want_c19["address"] if want_c19 else (want_asset.lower() if _EVM_ADDR_RE.match(want_asset) else (str(want_canon["address"]).lower() if want_canon else None))
+                got_addr = got_c19["address"] if got_c19 else (got_asset.lower() if _EVM_ADDR_RE.match(got_asset) else (str(got_canon["address"]).lower() if got_canon else None))
+                if want_addr and got_addr:
+                    if want_addr != got_addr:
                         return settle_void("payment_binding_mismatch", "Receipt asset mismatch.", receipt=receipt, verification=verification, raw_header=raw_hdr, parsed_out=parsed_output)
+                elif (want_addr and not got_addr) or (not want_addr and got_addr):
+                    return settle_void("payment_binding_mismatch", "Receipt asset mismatch.", receipt=receipt, verification=verification, raw_header=raw_hdr, parsed_out=parsed_output)
+                elif want_asset.upper() != got_asset.upper():
+                    return settle_void("payment_binding_mismatch", "Receipt asset mismatch.", receipt=receipt, verification=verification, raw_header=raw_hdr, parsed_out=parsed_output)
             if challenge.get("payTo"):
                 got_pt = pay_blk.get("payTo") or ((receipt.get("payload") or {}).get("issuer") or {}).get("payTo")
                 if not got_pt or _normalize_pay_to(str(got_pt)) != _normalize_pay_to(str(challenge["payTo"])):

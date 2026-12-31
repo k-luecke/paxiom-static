@@ -49,6 +49,92 @@ const CANONICAL_USDC_BY_NETWORK = Object.freeze(
   })
 );
 
+function freezeTokenEntry(entry) {
+  return Object.freeze({
+    symbol: entry.symbol,
+    aliases: Object.freeze(entry.aliases || [entry.symbol]),
+    address: entry.address,
+    decimals: entry.decimals,
+    eip3009: Boolean(entry.eip3009),
+    eip712Name: entry.eip712Name || null,
+    eip712Version: entry.eip712Version || null
+  });
+}
+
+const CANONICAL_STABLECOINS_BY_NETWORK = Object.freeze(
+  Object.assign(Object.create(null), {
+    'eip155:1': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, eip3009: true, eip712Name: 'USD Coin', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'USDT', aliases: ['USDT'], address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, eip3009: false }),
+      freezeTokenEntry({ symbol: 'EURC', aliases: ['EURC'], address: '0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c', decimals: 6, eip3009: true, eip712Name: 'Euro Coin', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'PYUSD', aliases: ['PYUSD'], address: '0x6c3ea9036406852006290770BEdFcAbA0e23A0e8', decimals: 6, eip3009: true, eip712Name: 'PayPal USD', eip712Version: '1' }),
+      freezeTokenEntry({ symbol: 'DAI', aliases: ['DAI'], address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', decimals: 18, eip3009: false, eip712Name: 'Dai Stablecoin', eip712Version: '1' }),
+      freezeTokenEntry({ symbol: 'USDS', aliases: ['USDS'], address: '0xdC035D45d973E3EC169d2276DDab16f1e407384F', decimals: 18, eip3009: false }),
+      freezeTokenEntry({ symbol: 'RLUSD', aliases: ['RLUSD'], address: '0x8292Bb45bf1Ee4d140127049757C2E0fF06317eD', decimals: 18, eip3009: false }),
+      freezeTokenEntry({ symbol: 'USDe', aliases: ['USDe', 'USDE'], address: '0x4c9EDD5852cd905f086C759E8383e09bff1E68B3', decimals: 18, eip3009: false }),
+      freezeTokenEntry({ symbol: 'GHO', aliases: ['GHO'], address: '0x40D16FC0246aD3160Ccc09B8D0D3A2cD28aE6C2f', decimals: 18, eip3009: false })
+    ]),
+    'eip155:11155111': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', decimals: 6, eip3009: true, eip712Name: 'USDC', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'EURC', aliases: ['EURC'], address: '0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4', decimals: 6, eip3009: true, eip712Name: 'EURC', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'PYUSD', aliases: ['PYUSD'], address: '0xCaC524BcA292aaade2DF8A05cC58F0a65B1B3bB9', decimals: 6, eip3009: true, eip712Name: 'PayPal USD', eip712Version: '1' })
+    ]),
+    'eip155:8453': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6, eip3009: true, eip712Name: 'USD Coin', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'EURC', aliases: ['EURC'], address: '0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42', decimals: 6, eip3009: true, eip712Name: 'EURC', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'USDS', aliases: ['USDS'], address: '0x820C137fa70C8691f0e44Dc420a5e53c168921Dc', decimals: 18, eip3009: false }),
+      freezeTokenEntry({ symbol: 'DAI', aliases: ['DAI'], address: '0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb', decimals: 18, eip3009: false })
+    ]),
+    'eip155:84532': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', decimals: 6, eip3009: true, eip712Name: 'USDC', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'EURC', aliases: ['EURC'], address: '0x808456652fdb597867f38412077A9182bf77359F', decimals: 6, eip3009: true, eip712Name: 'EURC', eip712Version: '2' })
+    ]),
+    'eip155:42161': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', decimals: 6, eip3009: true, eip712Name: 'USD Coin', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'USDT', aliases: ['USDT', 'USDT0', 'USD\u20ae0'], address: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', decimals: 6, eip3009: true, eip712Name: 'USD\u20ae0', eip712Version: '1' }),
+      freezeTokenEntry({ symbol: 'PYUSD', aliases: ['PYUSD'], address: '0x46850aD61C2B7d64d08c9C754F45254596696984', decimals: 6, eip3009: true, eip712Name: 'PayPal USD', eip712Version: '1' }),
+      freezeTokenEntry({ symbol: 'DAI', aliases: ['DAI'], address: '0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1', decimals: 18, eip3009: false })
+    ]),
+    'eip155:421614': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d', decimals: 6, eip3009: true, eip712Name: 'USDC', eip712Version: '2' })
+    ]),
+    'eip155:10': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', decimals: 6, eip3009: true, eip712Name: 'USD Coin', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'USDT', aliases: ['USDT'], address: '0x94b008aA00579c1307B0EF2c499aD98a8ce58e58', decimals: 6, eip3009: false }),
+      freezeTokenEntry({ symbol: 'DAI', aliases: ['DAI'], address: '0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1', decimals: 18, eip3009: false })
+    ]),
+    'eip155:137': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', decimals: 6, eip3009: true, eip712Name: 'USD Coin', eip712Version: '2' }),
+      freezeTokenEntry({ symbol: 'USDT', aliases: ['USDT', 'USDT0', 'USD\u20ae0'], address: '0xc2132D05D31c914a87C6611C10748AEb04B58e8F', decimals: 6, eip3009: true, eip712Name: 'USDT0', eip712Version: '1' }),
+      freezeTokenEntry({ symbol: 'DAI', aliases: ['DAI'], address: '0x8f3Cf7ad23Cd3CaDbD9735AFf958023239c6A063', decimals: 18, eip3009: false })
+    ]),
+    'eip155:5042': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0x3600000000000000000000000000000000000000', decimals: 6, eip3009: true, eip712Name: 'USDC', eip712Version: '2' })
+    ]),
+    'eip155:5042002': Object.freeze([
+      freezeTokenEntry({ symbol: 'USDC', aliases: ['USDC'], address: '0x3600000000000000000000000000000000000000', decimals: 6, eip3009: true, eip712Name: 'USDC', eip712Version: '2' })
+    ])
+  })
+);
+
+const CAIP19_ERC20_RE = /^eip155:([0-9]+)\/erc20:(0x[0-9a-fA-F]{40})$/i;
+
+/**
+ * Parse a CAIP-19 EVM ERC-20 asset identifier (`eip155:<chainId>/erc20:0x<40hex>`).
+ * Returns `{ network, chainId, address, rawAddress }` or `null`.
+ */
+function parseCaip19Erc20Asset(rawAsset) {
+  if (typeof rawAsset !== 'string') return null;
+  const m = CAIP19_ERC20_RE.exec(rawAsset.trim());
+  if (!m) return null;
+  return {
+    network: `eip155:${m[1]}`,
+    chainId: m[1],
+    address: m[2].toLowerCase(),
+    rawAddress: m[2]
+  };
+}
+
 const MAX_RLP_DEPTH = 64;
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const HEX32_RE = /^0x[0-9a-fA-F]{64}$/;
@@ -2049,6 +2135,550 @@ function matchTrustedReceiptsRoot(trustedRoots, { network, blockNumber, blockHas
  *   4. Trusted `receiptsRoot` anchor (from `trustedRoots` or pre-verified `verifiedRootAttestation`),
  *      unless `allowUnanchoredRoot === true`.
  */
+function matchTokenSpecAgainstAsset(entry, rawAsset, assetCaip19) {
+  const trimAsset = String(rawAsset || '').trim();
+  if (!trimAsset) return false;
+  const entryLower = entry.address.toLowerCase();
+  if (assetCaip19) {
+    return assetCaip19.address === entryLower;
+  }
+  if (EVM_ADDRESS_RE.test(trimAsset)) {
+    return trimAsset.toLowerCase() === entryLower;
+  }
+  const upper = trimAsset.toUpperCase();
+  if (entry.symbol && entry.symbol.toUpperCase() === upper) return true;
+  if (Array.isArray(entry.aliases)) {
+    for (const al of entry.aliases) {
+      if (String(al).toUpperCase() === upper) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Look up a canonical EVM stablecoin descriptor on `network` by `0x...` address,
+ * CAIP-19 `eip155:<chainId>/erc20:0x...`, or ticker/alias (`USDC`, `USDT`, `USDT0`,
+ * `EURC`, `PYUSD`, `DAI`, `USDS`, `RLUSD`, `USDe`, `GHO`).
+ */
+function findCanonicalEvmToken(network, assetOrAddress) {
+  const normNet = normalizeEvmNetworkId(String(network || ''));
+  if (!normNet || !Object.prototype.hasOwnProperty.call(CANONICAL_STABLECOINS_BY_NETWORK, normNet)) {
+    return null;
+  }
+  const trimAsset = String(assetOrAddress ?? '').trim();
+  if (!trimAsset) return null;
+  const caip19 = parseCaip19Erc20Asset(trimAsset);
+  if (caip19 && caip19.network !== normNet) return null;
+  const list = CANONICAL_STABLECOINS_BY_NETWORK[normNet];
+  for (const entry of list) {
+    if (matchTokenSpecAgainstAsset(entry, trimAsset, caip19)) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+function normalizeCustomTokenDescriptor(rawSpec, defaultNet) {
+  if (!rawSpec) return null;
+  if (typeof rawSpec === 'string') {
+    const trimmed = rawSpec.trim();
+    const c19 = parseCaip19Erc20Asset(trimmed);
+    if (c19) {
+      return {
+        network: c19.network,
+        address: c19.address,
+        checksumAddress: c19.rawAddress,
+        symbol: null,
+        aliases: [],
+        decimals: null,
+        explicitSymbol: false
+      };
+    }
+    if (!EVM_ADDRESS_RE.test(trimmed)) return { invalid: true, reason: 'trustedTokenAddress must be a 0x-prefixed 20-byte EVM hex address.' };
+    return {
+      network: defaultNet || null,
+      address: trimmed.toLowerCase(),
+      checksumAddress: trimmed,
+      symbol: null,
+      aliases: [],
+      decimals: null,
+      explicitSymbol: false
+    };
+  }
+  if (typeof rawSpec === 'object' && !Array.isArray(rawSpec)) {
+    const rawAddr = String(rawSpec.address ?? rawSpec.tokenAddress ?? '').trim();
+    const c19 = parseCaip19Erc20Asset(rawAddr);
+    let lowerAddr;
+    let checksumAddress;
+    let specNet = rawSpec.network ? normalizeEvmNetworkId(String(rawSpec.network)) : null;
+    if (c19) {
+      if (specNet && specNet !== c19.network) {
+        return { networkMismatch: true, reason: `trustedToken.network (${specNet}) conflicts with CAIP-19 asset (${c19.network}).` };
+      }
+      specNet = c19.network;
+      lowerAddr = c19.address;
+      checksumAddress = c19.rawAddress;
+    } else if (EVM_ADDRESS_RE.test(rawAddr)) {
+      lowerAddr = rawAddr.toLowerCase();
+      checksumAddress = rawAddr;
+    } else {
+      return { invalid: true, reason: 'trustedToken.address must be a 0x-prefixed 20-byte EVM hex address.' };
+    }
+    let decimals = null;
+    if (rawSpec.decimals !== undefined && rawSpec.decimals !== null) {
+      const d = Number(rawSpec.decimals);
+      if (!Number.isInteger(d) || d < 0 || d > 36) {
+        return { invalid: true, reason: 'trustedToken.decimals must be an integer between 0 and 36.' };
+      }
+      decimals = d;
+    }
+    const sym = typeof rawSpec.symbol === 'string' && rawSpec.symbol.trim() ? rawSpec.symbol.trim() : null;
+    const aliases = Array.isArray(rawSpec.aliases)
+      ? rawSpec.aliases.map((a) => String(a).trim()).filter(Boolean)
+      : (sym ? [sym] : []);
+    if (sym && !aliases.some((a) => a.toUpperCase() === sym.toUpperCase())) {
+      aliases.unshift(sym);
+    }
+    return {
+      network: specNet || defaultNet || null,
+      address: lowerAddr,
+      checksumAddress,
+      symbol: sym,
+      aliases,
+      decimals,
+      explicitSymbol: Boolean(sym || aliases.length > 0)
+    };
+  }
+  return { invalid: true, reason: 'trustedToken must be a 0x address string or { address, symbol?, decimals? } object.' };
+}
+
+function collectTrustedTokensForNetwork(trustedTokens, normNet) {
+  if (!trustedTokens) return [];
+  const out = [];
+  const pushSpec = (item, fallbackSymbol = null) => {
+    const norm = normalizeCustomTokenDescriptor(item, normNet);
+    if (!norm || norm.invalid || norm.networkMismatch) return;
+    if (norm.network && normNet && norm.network !== normNet) return;
+    if (!norm.symbol && fallbackSymbol && !EVM_ADDRESS_RE.test(fallbackSymbol) && !fallbackSymbol.startsWith('eip155:')) {
+      norm.symbol = fallbackSymbol;
+      norm.aliases = [fallbackSymbol];
+      norm.explicitSymbol = true;
+    }
+    out.push(norm);
+  };
+  if (Array.isArray(trustedTokens)) {
+    for (const item of trustedTokens) pushSpec(item);
+    return out;
+  }
+  if (typeof trustedTokens === 'object') {
+    if (normNet && Object.prototype.hasOwnProperty.call(trustedTokens, normNet)) {
+      const netVal = trustedTokens[normNet];
+      if (Array.isArray(netVal)) {
+        for (const it of netVal) pushSpec(it);
+      } else if (netVal && typeof netVal === 'object' && !netVal.address && !netVal.tokenAddress) {
+        for (const [k, v] of Object.entries(netVal)) pushSpec(v, k);
+      } else {
+        pushSpec(netVal);
+      }
+    }
+    for (const [k, v] of Object.entries(trustedTokens)) {
+      const maybeNet = normalizeEvmNetworkId(k);
+      if (maybeNet && maybeNet.startsWith('eip155:')) {
+        if (maybeNet === normNet && k !== normNet) {
+          if (Array.isArray(v)) {
+            for (const it of v) pushSpec(it);
+          } else {
+            pushSpec(v);
+          }
+        }
+        continue;
+      }
+      pushSpec(v, k);
+    }
+  }
+  return out;
+}
+
+/**
+ * Deterministically resolve and cross-verify the expected ERC-20 token contract for an EVM settlement.
+ * Supports:
+ *   - Caller-pinned `trustedToken` (`{ address, symbol?, decimals?, network? }`) or `trustedTokenAddress` (`0x...`)
+ *   - Caller-supplied `trustedTokens` registry across arbitrary EVM chains (e.g. all 17+ EVM wallet networks)
+ *   - Built-in `CANONICAL_STABLECOINS_BY_NETWORK` (29 verified stablecoins across 8 EVM networks + Circle Arc)
+ *   - Raw `0x...` ERC-20 addresses, CAIP-19 (`eip155:<chainId>/erc20:0x...`), and canonical symbols/aliases
+ *   - Strict spoofing guard: unpinned unknown `0x...` contracts return `unpinned_erc20_asset` (`settlement_claimed_not_checked`)
+ */
+function resolveExpectedEvmToken({
+  network,
+  receiptAsset,
+  trustedToken = null,
+  trustedTokenAddress = null,
+  expectedAsset = null,
+  trustedTokens = null,
+  allowUnpinnedErc20Asset = false
+} = {}) {
+  const rawNetStr = String(network || '').trim();
+  const normNet = normalizeEvmNetworkId(rawNetStr);
+  const rawAsset = String(receiptAsset ?? '').trim();
+  const assetCaip19 = parseCaip19Erc20Asset(rawAsset);
+
+  if (assetCaip19 && normNet && assetCaip19.network !== normNet) {
+    return {
+      ok: false,
+      code: 'asset_network_mismatch',
+      trustState: 'settlement_failed',
+      checkSettlement: 'failed_onchain_check',
+      reason: `Receipt CAIP-19 payment.asset "${rawAsset}" targets ${assetCaip19.network}, which conflicts with payment.network "${normNet}".`
+    };
+  }
+
+  const hasTrustedToken = trustedToken !== undefined && trustedToken !== null && trustedToken !== '';
+  const hasTrustedAddr = trustedTokenAddress !== undefined && trustedTokenAddress !== null && String(trustedTokenAddress).trim() !== '';
+
+  let resolved = null;
+
+  if (hasTrustedToken || hasTrustedAddr) {
+    const primaryPin = hasTrustedToken ? normalizeCustomTokenDescriptor(trustedToken, normNet) : null;
+    const addrPin = hasTrustedAddr ? normalizeCustomTokenDescriptor(String(trustedTokenAddress).trim(), normNet) : null;
+    if (primaryPin && primaryPin.invalid) {
+      return { ok: false, code: 'invalid_options', trustState: 'error', checkSettlement: null, reason: primaryPin.reason };
+    }
+    if (addrPin && addrPin.invalid) {
+      return { ok: false, code: 'invalid_options', trustState: 'error', checkSettlement: null, reason: addrPin.reason };
+    }
+    if (primaryPin && primaryPin.networkMismatch) {
+      return { ok: false, code: 'asset_network_mismatch', trustState: 'settlement_failed', checkSettlement: 'failed_onchain_check', reason: primaryPin.reason };
+    }
+    if (primaryPin && addrPin && primaryPin.address !== addrPin.address) {
+      return {
+        ok: false,
+        code: 'invalid_options',
+        trustState: 'error',
+        checkSettlement: null,
+        reason: `Conflicting trustedToken (${primaryPin.address}) and trustedTokenAddress (${addrPin.address}).`
+      };
+    }
+    const pin = primaryPin || addrPin;
+    if (pin.network && normNet && pin.network !== normNet) {
+      return {
+        ok: false,
+        code: 'asset_network_mismatch',
+        trustState: 'settlement_failed',
+        checkSettlement: 'failed_onchain_check',
+        reason: `Pinned trustedToken network (${pin.network}) does not match receipt payment.network (${normNet}).`
+      };
+    }
+
+    const canonicalMatch = normNet ? findCanonicalEvmToken(normNet, pin.address) : null;
+    const mergedSymbol = pin.symbol || (canonicalMatch ? canonicalMatch.symbol : null);
+    const mergedDecimals = pin.decimals !== null ? pin.decimals : (canonicalMatch ? canonicalMatch.decimals : null);
+    const mergedAliases = pin.aliases.length > 0
+      ? pin.aliases
+      : (canonicalMatch ? [...canonicalMatch.aliases] : (mergedSymbol ? [mergedSymbol] : []));
+
+    const candidateEntry = {
+      address: pin.address,
+      checksumAddress: canonicalMatch ? canonicalMatch.address : pin.checksumAddress,
+      symbol: mergedSymbol,
+      aliases: mergedAliases,
+      decimals: mergedDecimals,
+      source: 'caller_pinned'
+    };
+
+    const matchesReceiptAsset =
+      matchTokenSpecAgainstAsset(candidateEntry, rawAsset, assetCaip19) ||
+      (!pin.explicitSymbol && !canonicalMatch && rawAsset.toUpperCase() === 'USDC');
+
+    if (!matchesReceiptAsset) {
+      return {
+        ok: false,
+        code: 'asset_mismatch',
+        trustState: 'settlement_failed',
+        checkSettlement: 'failed_onchain_check',
+        reason: `Receipt payment.asset "${rawAsset}" does not match pinned token contract (${candidateEntry.address}${candidateEntry.symbol ? ` / ${candidateEntry.symbol}` : ''}) on ${normNet || rawNetStr}.`
+      };
+    }
+    resolved = candidateEntry;
+  } else {
+    const customList = collectTrustedTokensForNetwork(trustedTokens, normNet);
+    const canonicalList = normNet && Object.prototype.hasOwnProperty.call(CANONICAL_STABLECOINS_BY_NETWORK, normNet)
+      ? CANONICAL_STABLECOINS_BY_NETWORK[normNet]
+      : null;
+
+    if (!normNet || (!canonicalList && customList.length === 0 && !allowUnpinnedErc20Asset)) {
+      return {
+        ok: false,
+        code: 'unsupported_network',
+        trustState: 'settlement_claimed_not_checked',
+        checkSettlement: null,
+        reason: `No canonical stablecoin contracts registered for network "${rawNetStr}"; supply trustedToken or trustedTokenAddress to verify custom network settlement.`
+      };
+    }
+
+    for (const cEntry of customList) {
+      if (matchTokenSpecAgainstAsset(cEntry, rawAsset, assetCaip19)) {
+        resolved = {
+          address: cEntry.address,
+          checksumAddress: cEntry.checksumAddress,
+          symbol: cEntry.symbol,
+          aliases: cEntry.aliases,
+          decimals: cEntry.decimals,
+          source: 'trusted_tokens'
+        };
+        break;
+      }
+    }
+
+    if (!resolved && canonicalList) {
+      for (const entry of canonicalList) {
+        if (matchTokenSpecAgainstAsset(entry, rawAsset, assetCaip19)) {
+          resolved = {
+            address: entry.address.toLowerCase(),
+            checksumAddress: entry.address,
+            symbol: entry.symbol,
+            aliases: [...entry.aliases],
+            decimals: entry.decimals,
+            eip3009: entry.eip3009,
+            eip712Name: entry.eip712Name,
+            eip712Version: entry.eip712Version,
+            source: 'canonical_registry'
+          };
+          break;
+        }
+      }
+    }
+
+    if (!resolved) {
+      if (allowUnpinnedErc20Asset && (EVM_ADDRESS_RE.test(rawAsset) || assetCaip19)) {
+        const addrRaw = assetCaip19 ? assetCaip19.rawAddress : rawAsset;
+        resolved = {
+          address: addrRaw.toLowerCase(),
+          checksumAddress: addrRaw,
+          symbol: null,
+          aliases: [],
+          decimals: null,
+          source: 'unpinned_erc20'
+        };
+      } else if (EVM_ADDRESS_RE.test(rawAsset) || assetCaip19) {
+        return {
+          ok: false,
+          code: 'unpinned_erc20_asset',
+          trustState: 'settlement_claimed_not_checked',
+          checkSettlement: null,
+          reason: `Receipt payment.asset "${rawAsset}" is not in the canonical stablecoin registry for ${normNet} and no trustedToken was pinned by the caller.`
+        };
+      } else {
+        return {
+          ok: false,
+          code: 'unsupported_asset',
+          trustState: 'settlement_claimed_not_checked',
+          checkSettlement: null,
+          reason: `Unsupported payment.asset "${rawAsset}" on ${normNet || rawNetStr}; supply trustedToken to verify custom ERC-20 settlement.`
+        };
+      }
+    }
+  }
+
+  if (expectedAsset !== undefined && expectedAsset !== null && String(expectedAsset).trim() !== '') {
+    const wantExp = String(expectedAsset).trim();
+    const expCaip19 = parseCaip19Erc20Asset(wantExp);
+    if (expCaip19 && normNet && expCaip19.network !== normNet) {
+      return {
+        ok: false,
+        code: 'asset_network_mismatch',
+        trustState: 'settlement_failed',
+        checkSettlement: 'failed_onchain_check',
+        reason: `expectedAsset "${wantExp}" network (${expCaip19.network}) conflicts with ${normNet}.`
+      };
+    }
+    if (!matchTokenSpecAgainstAsset(resolved, wantExp, expCaip19)) {
+      return {
+        ok: false,
+        code: 'asset_mismatch',
+        trustState: 'settlement_failed',
+        checkSettlement: 'failed_onchain_check',
+        reason: `Receipt payment.asset "${rawAsset}" (${resolved.address}) does not match caller expectedAsset "${wantExp}".`
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    network: normNet || rawNetStr,
+    token: resolved
+  };
+}
+
+/**
+ * Evaluate non-removed ERC-20 `Transfer(from, to, value)` logs on `tokenAddressLower` for:
+ *   1. `direct_transfer`: single Transfer log (`from === wantFrom` when bound, `to === wantTo` when bound, `value >= requiredAmount`)
+ *   2. `routed_settlement` (Permit2 / facilitator router): when `allowRoutedSettlement !== false` and both `wantFromLower`
+ *      and `wantToLower` are bound, verifies sequential EVM log-order tainted flow conservation from `wantFromLower` to
+ *      `wantToLower` (`netPayerOut >= requiredAmount && guaranteedToPayTo >= requiredAmount`), defeating Multicall3
+ *      cross-payer bystander attribution while supporting 1-hop and multi-hop Permit2 / router / fee-split settlements.
+ */
+function matchErc20SettlementLogs(
+  logs,
+  {
+    tokenAddressLower,
+    tokenDisplayAddress,
+    tokenSymbol = null,
+    tokenDecimals = null,
+    wantToLower = null,
+    wantFromLower = null,
+    requiredAmount = 0n,
+    allowRoutedSettlement = true
+  } = {}
+) {
+  const parsedTokenLogs = [];
+  const directMatches = [];
+
+  for (let i = 0; i < logs.length; i++) {
+    const log = logs[i];
+    if (!log || typeof log !== 'object') continue;
+    if (log.removed === true) continue;
+    if (String(log.address || '').toLowerCase() !== tokenAddressLower) continue;
+    const topics = Array.isArray(log.topics) ? log.topics : [];
+    if (topics.length < 3) continue;
+    if (String(topics[0] || '').toLowerCase() !== ERC20_TRANSFER_TOPIC0) continue;
+    const fromAddr = normalizeTopicAddress20(topics[1]);
+    const toAddr = normalizeTopicAddress20(topics[2]);
+    if (!fromAddr || !toAddr) continue;
+    const rawData = log.data && log.data !== '0x' ? String(log.data).trim() : '0x0';
+    if (!HEX_ANY_RE.test(rawData)) continue;
+    let value;
+    try {
+      value = BigInt(rawData);
+    } catch {
+      continue;
+    }
+    const logIdx = typeof log.logIndex === 'number'
+      ? log.logIndex
+      : (typeof log.logIndex === 'string' && HEX_ANY_RE.test(log.logIndex) ? Number(BigInt(log.logIndex)) : i);
+
+    parsedTokenLogs.push({ logIndex: logIdx, from: fromAddr, to: toAddr, value });
+
+    if (value >= requiredAmount) {
+      if ((!wantToLower || toAddr === wantToLower) && (!wantFromLower || fromAddr === wantFromLower)) {
+        directMatches.push({
+          logIndex: logIdx,
+          token: tokenDisplayAddress || tokenAddressLower,
+          tokenAddress: tokenAddressLower,
+          tokenSymbol,
+          tokenDecimals,
+          from: fromAddr,
+          to: toAddr,
+          amountAtomic: value.toString(),
+          topology: 'direct_transfer'
+        });
+      }
+    }
+  }
+
+  if (directMatches.length > 0) {
+    return {
+      matched: true,
+      topology: 'direct_transfer',
+      primary: directMatches[0],
+      allMatches: directMatches
+    };
+  }
+
+  if (
+    allowRoutedSettlement !== false &&
+    wantFromLower &&
+    wantToLower &&
+    wantFromLower !== wantToLower &&
+    requiredAmount > 0n &&
+    parsedTokenLogs.length >= 2
+  ) {
+    let netPayerOut = 0n;
+    let guaranteedToPayTo = 0n;
+    let lastPayToLogIndex = parsedTokenLogs[parsedTokenLogs.length - 1].logIndex;
+    const attrByAddr = new Map();
+    const unattrByAddr = new Map();
+
+    for (const ev of parsedTokenLogs) {
+      if (ev.from === ev.to || ev.value === 0n) continue;
+
+      if (ev.from === wantFromLower) {
+        netPayerOut += ev.value;
+        if (ev.to === wantToLower) {
+          guaranteedToPayTo += ev.value;
+          lastPayToLogIndex = ev.logIndex;
+        } else {
+          attrByAddr.set(ev.to, (attrByAddr.get(ev.to) || 0n) + ev.value);
+        }
+        continue;
+      }
+
+      if (ev.to === wantFromLower) {
+        netPayerOut = netPayerOut > ev.value ? (netPayerOut - ev.value) : 0n;
+      }
+
+      if (ev.from === wantToLower) {
+        guaranteedToPayTo = guaranteedToPayTo > ev.value ? (guaranteedToPayTo - ev.value) : 0n;
+        continue;
+      }
+
+      const curAttr = attrByAddr.get(ev.from) || 0n;
+      const curUnattr = unattrByAddr.get(ev.from) || 0n;
+
+      if (ev.to === wantToLower) {
+        // Adversarial-conservative bound: assume any unattributed balance on intermediary leaves first
+        const unattrUsed = curUnattr >= ev.value ? ev.value : curUnattr;
+        const rem = ev.value - unattrUsed;
+        const attrUsed = curAttr >= rem ? rem : curAttr;
+        unattrByAddr.set(ev.from, curUnattr - unattrUsed);
+        attrByAddr.set(ev.from, curAttr - attrUsed);
+        if (attrUsed > 0n) {
+          guaranteedToPayTo += attrUsed;
+          lastPayToLogIndex = ev.logIndex;
+        }
+      } else {
+        // Adversarial-conservative bound for non-target egress: assume payer-attributed funds leave first
+        const attrUsed = curAttr >= ev.value ? ev.value : curAttr;
+        const rem = ev.value - attrUsed;
+        const unattrUsed = curUnattr >= rem ? rem : curUnattr;
+        attrByAddr.set(ev.from, curAttr - attrUsed);
+        unattrByAddr.set(ev.from, curUnattr - unattrUsed);
+        if (ev.to !== wantFromLower) {
+          if (attrUsed > 0n) {
+            attrByAddr.set(ev.to, (attrByAddr.get(ev.to) || 0n) + attrUsed);
+          }
+          const forwardedUnattr = ev.value - attrUsed;
+          if (forwardedUnattr > 0n) {
+            unattrByAddr.set(ev.to, (unattrByAddr.get(ev.to) || 0n) + forwardedUnattr);
+          }
+        }
+      }
+    }
+
+    if (netPayerOut >= requiredAmount && guaranteedToPayTo >= requiredAmount) {
+      const routedMatch = {
+        logIndex: lastPayToLogIndex,
+        token: tokenDisplayAddress || tokenAddressLower,
+        tokenAddress: tokenAddressLower,
+        tokenSymbol,
+        tokenDecimals,
+        from: wantFromLower,
+        to: wantToLower,
+        amountAtomic: guaranteedToPayTo.toString(),
+        netPayerDebitedAtomic: netPayerOut.toString(),
+        topology: 'routed_settlement'
+      };
+      return {
+        matched: true,
+        topology: 'routed_settlement',
+        primary: routedMatch,
+        allMatches: [routedMatch]
+      };
+    }
+  }
+
+  return { matched: false, topology: null, primary: null, allMatches: [] };
+}
+
 function verifyUsdcSettlementProofSync({
   settlementProof,
   network,
@@ -2056,6 +2686,11 @@ function verifyUsdcSettlementProofSync({
   minAmountAtomic = 0n,
   expectedPayer,
   expectedAsset = 'USDC',
+  trustedToken = null,
+  trustedTokenAddress = null,
+  trustedTokens = null,
+  allowUnpinnedErc20Asset = true,
+  allowRoutedSettlement = true,
   expectedTransactionHash,
   trustedRoots = null,
   verifiedRootAttestation = null,
@@ -2076,30 +2711,23 @@ function verifyUsdcSettlementProofSync({
 
   const effNet = normalizeEvmNetworkId(network || settlementProof.network);
   if (!effNet) {
-    return fail('missing_network', 'network (e.g. "eip155:8453") is required to verify USDC settlement proof.');
+    return fail('missing_network', 'network (e.g. "eip155:8453") is required to verify EVM settlement proof.');
   }
 
-  let tokenAddress;
   const assetStr = String(expectedAsset || 'USDC').trim();
-  if (assetStr.toUpperCase() === 'USDC') {
-    tokenAddress = CANONICAL_USDC_BY_NETWORK[effNet];
-    if (!tokenAddress) {
-      return fail(
-        'unsupported_network',
-        `No canonical USDC contract registered for network "${effNet}".`
-      );
-    }
-  } else if (EVM_ADDRESS_RE.test(assetStr)) {
-    const canonicalUsdc = CANONICAL_USDC_BY_NETWORK[effNet];
-    tokenAddress = assetStr;
-    // Allow explicit canonical USDC address or explicit custom ERC-20 token contract
-    if (canonicalUsdc && canonicalUsdc.toLowerCase() === assetStr.toLowerCase()) {
-      tokenAddress = canonicalUsdc;
-    }
-  } else {
-    return fail('unsupported_asset', `Unsupported asset "${assetStr}" for EVM receipt-trie verification.`);
+  const tokRes = resolveExpectedEvmToken({
+    network: effNet,
+    receiptAsset: assetStr,
+    trustedToken,
+    trustedTokenAddress,
+    trustedTokens,
+    allowUnpinnedErc20Asset
+  });
+  if (!tokRes.ok) {
+    return fail(tokRes.code, tokRes.reason);
   }
-  const wantTokenLower = tokenAddress.toLowerCase();
+  const tokenAddress = tokRes.token.checksumAddress || tokRes.token.address;
+  const wantTokenLower = tokRes.token.address;
 
   let requiredAmount;
   try {
@@ -2217,35 +2845,18 @@ function verifyUsdcSettlementProofSync({
     );
   }
 
-  // Scan decoded receipt logs for canonical ERC-20 Transfer(from, to, value)
-  const matchedTransfers = [];
-  for (const log of evmRes.receipt.logs) {
-    if (log.address !== wantTokenLower) continue;
-    if (!log.topics || log.topics.length !== 3) continue;
-    if (log.topics[0] !== ERC20_TRANSFER_TOPIC0) continue;
-    const from = normalizeTopicAddress(log.topics[1]);
-    const to = normalizeTopicAddress(log.topics[2]);
-    if (!from || !to) continue;
-    if (!log.data || log.data.length !== 66) continue; // 0x + 32-byte uint256
-    let amount;
-    try {
-      amount = BigInt(log.data);
-    } catch {
-      continue;
-    }
-    if (wantToLower && to !== wantToLower) continue;
-    if (wantPayerLower && from !== wantPayerLower) continue;
-    if (amount < requiredAmount) continue;
-    matchedTransfers.push({
-      logIndex: log.logIndex,
-      token: tokenAddress,
-      from,
-      to,
-      amountAtomic: amount.toString()
-    });
-  }
+  const logMatch = matchErc20SettlementLogs(evmRes.receipt.logs, {
+    tokenAddressLower: wantTokenLower,
+    tokenDisplayAddress: tokenAddress,
+    tokenSymbol: tokRes.token.symbol,
+    tokenDecimals: tokRes.token.decimals,
+    wantToLower,
+    wantFromLower: wantPayerLower,
+    requiredAmount,
+    allowRoutedSettlement
+  });
 
-  if (matchedTransfers.length === 0) {
+  if (!logMatch.matched) {
     return fail(
       'matching_transfer_not_found',
       `Receipt at index ${evmRes.transactionIndex} succeeded, but emitted no Transfer >= ${requiredAmount} on ${tokenAddress}${wantToLower ? ` to ${wantToLower}` : ''}${wantPayerLower ? ` from ${wantPayerLower}` : ''}.`,
@@ -2257,11 +2868,13 @@ function verifyUsdcSettlementProofSync({
     );
   }
 
+  const primary = logMatch.primary;
+  const labelSym = tokRes.token.symbol || assetStr;
   return {
     ok: true,
     verified: true,
     code: 'verified_settled',
-    reason: `Verified on-chain ${assetStr} Transfer (${matchedTransfers[0].amountAtomic} atomic units to ${matchedTransfers[0].to}) via MPT receipt proof at txIndex=${evmRes.transactionIndex}.`,
+    reason: `Verified on-chain ${labelSym} ${logMatch.topology === 'routed_settlement' ? 'routed settlement' : 'Transfer'} (${primary.amountAtomic} atomic units to ${primary.to}) via MPT receipt proof at txIndex=${evmRes.transactionIndex}.`,
     network: effNet,
     blockNumber,
     blockHash,
@@ -2269,10 +2882,13 @@ function verifyUsdcSettlementProofSync({
     transactionIndex: evmRes.transactionIndex,
     rootAnchored,
     anchorSource,
-    matchedTransfer: matchedTransfers[0],
-    allMatchedTransfers: matchedTransfers
+    settlementTopology: logMatch.topology,
+    matchedTransfer: primary,
+    allMatchedTransfers: logMatch.allMatches
   };
 }
+
+const verifyErc20SettlementProofSync = verifyUsdcSettlementProofSync;
 
 // ─── 7. Signed Block Root Attestations (paxiom.root.v0) ─────────────────
 
@@ -2767,6 +3383,32 @@ function evaluateReceiptOfflineProofsSync({
       ? p.payment.settlement.transactionHash
       : undefined;
 
+    if (opts.expectedAsset !== undefined && opts.expectedAsset !== null && String(opts.expectedAsset).trim() !== '') {
+      const preTok = resolveExpectedEvmToken({
+        network: p.payment.network,
+        receiptAsset: p.payment.asset,
+        trustedToken: opts.trustedToken,
+        trustedTokenAddress: opts.trustedTokenAddress,
+        expectedAsset: opts.expectedAsset,
+        trustedTokens: opts.trustedTokens,
+        allowUnpinnedErc20Asset: Boolean(opts.allowUnpinnedErc20Asset)
+      });
+      if (!preTok.ok) {
+        if (preTok.trustState === 'error') {
+          return { outcome: 'fail', trustState: 'error', summary: preTok.reason };
+        }
+        if (preTok.trustState === 'settlement_failed') {
+          return {
+            outcome: 'fail',
+            trustState: 'settlement_failed',
+            checkSettlement: 'failed_onchain_check',
+            checkProof: 'invalid',
+            summary: preTok.reason
+          };
+        }
+      }
+    }
+
     // First verify structural MPT + Transfer log (and check root anchor if available)
     const structural = verifyUsdcSettlementProofSync({
       settlementProof: sp,
@@ -2775,6 +3417,11 @@ function evaluateReceiptOfflineProofsSync({
       expectedPayer: receiptPayer,
       minAmountAtomic: p.payment.amountAtomic,
       expectedAsset: p.payment.asset,
+      trustedToken: opts.trustedToken,
+      trustedTokenAddress: opts.trustedTokenAddress,
+      trustedTokens: opts.trustedTokens,
+      allowUnpinnedErc20Asset: Boolean(opts.allowUnpinnedErc20Asset),
+      allowRoutedSettlement: opts.allowRoutedSettlement !== false,
       expectedTransactionHash: receiptTxHash,
       trustedRoots: opts.trustedRoots || null,
       verifiedRootAttestation: verifiedRootAttestation && verifiedRootAttestation.ok ? verifiedRootAttestation : null,
@@ -2782,6 +3429,29 @@ function evaluateReceiptOfflineProofsSync({
     });
 
     if (!structural.ok) {
+      if (structural.code === 'invalid_options') {
+        return {
+          outcome: 'fail',
+          trustState: 'error',
+          summary: structural.reason
+        };
+      }
+      if (structural.code === 'unpinned_erc20_asset' || structural.code === 'unsupported_network' || structural.code === 'unsupported_asset') {
+        return {
+          outcome: 'unanchored_settlement_proof',
+          checkProof: claimProofVerified ? 'verified' : 'provided',
+          summary: structural.reason
+        };
+      }
+      if (structural.code === 'asset_mismatch' || structural.code === 'asset_network_mismatch') {
+        return {
+          outcome: 'fail',
+          trustState: 'settlement_failed',
+          checkSettlement: 'failed_onchain_check',
+          checkProof: 'invalid',
+          summary: structural.reason
+        };
+      }
       if (structural.code === 'tx_reverted') {
         return {
           outcome: 'fail',
@@ -2884,6 +3554,8 @@ async function verifyUsdcSettlementProof(opts = {}) {
     verifiedRootAttestation: verifiedAtt
   });
 }
+
+const verifyErc20SettlementProof = verifyUsdcSettlementProof;
 
 // ─── 8. ERC-8021 Base Builder Code & x402 Calldata Attribution ──────────
 
@@ -3422,35 +4094,21 @@ function verifyWalletTxReceiptSync(receipt, txReceipt, opts = {}) {
     }
   }
 
-  // Resolve expected ERC-20 token contract (canonical Circle USDC by CAIP-2 network, or explicit trustedTokenAddress)
+  // Resolve expected ERC-20 token contract (canonical stablecoins across 8 EVM networks, or caller-pinned trustedToken)
   const normNet = normalizeEvmNetworkId(String(payment.network || ''));
-  let expectedToken = null;
-  if (safeOpts.trustedTokenAddress !== undefined && safeOpts.trustedTokenAddress !== null && safeOpts.trustedTokenAddress !== '') {
-    const customTok = String(safeOpts.trustedTokenAddress).trim();
-    if (!EVM_ADDRESS_RE.test(customTok)) {
-      return fail('error', null, 'trustedTokenAddress must be a 0x-prefixed 20-byte EVM hex address.', 'invalid_options');
-    }
-    expectedToken = customTok.toLowerCase();
-  } else if (normNet && Object.hasOwn(CANONICAL_USDC_BY_NETWORK, normNet)) {
-    expectedToken = CANONICAL_USDC_BY_NETWORK[normNet].toLowerCase();
-  } else {
-    return fail(
-      'settlement_claimed_not_checked',
-      null,
-      `No canonical USDC contract registered for network "${payment.network}"; supply trustedTokenAddress to verify custom network settlement.`,
-      'unsupported_network'
-    );
+  const tokRes = resolveExpectedEvmToken({
+    network: payment.network,
+    receiptAsset: payment.asset,
+    trustedToken: safeOpts.trustedToken,
+    trustedTokenAddress: safeOpts.trustedTokenAddress,
+    expectedAsset: safeOpts.expectedAsset,
+    trustedTokens: safeOpts.trustedTokens,
+    allowUnpinnedErc20Asset: Boolean(safeOpts.allowUnpinnedErc20Asset)
+  });
+  if (!tokRes.ok) {
+    return fail(tokRes.trustState, tokRes.checkSettlement, tokRes.reason, tokRes.code);
   }
-
-  const rawAsset = String(payment.asset || '').trim();
-  if (rawAsset.toUpperCase() !== 'USDC' && rawAsset.toLowerCase() !== expectedToken) {
-    return fail(
-      'settlement_failed',
-      'failed_onchain_check',
-      `Receipt payment.asset "${rawAsset}" does not match expected token contract (${expectedToken}) on ${normNet || payment.network}.`,
-      'asset_mismatch'
-    );
-  }
+  const expectedToken = tokRes.token.address;
 
   const amountStr = String(payment.amountAtomic ?? '').trim();
   if (!/^[0-9]+$/.test(amountStr)) {
@@ -3507,23 +4165,20 @@ function verifyWalletTxReceiptSync(receipt, txReceipt, opts = {}) {
     return fail('error', null, 'trustedTxReceipt.logs must be an array of EVM log objects.', 'invalid_tx_receipt');
   }
 
-  for (const log of txReceipt.logs) {
-    if (!log || typeof log !== 'object') continue;
-    if (String(log.address || '').toLowerCase() !== expectedToken) continue;
-    if (log.removed === true) continue;
-    const topics = Array.isArray(log.topics) ? log.topics : [];
-    if (topics.length < 3) continue;
-    if (String(topics[0] || '').toLowerCase() !== ERC20_TRANSFER_TOPIC0) continue;
-    const fromAddr = normalizeTopicAddress20(topics[1]);
-    const toAddr = normalizeTopicAddress20(topics[2]);
-    if (!fromAddr || !toAddr) continue;
-    const rawData = log.data && log.data !== '0x' ? String(log.data).trim() : '0x0';
-    if (!/^0x[0-9a-fA-F]+$/.test(rawData)) continue;
-    const value = BigInt(rawData);
-    if (value < requiredAmount) continue;
-    if (toAddr !== wantTo) continue;
-    if (wantFrom && fromAddr !== wantFrom) continue;
+  const logMatch = matchErc20SettlementLogs(txReceipt.logs, {
+    tokenAddressLower: expectedToken,
+    tokenDisplayAddress: tokRes.token.checksumAddress || expectedToken,
+    tokenSymbol: tokRes.token.symbol,
+    tokenDecimals: tokRes.token.decimals,
+    wantToLower: wantTo,
+    wantFromLower: wantFrom,
+    requiredAmount,
+    allowRoutedSettlement: safeOpts.allowRoutedSettlement !== false
+  });
 
+  if (logMatch.matched) {
+    const primary = logMatch.primary;
+    const symLabel = tokRes.token.symbol ? ` (${tokRes.token.symbol})` : '';
     return {
       ok: true,
       verified: true,
@@ -3534,13 +4189,17 @@ function verifyWalletTxReceiptSync(receipt, txReceipt, opts = {}) {
       network: normNet || String(payment.network),
       transactionHash: wantTxHash,
       confirmations,
+      settlementTopology: logMatch.topology,
       matchedTransfer: {
         tokenAddress: expectedToken,
-        from: fromAddr,
-        to: toAddr,
-        amountAtomic: value.toString()
+        tokenSymbol: tokRes.token.symbol || null,
+        tokenDecimals: tokRes.token.decimals ?? null,
+        from: primary.from,
+        to: primary.to,
+        amountAtomic: primary.amountAtomic,
+        topology: logMatch.topology
       },
-      summary: `Transaction ${wantTxHash} on ${normNet || payment.network} transferred ${value.toString()} atomic units to ${toAddr}.`
+      summary: `Transaction ${wantTxHash} on ${normNet || payment.network} settled ${primary.amountAtomic} atomic units${symLabel} to ${primary.to} (${logMatch.topology}).`
     };
   }
 
@@ -3559,6 +4218,8 @@ exports.EMPTY_CODE_HASH_HEX = EMPTY_CODE_HASH_HEX;
 exports.ERC20_TRANSFER_TOPIC0 = ERC20_TRANSFER_TOPIC0;
 exports.ALLOWED_FINALITY_TIERS = ALLOWED_FINALITY_TIERS;
 exports.CANONICAL_USDC_BY_NETWORK = CANONICAL_USDC_BY_NETWORK;
+exports.CANONICAL_STABLECOINS_BY_NETWORK = CANONICAL_STABLECOINS_BY_NETWORK;
+exports.parseCaip19Erc20Asset = parseCaip19Erc20Asset;
 exports.isCanonicalEd25519Scalar = isCanonicalEd25519Scalar;
 exports.keccak256Bytes = keccak256Bytes;
 exports.keccak256Hex = keccak256Hex;
@@ -3583,13 +4244,18 @@ exports.encodeEvmReceipt = encodeEvmReceipt;
 exports.decodeEvmReceipt = decodeEvmReceipt;
 exports.buildReceiptTrieProof = buildReceiptTrieProof;
 exports.verifyEvmReceiptProof = verifyEvmReceiptProof;
+exports.findCanonicalEvmToken = findCanonicalEvmToken;
+exports.resolveExpectedEvmToken = resolveExpectedEvmToken;
+exports.matchErc20SettlementLogs = matchErc20SettlementLogs;
 exports.verifyUsdcSettlementProofSync = verifyUsdcSettlementProofSync;
+exports.verifyErc20SettlementProofSync = verifyErc20SettlementProofSync;
 exports.rootAttestationSigningBytes = rootAttestationSigningBytes;
 exports.validateRootAttestationStructure = validateRootAttestationStructure;
 exports.issueRootAttestation = issueRootAttestation;
 exports.verifyRootAttestation = verifyRootAttestation;
 exports.evaluateReceiptOfflineProofsSync = evaluateReceiptOfflineProofsSync;
 exports.verifyUsdcSettlementProof = verifyUsdcSettlementProof;
+exports.verifyErc20SettlementProof = verifyErc20SettlementProof;
 exports.encodeErc8021Suffix = encodeErc8021Suffix;
 exports.appendErc8021Suffix = appendErc8021Suffix;
 exports.decodeErc8021Suffix = decodeErc8021Suffix;

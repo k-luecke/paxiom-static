@@ -22,7 +22,7 @@ import {
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 export const SERVER_INFO = {
   name: 'paxiom-receipt-mcp',
-  version: '0.9.10'
+  version: '0.10.0'
 };
 const MAX_JSONRPC_LINE_BYTES = 1024 * 1024; // 1 MiB stdio line safety bound
 
@@ -514,6 +514,17 @@ function buildVerifyOpts(args) {
   if (typeof args.expectedPayTo === 'string' && args.expectedPayTo.trim()) {
     opts.expectedPayTo = args.expectedPayTo;
   }
+  if (typeof args.expectedPayer === 'string' && args.expectedPayer.trim()) {
+    opts.expectedPayer = args.expectedPayer;
+  }
+  if (args.trustedTxReceipt !== undefined) opts.trustedTxReceipt = args.trustedTxReceipt;
+  if (args.trustedToken !== undefined) opts.trustedToken = args.trustedToken;
+  if (typeof args.trustedTokenAddress === 'string' && args.trustedTokenAddress.trim()) opts.trustedTokenAddress = args.trustedTokenAddress;
+  if (typeof args.expectedAsset === 'string' && args.expectedAsset.trim()) opts.expectedAsset = args.expectedAsset;
+  if (args.trustedTokens !== undefined) opts.trustedTokens = args.trustedTokens;
+  if (args.allowRoutedSettlement !== undefined) opts.allowRoutedSettlement = Boolean(args.allowRoutedSettlement);
+  if (args.minConfirmations !== undefined) opts.minConfirmations = args.minConfirmations;
+  if (args.latestBlockNumber !== undefined) opts.latestBlockNumber = args.latestBlockNumber;
   if (Array.isArray(args.trustedVerifierPublicKeys)) {
     opts.trustedVerifierPublicKeys = args.trustedVerifierPublicKeys;
   } else if (Array.isArray(args.trustedPaxiomPublicKeys)) {
@@ -793,6 +804,11 @@ export function handleJsonRpcMessage(msg, env = process.env, runtimeOpts = {}) {
         return verifyReceiptLive(args.receipt, {
           ...(Object.hasOwn(args, 'output') ? { output: args.output } : {}),
           expectedPayTo: args.expectedPayTo,
+          ...(args.expectedPayer ? { expectedPayer: args.expectedPayer } : {}),
+          ...(args.trustedToken ? { trustedToken: args.trustedToken } : {}),
+          ...(args.trustedTokenAddress ? { trustedTokenAddress: args.trustedTokenAddress } : {}),
+          ...(args.expectedAsset ? { expectedAsset: args.expectedAsset } : {}),
+          ...(args.allowRoutedSettlement !== undefined ? { allowRoutedSettlement: Boolean(args.allowRoutedSettlement) } : {}),
           apiKey: env.PAXIOM_API_KEY,
           paymentHeader: args.paymentHeader,
           baseUrl: env.PAXIOM_API_URL || DEFAULT_PAXIOM_API_URL,

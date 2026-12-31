@@ -4,7 +4,9 @@ import type {
   PaxiomRootAttestationV0,
   TrustedRootsInput,
   RootFinalityTier,
-  EvmTransactionReceiptLike
+  EvmTransactionReceiptLike,
+  TrustedEvmTokenInput,
+  TrustedEvmTokensRegistry
 } from './proofs.mjs';
 import type { PaxiomTrustAttestationV0 } from './attestation.mjs';
 import type {
@@ -178,7 +180,11 @@ export interface VerifyReceiptOptions {
   claimProof?: ClaimProofEnvelope;
   rootAttestation?: PaxiomRootAttestationV0;
   trustedTxReceipt?: EvmTransactionReceiptLike;
+  trustedToken?: TrustedEvmTokenInput;
   trustedTokenAddress?: string;
+  expectedAsset?: string;
+  trustedTokens?: TrustedEvmTokensRegistry;
+  allowRoutedSettlement?: boolean;
   minConfirmations?: number | bigint | string;
   latestBlockNumber?: number | bigint | string;
 }
@@ -363,6 +369,10 @@ export interface VerifyReceiptLiveOptions extends PaxiomClientCommonOptions {
   output?: unknown;
   expectedPayTo?: string;
   expectedPayer?: string;
+  trustedToken?: TrustedEvmTokenInput;
+  trustedTokenAddress?: string;
+  expectedAsset?: string;
+  allowRoutedSettlement?: boolean;
   includeSettlementProof?: boolean;
 }
 

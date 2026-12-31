@@ -28,6 +28,7 @@ from .client import (
 )
 from .ed25519_pure import extract_ed25519_seed
 from .issue import issue_receipt, normalize_transaction_id
+from .proofs import find_canonical_evm_token
 
 _SAFE_HOST_RE = re.compile(r"\A(?:[A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(?::\d{1,5})?\Z")
 _DEC_UINT_RE = re.compile(r"\A[0-9]+\Z")
@@ -73,12 +74,16 @@ def _normalize_caip2_network(raw_net: Any) -> str | None:
     return trimmed
 
 
-def _format_usdc_display(atomic_str: str) -> str:
+def _format_token_display(atomic_str: str, decimals: int = 6) -> str:
     if not _DEC_UINT_RE.match(atomic_str):
         return "0"
+    d = decimals if isinstance(decimals, int) and 0 <= decimals <= 36 else 6
     n = int(atomic_str)
-    whole = n // 1_000_000
-    frac = f"{n % 1_000_000:06d}".rstrip("0")
+    if d == 0:
+        return str(n)
+    scale = 10 ** d
+    whole = n // scale
+    frac = f"{n % scale:0{d}d}".rstrip("0")
     return f"{whole}.{frac}" if frac else str(whole)
 
 
@@ -169,7 +174,7 @@ def parse_x402_headers(
         "scheme": str(scheme) if isinstance(scheme, str) and scheme else None,
         "asset": str(asset) if isinstance(asset, str) and asset else None,
         "amountAtomic": amount_atomic,
-        "amountDisplay": _format_usdc_display(amount_atomic) if amount_atomic else None,
+        "amountDisplay": _format_token_display(amount_atomic, int((find_canonical_evm_token(network, asset) or {}).get("decimals") or 6)) if amount_atomic else None,
         "payer": str(payer) if isinstance(payer, str) and payer else None,
         "payTo": str(pay_to) if isinstance(pay_to, str) and pay_to else None,
     }

@@ -27,6 +27,7 @@ import {
 import { explain } from './explain.mjs';
 import {
   ALLOWED_FINALITY_TIERS,
+  findCanonicalEvmToken,
   verifyRootAttestation,
   evaluateReceiptOfflineProofsSync,
   verifyWalletTxReceiptSync
@@ -975,11 +976,14 @@ function normalizeCaip2Network(rawNet) {
   return trimmed;
 }
 
-function formatUsdcDisplay(atomicStr) {
+function formatTokenDisplay(atomicStr, decimals = 6) {
   if (!DEC_UINT_RE.test(atomicStr)) return '0';
+  const d = Number.isInteger(decimals) && decimals >= 0 && decimals <= 36 ? decimals : 6;
   const n = BigInt(atomicStr);
-  const whole = n / 1000000n;
-  const frac = (n % 1000000n).toString().padStart(6, '0').replace(/0+$/, '');
+  if (d === 0) return n.toString();
+  const scale = 10n ** BigInt(d);
+  const whole = n / scale;
+  const frac = (n % scale).toString().padStart(d, '0').replace(/0+$/, '');
   return frac ? `${whole}.${frac}` : whole.toString();
 }
 
@@ -1067,7 +1071,12 @@ export function parseX402Headers(arg1 = {}, responseHeaders = null) {
     scheme: typeof scheme === 'string' && scheme ? scheme : null,
     asset: typeof asset === 'string' && asset ? asset : null,
     amountAtomic,
-    amountDisplay: amountAtomic ? formatUsdcDisplay(amountAtomic) : null,
+    amountDisplay: amountAtomic
+      ? formatTokenDisplay(
+          amountAtomic,
+          (network && asset && findCanonicalEvmToken(network, asset)?.decimals) ?? 6
+        )
+      : null,
     payer: typeof payer === 'string' && payer ? payer : null,
     payTo: typeof payTo === 'string' && payTo ? payTo : null
   };
@@ -2079,6 +2088,26 @@ export async function verifyResponseReceipt(responseOrHeaders, options = {}) {
     if (options.expectedPayer) {
       verifyOpts.expectedPayer = options.expectedPayer;
     }
+    for (const k of [
+      'trustedTxReceipt',
+      'trustedToken',
+      'trustedTokenAddress',
+      'expectedAsset',
+      'trustedTokens',
+      'allowRoutedSettlement',
+      'minConfirmations',
+      'latestBlockNumber',
+      'settlementProof',
+      'claimProof',
+      'rootAttestation',
+      'trustedRoots',
+      'trustedRootPublicKeys',
+      'allowedFinalityTiers'
+    ]) {
+      if (Object.hasOwn(options, k) && options[k] !== undefined) {
+        verifyOpts[k] = options[k];
+      }
+    }
     if (options.crypto) {
       verifyOpts.crypto = options.crypto;
     }
@@ -2241,6 +2270,22 @@ export async function verifyReceiptLive(receipt, options = {}) {
   }
   if (opts.includeSettlementProof !== undefined) {
     reqBody.includeSettlementProof = Boolean(opts.includeSettlementProof);
+  }
+  if (opts.trustedToken !== undefined && opts.trustedToken !== null && opts.trustedToken !== '') {
+    reqBody.trustedToken = opts.trustedToken;
+  }
+  if (opts.trustedTokenAddress !== undefined && opts.trustedTokenAddress !== null && opts.trustedTokenAddress !== '') {
+    const tokStr = String(opts.trustedTokenAddress).trim();
+    if (!EVM_ADDRESS_RE.test(tokStr)) {
+      throw new TypeError('options.trustedTokenAddress must be a 0x-prefixed 20-byte EVM hex address');
+    }
+    reqBody.trustedTokenAddress = tokStr;
+  }
+  if (opts.expectedAsset !== undefined && opts.expectedAsset !== null && String(opts.expectedAsset).trim() !== '') {
+    reqBody.expectedAsset = String(opts.expectedAsset).trim();
+  }
+  if (opts.allowRoutedSettlement !== undefined) {
+    reqBody.allowRoutedSettlement = Boolean(opts.allowRoutedSettlement);
   }
 
   const fetchImpl = opts.fetch || opts.fetchImpl || globalThis.fetch;
@@ -2549,6 +2594,11 @@ export {
   ERC20_TRANSFER_TOPIC0,
   ALLOWED_FINALITY_TIERS,
   CANONICAL_USDC_BY_NETWORK,
+  CANONICAL_STABLECOINS_BY_NETWORK,
+  parseCaip19Erc20Asset,
+  findCanonicalEvmToken,
+  resolveExpectedEvmToken,
+  matchErc20SettlementLogs,
   keccak256Bytes,
   keccak256Hex,
   uintToMinimalBytes,
@@ -2574,6 +2624,8 @@ export {
   verifyEvmReceiptProof,
   verifyUsdcSettlementProofSync,
   verifyUsdcSettlementProof,
+  verifyErc20SettlementProofSync,
+  verifyErc20SettlementProof,
   rootAttestationSigningBytes,
   validateRootAttestationStructure,
   issueRootAttestation,

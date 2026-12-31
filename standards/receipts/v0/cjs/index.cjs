@@ -98,6 +98,11 @@ Object.defineProperty(exports, 'EMPTY_CODE_HASH_HEX', { enumerable: true, get: f
 Object.defineProperty(exports, 'ERC20_TRANSFER_TOPIC0', { enumerable: true, get: function () { return _reexport_12.ERC20_TRANSFER_TOPIC0; } });
 Object.defineProperty(exports, 'ALLOWED_FINALITY_TIERS', { enumerable: true, get: function () { return _reexport_12.ALLOWED_FINALITY_TIERS; } });
 Object.defineProperty(exports, 'CANONICAL_USDC_BY_NETWORK', { enumerable: true, get: function () { return _reexport_12.CANONICAL_USDC_BY_NETWORK; } });
+Object.defineProperty(exports, 'CANONICAL_STABLECOINS_BY_NETWORK', { enumerable: true, get: function () { return _reexport_12.CANONICAL_STABLECOINS_BY_NETWORK; } });
+Object.defineProperty(exports, 'parseCaip19Erc20Asset', { enumerable: true, get: function () { return _reexport_12.parseCaip19Erc20Asset; } });
+Object.defineProperty(exports, 'findCanonicalEvmToken', { enumerable: true, get: function () { return _reexport_12.findCanonicalEvmToken; } });
+Object.defineProperty(exports, 'resolveExpectedEvmToken', { enumerable: true, get: function () { return _reexport_12.resolveExpectedEvmToken; } });
+Object.defineProperty(exports, 'matchErc20SettlementLogs', { enumerable: true, get: function () { return _reexport_12.matchErc20SettlementLogs; } });
 Object.defineProperty(exports, 'keccak256Bytes', { enumerable: true, get: function () { return _reexport_12.keccak256Bytes; } });
 Object.defineProperty(exports, 'keccak256Hex', { enumerable: true, get: function () { return _reexport_12.keccak256Hex; } });
 Object.defineProperty(exports, 'uintToMinimalBytes', { enumerable: true, get: function () { return _reexport_12.uintToMinimalBytes; } });
@@ -123,6 +128,8 @@ Object.defineProperty(exports, 'buildReceiptTrieProof', { enumerable: true, get:
 Object.defineProperty(exports, 'verifyEvmReceiptProof', { enumerable: true, get: function () { return _reexport_12.verifyEvmReceiptProof; } });
 Object.defineProperty(exports, 'verifyUsdcSettlementProofSync', { enumerable: true, get: function () { return _reexport_12.verifyUsdcSettlementProofSync; } });
 Object.defineProperty(exports, 'verifyUsdcSettlementProof', { enumerable: true, get: function () { return _reexport_12.verifyUsdcSettlementProof; } });
+Object.defineProperty(exports, 'verifyErc20SettlementProofSync', { enumerable: true, get: function () { return _reexport_12.verifyErc20SettlementProofSync; } });
+Object.defineProperty(exports, 'verifyErc20SettlementProof', { enumerable: true, get: function () { return _reexport_12.verifyErc20SettlementProof; } });
 Object.defineProperty(exports, 'verifyWalletTxReceiptSync', { enumerable: true, get: function () { return _reexport_12.verifyWalletTxReceiptSync; } });
 Object.defineProperty(exports, 'rootAttestationSigningBytes', { enumerable: true, get: function () { return _reexport_12.rootAttestationSigningBytes; } });
 Object.defineProperty(exports, 'validateRootAttestationStructure', { enumerable: true, get: function () { return _reexport_12.validateRootAttestationStructure; } });

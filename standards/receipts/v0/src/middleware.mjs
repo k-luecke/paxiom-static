@@ -1,3 +1,4 @@
+import { findCanonicalEvmToken } from './proofs.mjs';
 import crypto from 'node:crypto';
 import { issueReceipt, normalizeEd25519PrivateKey, normalizeTransactionId } from './issue.mjs';
 import { sha256Hex } from './hash.mjs';
@@ -55,11 +56,14 @@ function normalizeCaip2Network(rawNet) {
   return trimmed;
 }
 
-function formatUsdcDisplay(atomicStr) {
+function formatTokenDisplay(atomicStr, decimals = 6) {
   if (!DEC_UINT_RE.test(atomicStr)) return '0';
+  const d = Number.isInteger(decimals) && decimals >= 0 && decimals <= 36 ? decimals : 6;
   const n = BigInt(atomicStr);
-  const whole = n / 1000000n;
-  const frac = (n % 1000000n).toString().padStart(6, '0').replace(/0+$/, '');
+  if (d === 0) return n.toString();
+  const scale = 10n ** BigInt(d);
+  const whole = n / scale;
+  const frac = (n % scale).toString().padStart(d, '0').replace(/0+$/, '');
   return frac ? `${whole}.${frac}` : whole.toString();
 }
 
@@ -133,7 +137,7 @@ export function parseX402Headers(arg1 = {}, responseHeaders = null) {
     scheme: typeof scheme === 'string' && scheme ? scheme : null,
     asset: typeof asset === 'string' && asset ? asset : null,
     amountAtomic,
-    amountDisplay: amountAtomic ? formatUsdcDisplay(amountAtomic) : null,
+    amountDisplay: amountAtomic ? formatTokenDisplay(amountAtomic, (network && asset && findCanonicalEvmToken(network, asset)?.decimals) ?? 6) : null,
     payer: typeof payer === 'string' && payer ? payer : null,
     payTo: typeof payTo === 'string' && payTo ? payTo : null
   };

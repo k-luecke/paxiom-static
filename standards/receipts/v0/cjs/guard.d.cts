@@ -6,7 +6,9 @@ import type {
   ClaimProofEnvelope,
   PaxiomRootAttestationV0,
   TrustedRootsInput,
-  RootFinalityTier
+  RootFinalityTier,
+  TrustedEvmTokenInput,
+  TrustedEvmTokensRegistry
 } from './proofs.cjs';
 
 export type VerifyResult = VerifyReceiptResult;
@@ -55,6 +57,10 @@ export interface BuyerFirewallPolicy {
   deniedOrigins?: string[];
   allowedNetworks?: string[];
   allowedAssets?: string[];
+  tokenDecimals?: number;
+  allowDecimalScaleBomb?: boolean;
+  trustedToken?: TrustedEvmTokenInput;
+  trustedTokens?: TrustedEvmTokensRegistry;
   allowedSchemes?: string[];
   allowedPayTo?: string[];
   pinnedPayToByOrigin?: Record<string, string | string[]>;

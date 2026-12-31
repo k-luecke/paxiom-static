@@ -95,6 +95,14 @@ async function handleVerify(req, res) {
     if (parsed.settlementProof !== undefined) opts.settlementProof = parsed.settlementProof;
     if (parsed.claimProof !== undefined) opts.claimProof = parsed.claimProof;
     if (parsed.rootAttestation !== undefined) opts.rootAttestation = parsed.rootAttestation;
+    if (parsed.trustedTxReceipt !== undefined) opts.trustedTxReceipt = parsed.trustedTxReceipt;
+    if (parsed.trustedToken !== undefined) opts.trustedToken = parsed.trustedToken;
+    if (typeof parsed.trustedTokenAddress === 'string' && parsed.trustedTokenAddress.trim()) opts.trustedTokenAddress = parsed.trustedTokenAddress;
+    if (typeof parsed.expectedAsset === 'string' && parsed.expectedAsset.trim()) opts.expectedAsset = parsed.expectedAsset;
+    if (parsed.trustedTokens !== undefined) opts.trustedTokens = parsed.trustedTokens;
+    if (parsed.allowRoutedSettlement !== undefined) opts.allowRoutedSettlement = Boolean(parsed.allowRoutedSettlement);
+    if (parsed.minConfirmations !== undefined) opts.minConfirmations = parsed.minConfirmations;
+    if (parsed.latestBlockNumber !== undefined) opts.latestBlockNumber = parsed.latestBlockNumber;
     const result = verifyReceipt(parsed.receipt, opts);
     // 200 for any normal verification result, including non-verified receipts.
     return send(res, 200, result);

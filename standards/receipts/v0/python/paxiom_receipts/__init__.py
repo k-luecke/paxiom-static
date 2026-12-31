@@ -73,7 +73,12 @@ from .issue import (
 )
 from .proofs import (
     ALLOWED_FINALITY_TIERS,
+    CANONICAL_STABLECOINS_BY_NETWORK,
     CANONICAL_USDC_BY_NETWORK,
+    find_canonical_evm_token,
+    match_erc20_settlement_logs,
+    parse_caip19_erc20_asset,
+    resolve_expected_evm_token,
     EMPTY_CODE_HASH_HEX,
     EMPTY_TRIE_ROOT_HEX,
     ERC20_TRANSFER_TOPIC0,
@@ -108,6 +113,7 @@ from .proofs import (
     verify_evm_receipt_proof,
     verify_mpt_proof,
     verify_root_attestation,
+    verify_erc20_settlement_proof,
     verify_storage_proof,
     verify_usdc_settlement_proof,
     verify_wallet_tx_receipt,
@@ -126,7 +132,7 @@ from .witness import (
     verify_delivery_witness,
 )
 
-__version__ = "0.9.10"
+__version__ = "0.10.0"
 
 __all__ = [
     "__version__",
@@ -210,6 +216,12 @@ __all__ = [
     "ERC20_TRANSFER_TOPIC0",
     "ALLOWED_FINALITY_TIERS",
     "CANONICAL_USDC_BY_NETWORK",
+    "CANONICAL_STABLECOINS_BY_NETWORK",
+    "parse_caip19_erc20_asset",
+    "find_canonical_evm_token",
+    "resolve_expected_evm_token",
+    "match_erc20_settlement_logs",
+    "verify_erc20_settlement_proof",
     "keccak256_bytes",
     "keccak256_hex",
     "uint_to_minimal_bytes",

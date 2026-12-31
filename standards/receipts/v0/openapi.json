@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Paxiom Receipt Verifier",
-    "version": "0.9.10",
+    "version": "0.10.0",
     "x-status": "live",
     "description": "Free public reference verifier, counter-attestation utility, rolling trust attestation & bonded seller directory, and x402 pre-payment readiness scanner for paxiom.receipt.v0 and paxiom.attestation.v0 \u2014 open MIT proof-bound Ed25519 delivery receipts and pre-payment seller trust badges for x402-paid and agentic APIs.\n\n- **Free offline verification (`POST /v1/receipt/verify`):** verifies receipt structure, Ed25519 signature over canonical JSON, signer authorization (`expectedIssuerPublicKeys` / `expectedPayTo`), `jcs-sha256` or `raw-sha256` output-hash binding, and honest settlement/evidence status with zero RPC calls (`settlement_claimed_not_checked` is never reported as `verified`).\n- **Free rate-limited live on-chain settlement verification (`POST /v1/receipt/verify-live`):** verifies canonical Circle USDC `Transfer` logs across Ethereum (`eip155:1`), Ethereum Sepolia (`eip155:11155111`), Base (`eip155:8453`), Base Sepolia (`eip155:84532`), Arbitrum (`eip155:42161` / `eip155:421614`), Optimism (`eip155:10`), and Polygon (`eip155:137`) via multi-RPC failover and emits an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`).\n- **Free rate-limited pre-payment seller readiness scan (`POST /v1/x402/preflight`):** SSRF-hardened preflight scanner that probes an untrusted x402 endpoint before payment, verifying canonical Circle USDC asset address, EIP-712 domain parameters, `payTo` manifest consistency, and `Payment-Receipt` / `X-Paxiom-Receipt` readiness.\n- **Rolling Trust Attestations, Bonded Seller Recourse & Public Directory (`POST /v1/attestation/renew`, `POST /v1/reputation/fraud-proof`, `GET /v1/reputation`, `GET /v1/reputation/leaderboard`, `GET /v1/bonds/status`, `POST /v1/bonds/sync`, `GET /v1/directory/feed`, `GET /v1/badge.svg`):** short-lived `paxiom.attestation.v0` seller trust badges verifiable offline in `<0.4 ms` against `PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS`, public authority-attested seller reputation summaries (`tier`, `organicScore`, `fulfillmentBps`, `bondedMaxPerCallAtomic`), signed EIP-712 `RefundVoucherV0` recourse on verified delivery fraud against bonded sellers, ecosystem catalog feeds, and live SVG status shields.",
     "contact": {
@@ -130,7 +130,7 @@
                 "example": {
                   "ok": true,
                   "service": "paxiom-receipt-verifier",
-                  "version": "0.9.10"
+                  "version": "0.10.0"
                 }
               }
             }
@@ -269,8 +269,8 @@
     },
     "/v1/receipt/verify-live": {
       "post": {
-        "summary": "Verify receipt + live multi-chain EVM USDC Transfer log settlement (free, rate-limited)",
-        "description": "Performs offline receipt verification and independently verifies canonical Circle USDC Transfer logs on Ethereum (eip155:1), Ethereum Sepolia (eip155:11155111), Base (eip155:8453), Base Sepolia (eip155:84532), Arbitrum (eip155:42161 / eip155:421614), Optimism (eip155:10), or Polygon (eip155:137) via JSON-RPC, optionally returning an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`).",
+        "summary": "Verify receipt + live multi-chain EVM stablecoin settlement (free, rate-limited)",
+        "description": "Performs offline receipt verification and independently verifies on-chain ERC-20 stablecoin settlements (29 canonical stablecoins out of the box \u2014 USDC, USDT/USDT0, EURC, PYUSD, DAI, USDS, RLUSD, USDe, GHO \u2014 across Ethereum eip155:1, Ethereum Sepolia eip155:11155111, Base eip155:8453, Base Sepolia eip155:84532, Arbitrum eip155:42161/eip155:421614, Optimism eip155:10, and Polygon eip155:137, plus any caller-pinned `trustedToken` contract, supporting both direct Transfer logs and Permit2/router same-tx conservation), optionally returning an Ed25519 counter-attested receipt (`Payment-Receipt` and `X-Paxiom-Receipt`).",
         "operationId": "verifyReceiptLive",
         "requestBody": {
           "required": true,
@@ -308,6 +308,48 @@
                   "includeSettlementProof": {
                     "type": "boolean",
                     "description": "When true, requests an opportunistic offline evm_receipt_trie_v0 Merkle-Patricia proof alongside the live check."
+                  },
+                  "trustedToken": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "symbol": {
+                            "type": "string"
+                          },
+                          "decimals": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 36
+                          },
+                          "network": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "address"
+                        ]
+                      }
+                    ],
+                    "description": "Optional caller-pinned ERC-20 token contract (`0x...`, CAIP-19 `eip155:<id>/erc20:0x...`, or `{ address, symbol?, decimals? }`) when verifying non-USDC or custom ERC-20 settlements."
+                  },
+                  "trustedTokenAddress": {
+                    "type": "string",
+                    "description": "Optional caller-pinned 0x ERC-20 contract address expected in transaction logs."
+                  },
+                  "expectedAsset": {
+                    "type": "string",
+                    "description": "Optional expected asset symbol (`USDT`, `DAI`, `EURC`, `PYUSD`, `RLUSD`, `USDC`), 0x address, or CAIP-19 ID."
+                  },
+                  "allowRoutedSettlement": {
+                    "type": "boolean",
+                    "description": "When true (default), accepts same-transaction Permit2 / facilitator-router conservation when payer and payTo are bound."
                   }
                 }
               }
@@ -1512,7 +1554,49 @@
           },
           "trustedTxReceipt": {
             "type": "object",
-            "description": "Optional caller-trusted EVM JSON-RPC eth_getTransactionReceipt object (e.g. from the paying wallet's own RPC) to verify status === 0x1 and canonical USDC Transfer(payer, payTo, >= amountAtomic) logs offline."
+            "description": "Optional caller-trusted JSON-RPC `eth_getTransactionReceipt` object for first-party paying-wallet settlement verification across any EVM network."
+          },
+          "trustedToken": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "symbol": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  },
+                  "network": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "address"
+                ]
+              }
+            ],
+            "description": "Optional caller-pinned ERC-20 token contract (`0x...`, CAIP-19 `eip155:<id>/erc20:0x...`, or `{ address, symbol?, decimals? }`) when verifying non-USDC or custom ERC-20 settlements."
+          },
+          "trustedTokenAddress": {
+            "type": "string",
+            "description": "Optional caller-pinned 0x ERC-20 contract address expected in transaction logs."
+          },
+          "expectedAsset": {
+            "type": "string",
+            "description": "Optional expected asset symbol (`USDT`, `DAI`, `EURC`, `PYUSD`, `RLUSD`, `USDC`), 0x address, or CAIP-19 ID."
+          },
+          "allowRoutedSettlement": {
+            "type": "boolean",
+            "description": "When true (default), accepts same-transaction Permit2 / facilitator-router conservation when payer and payTo are bound."
           }
         }
       },

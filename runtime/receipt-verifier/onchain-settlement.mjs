@@ -6,6 +6,9 @@
 // when supplied).
 
 import {
+  CANONICAL_STABLECOINS_BY_NETWORK,
+  resolveExpectedEvmToken,
+  matchErc20SettlementLogs,
   buildReceiptTrieProof,
   verifyUsdcSettlementProofSync
 } from '../../standards/receipts/v0/src/proofs.mjs';
@@ -46,6 +49,18 @@ export const SUPPORTED_SETTLEMENT_CAIP2_NETWORKS = Object.freeze([
   'eip155:10',
   'eip155:137'
 ]);
+
+export const SUPPORTED_SETTLEMENT_ASSETS_BY_NETWORK = Object.freeze(
+  Object.assign(
+    Object.create(null),
+    Object.fromEntries(
+      SUPPORTED_SETTLEMENT_CAIP2_NETWORKS.map((net) => [
+        net,
+        Object.freeze((CANONICAL_STABLECOINS_BY_NETWORK[net] || []).map((t) => t.symbol))
+      ])
+    )
+  )
+);
 
 const ETH_MAINNET_CFG = Object.freeze({
   chainIdHex: '0x1',
@@ -188,6 +203,10 @@ export async function verifyOnchainUsdcSettlement(receipt, {
   fetchImpl = globalThis.fetch,
   expectedPayTo = null,
   expectedPayer = null,
+  trustedToken = null,
+  trustedTokenAddress = null,
+  expectedAsset = null,
+  allowRoutedSettlement = true,
   minConfirmations = 1,
   includeSettlementProof = false
 } = {}) {
@@ -231,15 +250,23 @@ export async function verifyOnchainUsdcSettlement(receipt, {
     };
   }
 
-  if (String(payment.asset || '').toUpperCase() !== 'USDC' &&
-      String(payment.asset || '').toLowerCase() !== netCfg.usdcAddress.toLowerCase()) {
+  const tokRes = resolveExpectedEvmToken({
+    network: netCfg.caip2,
+    receiptAsset: payment.asset,
+    trustedToken,
+    trustedTokenAddress,
+    expectedAsset
+  });
+  if (!tokRes.ok) {
+    const isHardMismatch = tokRes.code === 'asset_mismatch' || tokRes.code === 'asset_network_mismatch';
     return {
-      checked: false,
+      checked: isHardMismatch,
       settled: false,
-      reason: 'unsupported_asset',
-      detail: `Unsupported payment.asset "${payment.asset}"; v0 live verifier checks canonical USDC.`
+      reason: tokRes.code,
+      detail: tokRes.reason
     };
   }
+  const resolvedToken = tokRes.token;
 
   if (!DEC_UINT_RE.test(String(payment.amountAtomic ?? ''))) {
     return {
@@ -325,37 +352,66 @@ export async function verifyOnchainUsdcSettlement(receipt, {
     : null;
   const effectiveWantFrom = explicitWantFrom || receiptBoundWantFrom;
 
-  const logs = Array.isArray(txReceipt.logs) ? txReceipt.logs : [];
-
-  const matchingTransfers = [];
-  for (const log of logs) {
-    if (!log || String(log.address || '').toLowerCase() !== netCfg.usdcAddress.toLowerCase()) continue;
-    const topics = Array.isArray(log.topics) ? log.topics : [];
-    if (String(topics[0] || '').toLowerCase() !== ERC20_TRANSFER_TOPIC0) continue;
-    const from = normalizeAddressFromTopic(topics[1]);
-    const to = normalizeAddressFromTopic(topics[2]);
-    if (!from || !to) continue;
-    const rawData = log.data && log.data !== '0x' ? String(log.data) : '0x0';
-    if (!HEX_UINT_RE.test(rawData)) continue;
-    const value = BigInt(rawData);
-    if (value < requiredAmount) continue;
-    if (explicitWantTo && to !== explicitWantTo) continue;
-    if (receiptBoundWantTo && to !== receiptBoundWantTo) continue;
-    if (explicitWantFrom && from !== explicitWantFrom) continue;
-    if (receiptBoundWantFrom && from !== receiptBoundWantFrom) continue;
-    matchingTransfers.push({ from, to, amountAtomic: value.toString() });
-  }
-
-  if (matchingTransfers.length === 0) {
+  if (explicitWantTo && receiptBoundWantTo && explicitWantTo !== receiptBoundWantTo) {
     return {
       checked: true,
       settled: false,
-      reason: 'matching_usdc_transfer_not_found',
+      reason: 'pay_to_mismatch',
       confirmations,
-      recipientChecked: Boolean(explicitWantTo),
-      detail: `Transaction ${txHash} succeeded, but no canonical USDC Transfer >= ${payment.amountAtomic}${effectiveWantTo ? ` to ${effectiveWantTo}` : ''}${effectiveWantFrom ? ` from ${effectiveWantFrom}` : ''} was emitted.`
+      recipientChecked: true,
+      detail: `Receipt payTo (${receiptBoundWantTo}) conflicts with expectedPayTo (${explicitWantTo}).`
     };
   }
+  if (explicitWantFrom && receiptBoundWantFrom && explicitWantFrom !== receiptBoundWantFrom) {
+    return {
+      checked: true,
+      settled: false,
+      reason: 'payer_mismatch',
+      confirmations,
+      recipientChecked: Boolean(explicitWantTo),
+      detail: `Receipt payment.payer (${receiptBoundWantFrom}) conflicts with expectedPayer (${explicitWantFrom}).`
+    };
+  }
+
+  const logs = Array.isArray(txReceipt.logs) ? txReceipt.logs : [];
+  const logMatch = matchErc20SettlementLogs(logs, {
+    tokenAddressLower: resolvedToken.address,
+    tokenDisplayAddress: resolvedToken.checksumAddress || resolvedToken.address,
+    tokenSymbol: resolvedToken.symbol,
+    tokenDecimals: resolvedToken.decimals,
+    wantToLower: effectiveWantTo,
+    wantFromLower: effectiveWantFrom,
+    requiredAmount,
+    allowRoutedSettlement: allowRoutedSettlement !== false
+  });
+
+  if (!logMatch.matched) {
+    const isUsdc = resolvedToken.symbol === 'USDC';
+    const tokenLabel = resolvedToken.symbol
+      ? `canonical ${resolvedToken.symbol} (${resolvedToken.checksumAddress || resolvedToken.address})`
+      : `token ${resolvedToken.checksumAddress || resolvedToken.address}`;
+    return {
+      checked: true,
+      settled: false,
+      reason: isUsdc ? 'matching_usdc_transfer_not_found' : 'matching_erc20_transfer_not_found',
+      confirmations,
+      recipientChecked: Boolean(explicitWantTo),
+      tokenAddress: resolvedToken.address,
+      tokenSymbol: resolvedToken.symbol || null,
+      detail: `Transaction ${txHash} succeeded, but no ${tokenLabel} Transfer >= ${payment.amountAtomic}${effectiveWantTo ? ` to ${effectiveWantTo}` : ''}${effectiveWantFrom ? ` from ${effectiveWantFrom}` : ''} was emitted.`
+    };
+  }
+
+  const primary = logMatch.primary;
+  const matchedTransfer = {
+    from: primary.from,
+    to: primary.to,
+    amountAtomic: primary.amountAtomic,
+    tokenAddress: resolvedToken.address,
+    tokenSymbol: resolvedToken.symbol || null,
+    tokenDecimals: resolvedToken.decimals ?? null,
+    topology: logMatch.topology
+  };
 
   // Opportunistically construct & cryptographically self-verify an offline `evm_receipt_trie_v0`
   // Merkle-Patricia settlement proof against the block header's canonical `receiptsRoot` (`0` buyer RPC trust!).
@@ -396,9 +452,13 @@ export async function verifyOnchainUsdcSettlement(receipt, {
           const mptCheck = verifyUsdcSettlementProofSync({
             settlementProof: candidateProof,
             network: netCfg.caip2,
-            expectedPayTo: effectiveWantTo || matchingTransfers[0].to,
+            expectedPayTo: effectiveWantTo || matchedTransfer.to,
             ...(effectiveWantFrom ? { expectedPayer: effectiveWantFrom } : {}),
             minAmountAtomic: requiredAmount,
+            expectedAsset: payment.asset,
+            trustedToken,
+            trustedTokenAddress,
+            allowRoutedSettlement: allowRoutedSettlement !== false,
             expectedTransactionHash: txHash,
             allowUnanchoredRoot: true
           });
@@ -421,8 +481,14 @@ export async function verifyOnchainUsdcSettlement(receipt, {
     blockNumber: txBlock.toString(),
     confirmations,
     recipientChecked: Boolean(explicitWantTo),
-    matchedTransfer: matchingTransfers[0],
+    tokenAddress: resolvedToken.address,
+    tokenSymbol: resolvedToken.symbol || null,
+    tokenDecimals: resolvedToken.decimals ?? null,
+    settlementTopology: logMatch.topology,
+    matchedTransfer,
     cryptographicProofVerified,
     ...(settlementProof ? { settlementProof } : {})
   };
 }
+
+export const verifyOnchainErc20Settlement = verifyOnchainUsdcSettlement;

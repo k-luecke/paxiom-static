@@ -1,4 +1,4 @@
-// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.9.10):
+// Public reference runtime for the Paxiom Receipt Verifier (`https://api.paxiom.org`, v0.10.0):
 //   - Offline routes (`/health`, `/version`, `/v1/receipt/demo`, `POST /v1/receipt/verify`,
 //     `GET /.well-known/x402-keys.json`, `GET /.well-known/paxiom-keys.json`, `POST /mcp`)
 //     are always active with zero env vars and zero external calls.
@@ -28,8 +28,10 @@ import {
   verifyOnchainUsdcSettlement,
   getSupportedNetworkConfig,
   SUPPORTED_SETTLEMENT_CAIP2_NETWORKS,
+  SUPPORTED_SETTLEMENT_ASSETS_BY_NETWORK,
   EVM_ADDRESS_RE
 } from './onchain-settlement.mjs';
+import { resolveExpectedEvmToken } from '../../standards/receipts/v0/src/proofs.mjs';
 import {
   authorizeMonetizedRequest,
   verifyMonetizedRequest,
@@ -69,7 +71,7 @@ import { createQuantApiService } from './quant-api.mjs';
 import { handleTestnetX402Echo } from './x402-testnet-echo.mjs';
 import { getRatingsSummary, lookupSellerRating, getRatingsLeaderboard } from './seller-ratings.mjs';
 
-export const RUNTIME_VERSION = '0.9.10';
+export const RUNTIME_VERSION = '0.10.0';
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 const MAX_CHAT_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB for OpenAI /v1/chat/completions long-context probes
 const MAX_CHAT_RESPONSE_BYTES = 8 * 1024 * 1024; // 8 MiB for 16,384-token completions and SSE streams
@@ -793,9 +795,13 @@ function buildVersionPayload(env = process.env) {
       x402Preflight: liveEnabled,
       x402PaymentGating: x402Enabled,
       counterAttestation: Boolean(getConfiguredPaxiomKey(env)),
-      deliveryWitnessRelay: witnessEnabled
+      deliveryWitnessRelay: witnessEnabled,
+      firstPartyWalletTxVerification: true,
+      multiStablecoinSettlement: liveEnabled,
+      routedPermit2Settlement: liveEnabled
     },
     supportedSettlementNetworks: liveEnabled ? [...SUPPORTED_SETTLEMENT_CAIP2_NETWORKS] : [],
+    supportedSettlementAssets: liveEnabled ? SUPPORTED_SETTLEMENT_ASSETS_BY_NETWORK : {},
     rateLimits: liveEnabled && !x402Enabled
       ? {
           windowSeconds: Math.max(1, Math.floor((Number(env.RATE_LIMIT_WINDOW_MS) || 60_000) / 1000)),
@@ -949,11 +955,15 @@ function getConfiguredWitnessKey(env) {
   }
 }
 
-function precheckLiveSettlementEligibility(receipt) {
+function precheckLiveSettlementEligibility(
+  receipt,
+  { trustedToken = null, trustedTokenAddress = null, expectedAsset = null } = {}
+) {
   const payment = receipt && receipt.payload && receipt.payload.payment;
   if (!payment || !payment.settlement || !payment.settlement.transactionHash) {
     return {
       eligible: false,
+      checked: false,
       reason: 'missing_transaction_hash',
       detail: 'Receipt does not contain a settlement.transactionHash to verify on-chain.'
     };
@@ -962,19 +972,29 @@ function precheckLiveSettlementEligibility(receipt) {
   if (!netCfg) {
     return {
       eligible: false,
+      checked: false,
       reason: 'unsupported_network',
       detail: `Unsupported payment.network "${payment.network}" for live on-chain verification.`
     };
   }
-  if (String(payment.asset || '').toUpperCase() !== 'USDC' &&
-      String(payment.asset || '').toLowerCase() !== netCfg.usdcAddress.toLowerCase()) {
+  const tokRes = resolveExpectedEvmToken({
+    network: netCfg.caip2,
+    receiptAsset: payment.asset,
+    trustedToken,
+    trustedTokenAddress,
+    expectedAsset
+  });
+  if (!tokRes.ok) {
+    const isHardMismatch = tokRes.code === 'asset_mismatch' || tokRes.code === 'asset_network_mismatch';
     return {
       eligible: false,
-      reason: 'unsupported_asset',
-      detail: `Unsupported payment.asset "${payment.asset}"; v0 live verifier checks canonical USDC.`
+      checked: isHardMismatch,
+      invalidOptions: tokRes.code === 'invalid_options',
+      reason: tokRes.code,
+      detail: tokRes.reason
     };
   }
-  return { eligible: true, netCfg };
+  return { eligible: true, netCfg, resolvedToken: tokRes.token };
 }
 
 async function handleOfflineVerify(req, res, env, stats) {
@@ -1011,9 +1031,15 @@ async function handleOfflineVerify(req, res, env, stats) {
     if (parsed.claimProof !== undefined) opts.claimProof = parsed.claimProof;
     if (parsed.rootAttestation !== undefined) opts.rootAttestation = parsed.rootAttestation;
     if (parsed.trustedTxReceipt !== undefined) opts.trustedTxReceipt = parsed.trustedTxReceipt;
+    if (parsed.trustedToken !== undefined) opts.trustedToken = parsed.trustedToken;
     if (typeof parsed.trustedTokenAddress === 'string' && parsed.trustedTokenAddress.trim()) {
       opts.trustedTokenAddress = parsed.trustedTokenAddress;
     }
+    if (typeof parsed.expectedAsset === 'string' && parsed.expectedAsset.trim()) {
+      opts.expectedAsset = parsed.expectedAsset;
+    }
+    if (parsed.trustedTokens !== undefined) opts.trustedTokens = parsed.trustedTokens;
+    if (parsed.allowRoutedSettlement !== undefined) opts.allowRoutedSettlement = Boolean(parsed.allowRoutedSettlement);
     if (parsed.minConfirmations !== undefined) opts.minConfirmations = parsed.minConfirmations;
     if (parsed.latestBlockNumber !== undefined) opts.latestBlockNumber = parsed.latestBlockNumber;
     const verdict = verifyReceipt(parsed.receipt, opts);
@@ -1130,6 +1156,32 @@ async function handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimi
   }
   const normalizedExpectedPayer = rawExpectedPayer ? String(rawExpectedPayer).toLowerCase() : null;
 
+  const rawTrustedTokenAddress = Object.hasOwn(parsed, 'trustedTokenAddress') ? parsed.trustedTokenAddress : null;
+  if (rawTrustedTokenAddress !== null && rawTrustedTokenAddress !== undefined && rawTrustedTokenAddress !== '' &&
+      (typeof rawTrustedTokenAddress !== 'string' || !EVM_ADDRESS_RE.test(rawTrustedTokenAddress.trim()))) {
+    return send(res, 400, errBody('invalid_trusted_token', 'trustedTokenAddress must be a 0x-prefixed 20-byte EVM hex address.'));
+  }
+  const normalizedTrustedTokenAddress = rawTrustedTokenAddress ? String(rawTrustedTokenAddress).trim().toLowerCase() : null;
+  const rawTrustedToken = Object.hasOwn(parsed, 'trustedToken') ? parsed.trustedToken : null;
+  if (rawTrustedToken !== null && rawTrustedToken !== undefined && rawTrustedToken !== '') {
+    if (typeof rawTrustedToken === 'string') {
+      if (!EVM_ADDRESS_RE.test(rawTrustedToken.trim()) && !/^eip155:[0-9]+\/erc20:0x[0-9a-fA-F]{40}$/i.test(rawTrustedToken.trim())) {
+        return send(res, 400, errBody('invalid_trusted_token', 'trustedToken string must be a 0x EVM address or CAIP-19 ERC-20 ID.'));
+      }
+    } else if (typeof rawTrustedToken === 'object' && !Array.isArray(rawTrustedToken)) {
+      const tAddr = String(rawTrustedToken.address ?? rawTrustedToken.tokenAddress ?? '').trim();
+      if (!EVM_ADDRESS_RE.test(tAddr) && !/^eip155:[0-9]+\/erc20:0x[0-9a-fA-F]{40}$/i.test(tAddr)) {
+        return send(res, 400, errBody('invalid_trusted_token', 'trustedToken.address must be a 0x-prefixed 20-byte EVM hex address.'));
+      }
+    } else {
+      return send(res, 400, errBody('invalid_trusted_token', 'trustedToken must be a 0x address string or { address, symbol?, decimals? } object.'));
+    }
+  }
+  const rawExpectedAsset = Object.hasOwn(parsed, 'expectedAsset') && parsed.expectedAsset !== null && parsed.expectedAsset !== undefined
+    ? String(parsed.expectedAsset).trim()
+    : null;
+  const allowRoutedSettlement = parsed.allowRoutedSettlement !== false;
+
   const hasOutput = Object.prototype.hasOwnProperty.call(parsed, 'output') && parsed.output !== undefined;
   const paxiomKey = getConfiguredPaxiomKey(env);
   const rcptBoundPayTo = parsed.receipt?.payload?.payment?.payTo || parsed.receipt?.payload?.issuer?.payTo || null;
@@ -1157,15 +1209,27 @@ async function handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimi
     });
   }
 
-  const precheck = precheckLiveSettlementEligibility(parsed.receipt);
+  const precheck = precheckLiveSettlementEligibility(parsed.receipt, {
+    trustedToken: rawTrustedToken,
+    trustedTokenAddress: normalizedTrustedTokenAddress,
+    expectedAsset: rawExpectedAsset
+  });
   if (!precheck.eligible) {
+    if (precheck.invalidOptions) {
+      return send(res, 400, errBody('invalid_trusted_token', precheck.detail));
+    }
     if (stats) stats.verifyLive.precheckRejected += 1;
+    const preTrustState = precheck.checked ? 'settlement_failed' : 'settlement_claimed_not_checked';
     return send(res, 200, {
       ...baseResult,
       valid: false,
-      trustState: 'settlement_claimed_not_checked',
+      trustState: preTrustState,
+      checks: {
+        ...baseResult.checks,
+        settlement: precheck.checked ? 'failed_onchain_check' : baseResult.checks.settlement
+      },
       onchainSettlement: {
-        checked: false,
+        checked: Boolean(precheck.checked),
         settled: false,
         reason: precheck.reason,
         detail: precheck.detail
@@ -1197,6 +1261,10 @@ async function handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimi
       fetchImpl,
       expectedPayTo: normalizedExpectedPayTo,
       expectedPayer: normalizedExpectedPayer,
+      trustedToken: rawTrustedToken,
+      trustedTokenAddress: normalizedTrustedTokenAddress,
+      expectedAsset: rawExpectedAsset,
+      allowRoutedSettlement,
       minConfirmations: Number(env.MIN_CONFIRMATIONS) || 1,
       includeSettlementProof: Boolean(parsed.includeSettlementProof)
     });
@@ -1252,6 +1320,8 @@ async function handleLiveVerify(req, res, { env, fetchImpl, stats, checkRateLimi
       `?from=${onchain.matchedTransfer.from}` +
       `&to=${onchain.matchedTransfer.to}` +
       `&amountAtomic=${onchain.matchedTransfer.amountAtomic}` +
+      (onchain.matchedTransfer.tokenAddress ? `&token=${onchain.matchedTransfer.tokenAddress}` : '') +
+      (onchain.matchedTransfer.topology ? `&topology=${onchain.matchedTransfer.topology}` : '') +
       `&origKeyId=${encodeURIComponent(origSig.keyId)}` +
       `&origPubKey=${encodeURIComponent(origSig.publicKey)}` +
       (orig.issuer && orig.issuer.uri ? `&origIssuerUri=${encodeURIComponent(orig.issuer.uri)}` : '');

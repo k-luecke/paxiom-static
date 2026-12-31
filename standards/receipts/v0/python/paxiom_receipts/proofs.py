@@ -52,6 +52,62 @@ CANONICAL_USDC_BY_NETWORK: dict[str, str] = {
     "eip155:5042002": "0x3600000000000000000000000000000000000000",
 }
 
+CANONICAL_STABLECOINS_BY_NETWORK: dict[str, tuple[dict[str, Any], ...]] = {
+    "eip155:1": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "decimals": 6, "eip3009": True, "eip712Name": "USD Coin", "eip712Version": "2"},
+        {"symbol": "USDT", "aliases": ("USDT",), "address": "0xdAC17F958D2ee523a2206206994597C13D831ec7", "decimals": 6, "eip3009": False, "eip712Name": None, "eip712Version": None},
+        {"symbol": "EURC", "aliases": ("EURC",), "address": "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c", "decimals": 6, "eip3009": True, "eip712Name": "Euro Coin", "eip712Version": "2"},
+        {"symbol": "PYUSD", "aliases": ("PYUSD",), "address": "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8", "decimals": 6, "eip3009": True, "eip712Name": "PayPal USD", "eip712Version": "1"},
+        {"symbol": "DAI", "aliases": ("DAI",), "address": "0x6B175474E89094C44Da98b954EedeAC495271d0F", "decimals": 18, "eip3009": False, "eip712Name": "Dai Stablecoin", "eip712Version": "1"},
+        {"symbol": "USDS", "aliases": ("USDS",), "address": "0xdC035D45d973E3EC169d2276DDab16f1e407384F", "decimals": 18, "eip3009": False, "eip712Name": None, "eip712Version": None},
+        {"symbol": "RLUSD", "aliases": ("RLUSD",), "address": "0x8292Bb45bf1Ee4d140127049757C2E0fF06317eD", "decimals": 18, "eip3009": False, "eip712Name": None, "eip712Version": None},
+        {"symbol": "USDe", "aliases": ("USDe", "USDE"), "address": "0x4c9EDD5852cd905f086C759E8383e09bff1E68B3", "decimals": 18, "eip3009": False, "eip712Name": None, "eip712Version": None},
+        {"symbol": "GHO", "aliases": ("GHO",), "address": "0x40D16FC0246aD3160Ccc09B8D0D3A2cD28aE6C2f", "decimals": 18, "eip3009": False, "eip712Name": None, "eip712Version": None},
+    ),
+    "eip155:11155111": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", "decimals": 6, "eip3009": True, "eip712Name": "USDC", "eip712Version": "2"},
+        {"symbol": "EURC", "aliases": ("EURC",), "address": "0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4", "decimals": 6, "eip3009": True, "eip712Name": "EURC", "eip712Version": "2"},
+        {"symbol": "PYUSD", "aliases": ("PYUSD",), "address": "0xCaC524BcA292aaade2DF8A05cC58F0a65B1B3bB9", "decimals": 6, "eip3009": True, "eip712Name": "PayPal USD", "eip712Version": "1"},
+    ),
+    "eip155:8453": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "decimals": 6, "eip3009": True, "eip712Name": "USD Coin", "eip712Version": "2"},
+        {"symbol": "EURC", "aliases": ("EURC",), "address": "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42", "decimals": 6, "eip3009": True, "eip712Name": "EURC", "eip712Version": "2"},
+        {"symbol": "USDS", "aliases": ("USDS",), "address": "0x820C137fa70C8691f0e44Dc420a5e53c168921Dc", "decimals": 18, "eip3009": False, "eip712Name": None, "eip712Version": None},
+        {"symbol": "DAI", "aliases": ("DAI",), "address": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb", "decimals": 18, "eip3009": False, "eip712Name": None, "eip712Version": None},
+    ),
+    "eip155:84532": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0x036CbD53842c5426634e7929541eC2318f3dCF7e", "decimals": 6, "eip3009": True, "eip712Name": "USDC", "eip712Version": "2"},
+        {"symbol": "EURC", "aliases": ("EURC",), "address": "0x808456652fdb597867f38412077A9182bf77359F", "decimals": 6, "eip3009": True, "eip712Name": "EURC", "eip712Version": "2"},
+    ),
+    "eip155:42161": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "decimals": 6, "eip3009": True, "eip712Name": "USD Coin", "eip712Version": "2"},
+        {"symbol": "USDT", "aliases": ("USDT", "USDT0", "USD\u20ae0"), "address": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", "decimals": 6, "eip3009": True, "eip712Name": "USD\u20ae0", "eip712Version": "1"},
+        {"symbol": "PYUSD", "aliases": ("PYUSD",), "address": "0x46850aD61C2B7d64d08c9C754F45254596696984", "decimals": 6, "eip3009": True, "eip712Name": "PayPal USD", "eip712Version": "1"},
+        {"symbol": "DAI", "aliases": ("DAI",), "address": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1", "decimals": 18, "eip3009": False, "eip712Name": None, "eip712Version": None},
+    ),
+    "eip155:421614": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d", "decimals": 6, "eip3009": True, "eip712Name": "USDC", "eip712Version": "2"},
+    ),
+    "eip155:10": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", "decimals": 6, "eip3009": True, "eip712Name": "USD Coin", "eip712Version": "2"},
+        {"symbol": "USDT", "aliases": ("USDT",), "address": "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58", "decimals": 6, "eip3009": False, "eip712Name": None, "eip712Version": None},
+        {"symbol": "DAI", "aliases": ("DAI",), "address": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1", "decimals": 18, "eip3009": False, "eip712Name": None, "eip712Version": None},
+    ),
+    "eip155:137": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", "decimals": 6, "eip3009": True, "eip712Name": "USD Coin", "eip712Version": "2"},
+        {"symbol": "USDT", "aliases": ("USDT", "USDT0", "USD\u20ae0"), "address": "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", "decimals": 6, "eip3009": True, "eip712Name": "USDT0", "eip712Version": "1"},
+        {"symbol": "DAI", "aliases": ("DAI",), "address": "0x8f3Cf7ad23Cd3CaDbD9735AFf958023239c6A063", "decimals": 18, "eip3009": False, "eip712Name": None, "eip712Version": None},
+    ),
+    "eip155:5042": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0x3600000000000000000000000000000000000000", "decimals": 6, "eip3009": True, "eip712Name": "USDC", "eip712Version": "2"},
+    ),
+    "eip155:5042002": (
+        {"symbol": "USDC", "aliases": ("USDC",), "address": "0x3600000000000000000000000000000000000000", "decimals": 6, "eip3009": True, "eip712Name": "USDC", "eip712Version": "2"},
+    ),
+}
+
+_CAIP19_ERC20_RE = re.compile(r"\Aeip155:([0-9]+)/erc20:(0x[0-9a-fA-F]{40})\Z", re.IGNORECASE)
+
 _MAX_RLP_DEPTH = 64
 _MASK64 = 0xFFFFFFFFFFFFFFFF
 _EVM_ADDR_RE = re.compile(r"\A0x[0-9a-fA-F]{40}\Z")
@@ -1735,6 +1791,467 @@ def verify_root_attestation(
     }
 
 
+def parse_caip19_erc20_asset(raw_asset: Any) -> dict[str, str] | None:
+    if not isinstance(raw_asset, str):
+        return None
+    m = _CAIP19_ERC20_RE.match(raw_asset.strip())
+    if not m:
+        return None
+    return {
+        "network": f"eip155:{m.group(1)}",
+        "chainId": m.group(1),
+        "address": m.group(2).lower(),
+        "rawAddress": m.group(2),
+    }
+
+
+def _match_token_spec_against_asset_py(entry: dict[str, Any], raw_asset: str, asset_caip19: dict[str, str] | None) -> bool:
+    trim_asset = str(raw_asset or "").strip()
+    if not trim_asset:
+        return False
+    entry_lower = str(entry["address"]).lower()
+    if asset_caip19 is not None:
+        return asset_caip19["address"] == entry_lower
+    if _EVM_ADDR_RE.match(trim_asset):
+        return trim_asset.lower() == entry_lower
+    upper = trim_asset.upper()
+    if entry.get("symbol") and str(entry["symbol"]).upper() == upper:
+        return True
+    for al in entry.get("aliases") or ():
+        if str(al).upper() == upper:
+            return True
+    return False
+
+
+def find_canonical_evm_token(network: Any, asset_or_address: Any) -> dict[str, Any] | None:
+    norm_net = normalize_evm_network_id(str(network or ""))
+    if not norm_net or norm_net not in CANONICAL_STABLECOINS_BY_NETWORK:
+        return None
+    trim_asset = str(asset_or_address if asset_or_address is not None else "").strip()
+    if not trim_asset:
+        return None
+    c19 = parse_caip19_erc20_asset(trim_asset)
+    if c19 is not None and c19["network"] != norm_net:
+        return None
+    for entry in CANONICAL_STABLECOINS_BY_NETWORK[norm_net]:
+        if _match_token_spec_against_asset_py(entry, trim_asset, c19):
+            return entry
+    return None
+
+
+def _normalize_custom_token_descriptor_py(raw_spec: Any, default_net: str | None) -> dict[str, Any] | None:
+    if not raw_spec:
+        return None
+    if isinstance(raw_spec, str):
+        trimmed = raw_spec.strip()
+        c19 = parse_caip19_erc20_asset(trimmed)
+        if c19 is not None:
+            return {
+                "network": c19["network"],
+                "address": c19["address"],
+                "checksumAddress": c19["rawAddress"],
+                "symbol": None,
+                "aliases": [],
+                "decimals": None,
+                "explicitSymbol": False,
+            }
+        if not _EVM_ADDR_RE.match(trimmed):
+            return {"invalid": True, "reason": "trusted_token_address must be a 0x-prefixed 20-byte EVM hex address."}
+        return {
+            "network": default_net,
+            "address": trimmed.lower(),
+            "checksumAddress": trimmed,
+            "symbol": None,
+            "aliases": [],
+            "decimals": None,
+            "explicitSymbol": False,
+        }
+    if isinstance(raw_spec, dict):
+        raw_addr = str(raw_spec.get("address") or raw_spec.get("tokenAddress") or "").strip()
+        c19 = parse_caip19_erc20_asset(raw_addr)
+        spec_net = normalize_evm_network_id(str(raw_spec["network"])) if raw_spec.get("network") else None
+        if c19 is not None:
+            if spec_net and spec_net != c19["network"]:
+                return {"networkMismatch": True, "reason": f"trusted_token.network ({spec_net}) conflicts with CAIP-19 asset ({c19['network']})."}
+            spec_net = c19["network"]
+            lower_addr = c19["address"]
+            checksum_addr = c19["rawAddress"]
+        elif _EVM_ADDR_RE.match(raw_addr):
+            lower_addr = raw_addr.lower()
+            checksum_addr = raw_addr
+        else:
+            return {"invalid": True, "reason": "trusted_token.address must be a 0x-prefixed 20-byte EVM hex address."}
+        decimals: int | None = None
+        if raw_spec.get("decimals") is not None:
+            d = raw_spec["decimals"]
+            if isinstance(d, bool) or not isinstance(d, int) or d < 0 or d > 36:
+                return {"invalid": True, "reason": "trusted_token.decimals must be an integer between 0 and 36."}
+            decimals = d
+        sym = str(raw_spec["symbol"]).strip() if isinstance(raw_spec.get("symbol"), str) and raw_spec["symbol"].strip() else None
+        aliases = (
+            [str(a).strip() for a in raw_spec["aliases"] if str(a).strip()]
+            if isinstance(raw_spec.get("aliases"), (list, tuple))
+            else ([sym] if sym else [])
+        )
+        if sym and not any(a.upper() == sym.upper() for a in aliases):
+            aliases.insert(0, sym)
+        return {
+            "network": spec_net or default_net,
+            "address": lower_addr,
+            "checksumAddress": checksum_addr,
+            "symbol": sym,
+            "aliases": aliases,
+            "decimals": decimals,
+            "explicitSymbol": bool(sym or aliases),
+        }
+    return {"invalid": True, "reason": "trusted_token must be a 0x address string or { address, symbol?, decimals? } dict."}
+
+
+def _collect_trusted_tokens_for_net_py(trusted_tokens: Any, norm_net: str | None) -> list[dict[str, Any]]:
+    if not trusted_tokens:
+        return []
+    out: list[dict[str, Any]] = []
+
+    def push_spec(item: Any, fallback_sym: str | None = None) -> None:
+        norm = _normalize_custom_token_descriptor_py(item, norm_net)
+        if not norm or norm.get("invalid") or norm.get("networkMismatch"):
+            return
+        if norm.get("network") and norm_net and norm["network"] != norm_net:
+            return
+        if not norm.get("symbol") and fallback_sym and not _EVM_ADDR_RE.match(fallback_sym) and not fallback_sym.startswith("eip155:"):
+            norm["symbol"] = fallback_sym
+            norm["aliases"] = [fallback_sym]
+            norm["explicitSymbol"] = True
+        out.append(norm)
+
+    if isinstance(trusted_tokens, (list, tuple)):
+        for it in trusted_tokens:
+            push_spec(it)
+        return out
+    if isinstance(trusted_tokens, dict):
+        if norm_net and norm_net in trusted_tokens:
+            nv = trusted_tokens[norm_net]
+            if isinstance(nv, (list, tuple)):
+                for it in nv:
+                    push_spec(it)
+            elif isinstance(nv, dict) and "address" not in nv and "tokenAddress" not in nv:
+                for k, v in nv.items():
+                    push_spec(v, str(k))
+            else:
+                push_spec(nv)
+        for k, v in trusted_tokens.items():
+            maybe_net = normalize_evm_network_id(str(k))
+            if maybe_net and maybe_net.startswith("eip155:"):
+                if maybe_net == norm_net and str(k) != norm_net:
+                    if isinstance(v, (list, tuple)):
+                        for it in v:
+                            push_spec(it)
+                    else:
+                        push_spec(v)
+                continue
+            push_spec(v, str(k))
+    return out
+
+
+def resolve_expected_evm_token(
+    *,
+    network: Any = None,
+    receipt_asset: Any = None,
+    trusted_token: Any = None,
+    trusted_token_address: str | None = None,
+    expected_asset: str | None = None,
+    trusted_tokens: Any = None,
+    allow_unpinned_erc20_asset: bool = False,
+) -> dict[str, Any]:
+    raw_net_str = str(network or "").strip()
+    norm_net = normalize_evm_network_id(raw_net_str)
+    raw_asset = str(receipt_asset if receipt_asset is not None else "").strip()
+    asset_caip19 = parse_caip19_erc20_asset(raw_asset)
+
+    if asset_caip19 is not None and norm_net and asset_caip19["network"] != norm_net:
+        return {
+            "ok": False,
+            "code": "asset_network_mismatch",
+            "trustState": "settlement_failed",
+            "checkSettlement": "failed_onchain_check",
+            "reason": f'Receipt CAIP-19 payment.asset "{raw_asset}" targets {asset_caip19["network"]}, which conflicts with payment.network "{norm_net}".',
+        }
+
+    has_tt = trusted_token is not None and trusted_token != ""
+    has_tta = trusted_token_address is not None and str(trusted_token_address).strip() != ""
+    resolved: dict[str, Any] | None = None
+
+    if has_tt or has_tta:
+        p_pin = _normalize_custom_token_descriptor_py(trusted_token, norm_net) if has_tt else None
+        a_pin = _normalize_custom_token_descriptor_py(str(trusted_token_address).strip(), norm_net) if has_tta else None
+        if p_pin and p_pin.get("invalid"):
+            return {"ok": False, "code": "invalid_options", "trustState": "error", "checkSettlement": None, "reason": p_pin["reason"]}
+        if a_pin and a_pin.get("invalid"):
+            return {"ok": False, "code": "invalid_options", "trustState": "error", "checkSettlement": None, "reason": a_pin["reason"]}
+        if p_pin and p_pin.get("networkMismatch"):
+            return {"ok": False, "code": "asset_network_mismatch", "trustState": "settlement_failed", "checkSettlement": "failed_onchain_check", "reason": p_pin["reason"]}
+        if p_pin and a_pin and p_pin["address"] != a_pin["address"]:
+            return {"ok": False, "code": "invalid_options", "trustState": "error", "checkSettlement": None, "reason": "Conflicting trusted_token and trusted_token_address."}
+        pin = p_pin or a_pin
+        assert pin is not None
+        if pin.get("network") and norm_net and pin["network"] != norm_net:
+            return {
+                "ok": False,
+                "code": "asset_network_mismatch",
+                "trustState": "settlement_failed",
+                "checkSettlement": "failed_onchain_check",
+                "reason": f'Pinned trusted_token network ({pin["network"]}) does not match receipt payment.network ({norm_net}).',
+            }
+        canon_match = find_canonical_evm_token(norm_net, pin["address"]) if norm_net else None
+        merged_sym = pin["symbol"] or (canon_match["symbol"] if canon_match else None)
+        merged_dec = pin["decimals"] if pin["decimals"] is not None else (canon_match["decimals"] if canon_match else None)
+        merged_aliases = list(pin["aliases"]) if pin["aliases"] else (list(canon_match["aliases"]) if canon_match else ([merged_sym] if merged_sym else []))
+        cand = {
+            "address": pin["address"],
+            "checksumAddress": canon_match["address"] if canon_match else pin["checksumAddress"],
+            "symbol": merged_sym,
+            "aliases": merged_aliases,
+            "decimals": merged_dec,
+            "source": "caller_pinned",
+        }
+        matches_rcpt = _match_token_spec_against_asset_py(cand, raw_asset, asset_caip19) or (
+            not pin["explicitSymbol"] and canon_match is None and raw_asset.upper() == "USDC"
+        )
+        if not matches_rcpt:
+            return {
+                "ok": False,
+                "code": "asset_mismatch",
+                "trustState": "settlement_failed",
+                "checkSettlement": "failed_onchain_check",
+                "reason": f'Receipt payment.asset "{raw_asset}" does not match pinned token contract ({cand["address"]}) on {norm_net or raw_net_str}.',
+            }
+        resolved = cand
+    else:
+        custom_list = _collect_trusted_tokens_for_net_py(trusted_tokens, norm_net)
+        canon_list = CANONICAL_STABLECOINS_BY_NETWORK.get(norm_net) if norm_net else None
+        if not norm_net or (not canon_list and not custom_list and not allow_unpinned_erc20_asset):
+            return {
+                "ok": False,
+                "code": "unsupported_network",
+                "trustState": "settlement_claimed_not_checked",
+                "checkSettlement": None,
+                "reason": f'No canonical stablecoin contracts registered for network "{raw_net_str}"; supply trusted_token or trusted_token_address.',
+            }
+        for ce in custom_list:
+            if _match_token_spec_against_asset_py(ce, raw_asset, asset_caip19):
+                resolved = {
+                    "address": ce["address"],
+                    "checksumAddress": ce["checksumAddress"],
+                    "symbol": ce["symbol"],
+                    "aliases": list(ce["aliases"]),
+                    "decimals": ce["decimals"],
+                    "source": "trusted_tokens",
+                }
+                break
+        if resolved is None and canon_list:
+            for entry in canon_list:
+                if _match_token_spec_against_asset_py(entry, raw_asset, asset_caip19):
+                    resolved = {
+                        "address": str(entry["address"]).lower(),
+                        "checksumAddress": str(entry["address"]),
+                        "symbol": entry["symbol"],
+                        "aliases": list(entry["aliases"]),
+                        "decimals": entry["decimals"],
+                        "eip3009": entry["eip3009"],
+                        "eip712Name": entry["eip712Name"],
+                        "eip712Version": entry["eip712Version"],
+                        "source": "canonical_registry",
+                    }
+                    break
+        if resolved is None:
+            if allow_unpinned_erc20_asset and (_EVM_ADDR_RE.match(raw_asset) or asset_caip19 is not None):
+                addr_raw = asset_caip19["rawAddress"] if asset_caip19 else raw_asset
+                resolved = {
+                    "address": addr_raw.lower(),
+                    "checksumAddress": addr_raw,
+                    "symbol": None,
+                    "aliases": [],
+                    "decimals": None,
+                    "source": "unpinned_erc20",
+                }
+            elif _EVM_ADDR_RE.match(raw_asset) or asset_caip19 is not None:
+                return {
+                    "ok": False,
+                    "code": "unpinned_erc20_asset",
+                    "trustState": "settlement_claimed_not_checked",
+                    "checkSettlement": None,
+                    "reason": f'Receipt payment.asset "{raw_asset}" is not in the canonical stablecoin registry for {norm_net} and no trusted_token was pinned.',
+                }
+            else:
+                return {
+                    "ok": False,
+                    "code": "unsupported_asset",
+                    "trustState": "settlement_claimed_not_checked",
+                    "checkSettlement": None,
+                    "reason": f'Unsupported payment.asset "{raw_asset}" on {norm_net or raw_net_str}; supply trusted_token to verify custom ERC-20 settlement.',
+                }
+
+    if expected_asset is not None and str(expected_asset).strip() != "":
+        want_exp = str(expected_asset).strip()
+        exp_c19 = parse_caip19_erc20_asset(want_exp)
+        if exp_c19 is not None and norm_net and exp_c19["network"] != norm_net:
+            return {
+                "ok": False,
+                "code": "asset_network_mismatch",
+                "trustState": "settlement_failed",
+                "checkSettlement": "failed_onchain_check",
+                "reason": f'expected_asset "{want_exp}" network ({exp_c19["network"]}) conflicts with {norm_net}.',
+            }
+        if not _match_token_spec_against_asset_py(resolved, want_exp, exp_c19):
+            return {
+                "ok": False,
+                "code": "asset_mismatch",
+                "trustState": "settlement_failed",
+                "checkSettlement": "failed_onchain_check",
+                "reason": f'Receipt payment.asset "{raw_asset}" ({resolved["address"]}) does not match expected_asset "{want_exp}".',
+            }
+
+    return {"ok": True, "network": norm_net or raw_net_str, "token": resolved}
+
+
+def match_erc20_settlement_logs(
+    logs: list[dict[str, Any]],
+    *,
+    token_address_lower: str,
+    token_display_address: str | None = None,
+    token_symbol: str | None = None,
+    token_decimals: int | None = None,
+    want_to_lower: str | None = None,
+    want_from_lower: str | None = None,
+    required_amount: int = 0,
+    allow_routed_settlement: bool = True,
+) -> dict[str, Any]:
+    parsed_logs: list[dict[str, Any]] = []
+    direct_matches: list[dict[str, Any]] = []
+    disp_tok = token_display_address or token_address_lower
+
+    for i, log in enumerate(logs):
+        if not isinstance(log, dict) or log.get("removed") is True:
+            continue
+        if str(log.get("address") or "").lower() != token_address_lower:
+            continue
+        topics = log.get("topics")
+        if not isinstance(topics, list) or len(topics) < 3:
+            continue
+        if str(topics[0] or "").lower() != ERC20_TRANSFER_TOPIC0:
+            continue
+        frm = _normalize_topic_addr20(topics[1])
+        to_a = _normalize_topic_addr20(topics[2])
+        if not frm or not to_a:
+            continue
+        raw_d = str(log.get("data")).strip() if log.get("data") and log.get("data") != "0x" else "0x0"
+        if not _HEX_ANY_RE.match(raw_d):
+            continue
+        val = int(raw_d, 16)
+        raw_li = log.get("logIndex")
+        if isinstance(raw_li, int) and not isinstance(raw_li, bool):
+            li = raw_li
+        elif isinstance(raw_li, str) and _HEX_ANY_RE.match(raw_li):
+            li = int(raw_li, 16)
+        else:
+            li = i
+        parsed_logs.append({"logIndex": li, "from": frm, "to": to_a, "value": val})
+        if val >= required_amount:
+            if (not want_to_lower or to_a == want_to_lower) and (not want_from_lower or frm == want_from_lower):
+                direct_matches.append({
+                    "logIndex": li,
+                    "token": disp_tok,
+                    "tokenAddress": token_address_lower,
+                    "tokenSymbol": token_symbol,
+                    "tokenDecimals": token_decimals,
+                    "from": frm,
+                    "to": to_a,
+                    "amountAtomic": str(val),
+                    "topology": "direct_transfer",
+                })
+
+    if direct_matches:
+        return {
+            "matched": True,
+            "topology": "direct_transfer",
+            "primary": direct_matches[0],
+            "allMatches": direct_matches,
+        }
+
+    if (
+        allow_routed_settlement
+        and want_from_lower
+        and want_to_lower
+        and want_from_lower != want_to_lower
+        and required_amount > 0
+        and len(parsed_logs) >= 2
+    ):
+        net_payer_out = 0
+        guaranteed_to_pay_to = 0
+        last_li = parsed_logs[-1]["logIndex"]
+        attr_by_addr: dict[str, int] = {}
+        unattr_by_addr: dict[str, int] = {}
+
+        for ev in parsed_logs:
+            val = ev["value"]
+            if ev["from"] == ev["to"] or val == 0:
+                continue
+            if ev["from"] == want_from_lower:
+                net_payer_out += val
+                if ev["to"] == want_to_lower:
+                    guaranteed_to_pay_to += val
+                    last_li = ev["logIndex"]
+                else:
+                    attr_by_addr[ev["to"]] = attr_by_addr.get(ev["to"], 0) + val
+                continue
+            if ev["to"] == want_from_lower:
+                net_payer_out = max(0, net_payer_out - val)
+            if ev["from"] == want_to_lower:
+                guaranteed_to_pay_to = max(0, guaranteed_to_pay_to - val)
+                continue
+
+            cur_attr = attr_by_addr.get(ev["from"], 0)
+            cur_unattr = unattr_by_addr.get(ev["from"], 0)
+            if ev["to"] == want_to_lower:
+                unattr_used = min(cur_unattr, val)
+                rem = val - unattr_used
+                attr_used = min(cur_attr, rem)
+                unattr_by_addr[ev["from"]] = cur_unattr - unattr_used
+                attr_by_addr[ev["from"]] = cur_attr - attr_used
+                if attr_used > 0:
+                    guaranteed_to_pay_to += attr_used
+                    last_li = ev["logIndex"]
+            else:
+                attr_used = min(cur_attr, val)
+                rem = val - attr_used
+                unattr_used = min(cur_unattr, rem)
+                attr_by_addr[ev["from"]] = cur_attr - attr_used
+                unattr_by_addr[ev["from"]] = cur_unattr - unattr_used
+                if ev["to"] != want_from_lower:
+                    if attr_used > 0:
+                        attr_by_addr[ev["to"]] = attr_by_addr.get(ev["to"], 0) + attr_used
+                    fwd_unattr = val - attr_used
+                    if fwd_unattr > 0:
+                        unattr_by_addr[ev["to"]] = unattr_by_addr.get(ev["to"], 0) + fwd_unattr
+
+        if net_payer_out >= required_amount and guaranteed_to_pay_to >= required_amount:
+            rm = {
+                "logIndex": last_li,
+                "token": disp_tok,
+                "tokenAddress": token_address_lower,
+                "tokenSymbol": token_symbol,
+                "tokenDecimals": token_decimals,
+                "from": want_from_lower,
+                "to": want_to_lower,
+                "amountAtomic": str(guaranteed_to_pay_to),
+                "netPayerDebitedAtomic": str(net_payer_out),
+                "topology": "routed_settlement",
+            }
+            return {"matched": True, "topology": "routed_settlement", "primary": rm, "allMatches": [rm]}
+
+    return {"matched": False, "topology": None, "primary": None, "allMatches": []}
+
+
 def verify_usdc_settlement_proof(
     *,
     settlement_proof: Any,
@@ -1743,6 +2260,11 @@ def verify_usdc_settlement_proof(
     expected_payer: str | None = None,
     min_amount_atomic: int | str = 0,
     expected_asset: str = "USDC",
+    trusted_token: Any = None,
+    trusted_token_address: str | None = None,
+    trusted_tokens: Any = None,
+    allow_unpinned_erc20_asset: bool = True,
+    allow_routed_settlement: bool = True,
     expected_transaction_hash: str | None = None,
     trusted_roots: Any = None,
     root_attestation: Any = None,
@@ -1778,18 +2300,21 @@ def verify_usdc_settlement_proof(
 
     eff_net = normalize_evm_network_id(network or settlement_proof.get("network"))
     if not eff_net:
-        return fail("missing_network", "network is required to verify USDC settlement proof.")
+        return fail("missing_network", "network is required to verify EVM settlement proof.")
 
     asset_str = str(expected_asset or "USDC").strip()
-    if asset_str.upper() == "USDC":
-        token_addr = CANONICAL_USDC_BY_NETWORK.get(eff_net)
-        if not token_addr:
-            return fail("unsupported_network", f"No canonical USDC contract registered for network '{eff_net}'.")
-    elif _EVM_ADDR_RE.match(asset_str):
-        token_addr = asset_str
-    else:
-        return fail("unsupported_asset", f"Unsupported asset '{asset_str}'.")
-    want_token_lower = token_addr.lower()
+    tok_res = resolve_expected_evm_token(
+        network=eff_net,
+        receipt_asset=asset_str,
+        trusted_token=trusted_token,
+        trusted_token_address=trusted_token_address,
+        trusted_tokens=trusted_tokens,
+        allow_unpinned_erc20_asset=allow_unpinned_erc20_asset,
+    )
+    if not tok_res["ok"]:
+        return fail(tok_res["code"], tok_res["reason"])
+    token_addr = tok_res["token"]["checksumAddress"] or tok_res["token"]["address"]
+    want_token_lower = tok_res["token"]["address"]
 
     try:
         req_amt = _parse_uint256(min_amount_atomic, "min_amount_atomic")
@@ -1870,35 +2395,19 @@ def verify_usdc_settlement_proof(
             transactionIndex=evm_res["transactionIndex"],
         )
 
-    matched: list[dict[str, Any]] = []
-    for log in evm_res["receipt"]["logs"]:
-        if log["address"] != want_token_lower:
-            continue
-        topics = log["topics"]
-        if len(topics) != 3 or topics[0] != ERC20_TRANSFER_TOPIC0:
-            continue
-        frm = _normalize_topic_address(topics[1])
-        to_a = _normalize_topic_address(topics[2])
-        if not frm or not to_a:
-            continue
-        if len(log["data"]) != 66:
-            continue
-        amt = int(log["data"], 16)
-        if want_to and to_a != want_to:
-            continue
-        if want_payer and frm != want_payer:
-            continue
-        if amt < req_amt:
-            continue
-        matched.append({
-            "logIndex": log["logIndex"],
-            "token": token_addr,
-            "from": frm,
-            "to": to_a,
-            "amountAtomic": str(amt),
-        })
+    log_match = match_erc20_settlement_logs(
+        evm_res["receipt"]["logs"],
+        token_address_lower=want_token_lower,
+        token_display_address=token_addr,
+        token_symbol=tok_res["token"].get("symbol"),
+        token_decimals=tok_res["token"].get("decimals"),
+        want_to_lower=want_to,
+        want_from_lower=want_payer,
+        required_amount=req_amt,
+        allow_routed_settlement=allow_routed_settlement,
+    )
 
-    if not matched:
+    if not log_match["matched"]:
         return fail(
             "matching_transfer_not_found",
             f"Receipt at index {evm_res['transactionIndex']} succeeded, but emitted no Transfer >= {req_amt} on {token_addr}.",
@@ -1907,11 +2416,13 @@ def verify_usdc_settlement_proof(
             transactionIndex=evm_res["transactionIndex"],
         )
 
+    primary = log_match["primary"]
+    sym_lbl = tok_res["token"].get("symbol") or asset_str
     return {
         "ok": True,
         "verified": True,
         "code": "verified_settled",
-        "reason": f"Verified on-chain {asset_str} Transfer ({matched[0]['amountAtomic']} atomic units to {matched[0]['to']}) via MPT receipt proof at txIndex={evm_res['transactionIndex']}.",
+        "reason": f"Verified on-chain {sym_lbl} {'routed settlement' if log_match['topology'] == 'routed_settlement' else 'Transfer'} ({primary['amountAtomic']} atomic units to {primary['to']}) via MPT receipt proof at txIndex={evm_res['transactionIndex']}.",
         "network": eff_net,
         "blockNumber": bn_str,
         "blockHash": bh_str,
@@ -1919,9 +2430,13 @@ def verify_usdc_settlement_proof(
         "transactionIndex": evm_res["transactionIndex"],
         "rootAnchored": root_anchored,
         "anchorSource": anchor_source,
-        "matchedTransfer": matched[0],
-        "allMatchedTransfers": matched,
+        "settlementTopology": log_match["topology"],
+        "matchedTransfer": primary,
+        "allMatchedTransfers": log_match["allMatches"],
     }
+
+
+verify_erc20_settlement_proof = verify_usdc_settlement_proof
 
 
 def evaluate_receipt_offline_proofs(
@@ -1935,6 +2450,12 @@ def evaluate_receipt_offline_proofs(
     allowed_finality_tiers: list[str] | tuple[str, ...] | set[str] | None = None,
     expected_pay_to: str | None = None,
     expected_payer: str | None = None,
+    trusted_token: Any = None,
+    trusted_token_address: str | None = None,
+    expected_asset: str | None = None,
+    trusted_tokens: Any = None,
+    allow_unpinned_erc20_asset: bool = False,
+    allow_routed_settlement: bool = True,
     now: float | datetime | str | None = None,
 ) -> dict[str, Any]:
     p = receipt["payload"]
@@ -2045,6 +2566,28 @@ def evaluate_receipt_offline_proofs(
         rcpt_payer = expected_payer or p["payment"].get("payer")
         rcpt_tx = p["payment"]["settlement"].get("transactionHash")
 
+        if expected_asset is not None and str(expected_asset).strip() != "":
+            pre_tok = resolve_expected_evm_token(
+                network=p["payment"]["network"],
+                receipt_asset=p["payment"]["asset"],
+                trusted_token=trusted_token,
+                trusted_token_address=trusted_token_address,
+                expected_asset=expected_asset,
+                trusted_tokens=trusted_tokens,
+                allow_unpinned_erc20_asset=allow_unpinned_erc20_asset,
+            )
+            if not pre_tok["ok"]:
+                if pre_tok["trustState"] == "error":
+                    return {"outcome": "fail", "trustState": "error", "summary": pre_tok["reason"]}
+                if pre_tok["trustState"] == "settlement_failed":
+                    return {
+                        "outcome": "fail",
+                        "trustState": "settlement_failed",
+                        "checkSettlement": "failed_onchain_check",
+                        "checkProof": "invalid",
+                        "summary": pre_tok["reason"],
+                    }
+
         structural = verify_usdc_settlement_proof(
             settlement_proof=settlement_proof,
             network=p["payment"]["network"],
@@ -2052,6 +2595,11 @@ def evaluate_receipt_offline_proofs(
             expected_payer=rcpt_payer,
             min_amount_atomic=p["payment"]["amountAtomic"],
             expected_asset=p["payment"]["asset"],
+            trusted_token=trusted_token,
+            trusted_token_address=trusted_token_address,
+            trusted_tokens=trusted_tokens,
+            allow_unpinned_erc20_asset=allow_unpinned_erc20_asset,
+            allow_routed_settlement=allow_routed_settlement,
             expected_transaction_hash=rcpt_tx,
             trusted_roots=trusted_roots,
             verified_root_attestation=verified_att if (verified_att and verified_att.get("ok")) else None,
@@ -2059,6 +2607,22 @@ def evaluate_receipt_offline_proofs(
             now=now,
         )
         if not structural["ok"]:
+            if structural["code"] == "invalid_options":
+                return {"outcome": "fail", "trustState": "error", "summary": structural["reason"]}
+            if structural["code"] in ("unpinned_erc20_asset", "unsupported_network", "unsupported_asset"):
+                return {
+                    "outcome": "unanchored_settlement_proof",
+                    "checkProof": "verified" if claim_verified else "provided",
+                    "summary": structural["reason"],
+                }
+            if structural["code"] in ("asset_mismatch", "asset_network_mismatch"):
+                return {
+                    "outcome": "fail",
+                    "trustState": "settlement_failed",
+                    "checkSettlement": "failed_onchain_check",
+                    "checkProof": "invalid",
+                    "summary": structural["reason"],
+                }
             if structural["code"] == "tx_reverted":
                 return {
                     "outcome": "fail",
@@ -2441,7 +3005,12 @@ def verify_wallet_tx_receipt(
     *,
     expected_pay_to: str | None = None,
     expected_payer: str | None = None,
+    trusted_token: Any = None,
     trusted_token_address: str | None = None,
+    expected_asset: str | None = None,
+    trusted_tokens: Any = None,
+    allow_unpinned_erc20_asset: bool = False,
+    allow_routed_settlement: bool = True,
     min_confirmations: int | str | None = None,
     latest_block_number: int | str | None = None,
 ) -> dict[str, Any]:
@@ -2530,29 +3099,18 @@ def verify_wallet_tx_receipt(
                 )
 
     norm_net = normalize_evm_network_id(str(payment.get("network") or ""))
-    if trusted_token_address is not None and str(trusted_token_address).strip() != "":
-        ctok = str(trusted_token_address).strip()
-        if not _EVM_ADDR_RE.match(ctok):
-            return fail("error", None, "trusted_token_address must be a 0x-prefixed 20-byte EVM hex address.", "invalid_options")
-        expected_token = ctok.lower()
-    elif norm_net and norm_net in CANONICAL_USDC_BY_NETWORK:
-        expected_token = CANONICAL_USDC_BY_NETWORK[norm_net].lower()
-    else:
-        return fail(
-            "settlement_claimed_not_checked",
-            None,
-            f'No canonical USDC contract registered for network "{payment.get("network")}"; supply trusted_token_address to verify custom network settlement.',
-            "unsupported_network",
-        )
-
-    raw_asset = str(payment.get("asset") or "").strip()
-    if raw_asset.upper() != "USDC" and raw_asset.lower() != expected_token:
-        return fail(
-            "settlement_failed",
-            "failed_onchain_check",
-            f'Receipt payment.asset "{raw_asset}" does not match expected token contract ({expected_token}) on {norm_net or payment.get("network")}.',
-            "asset_mismatch",
-        )
+    tok_res = resolve_expected_evm_token(
+        network=payment.get("network"),
+        receipt_asset=payment.get("asset"),
+        trusted_token=trusted_token,
+        trusted_token_address=trusted_token_address,
+        expected_asset=expected_asset,
+        trusted_tokens=trusted_tokens,
+        allow_unpinned_erc20_asset=allow_unpinned_erc20_asset,
+    )
+    if not tok_res["ok"]:
+        return fail(tok_res["trustState"], tok_res["checkSettlement"], tok_res["reason"], tok_res["code"])
+    expected_token = tok_res["token"]["address"]
 
     amount_str = str(payment.get("amountAtomic") if payment.get("amountAtomic") is not None else "").strip()
     if not re.match(r"^[0-9]+$", amount_str):
@@ -2596,33 +3154,21 @@ def verify_wallet_tx_receipt(
     if not isinstance(logs, list):
         return fail("error", None, "trusted_tx_receipt.logs must be a list of EVM log dicts.", "invalid_tx_receipt")
 
-    for log in logs:
-        if not isinstance(log, dict):
-            continue
-        if str(log.get("address") or "").lower() != expected_token:
-            continue
-        if log.get("removed") is True:
-            continue
-        topics = log.get("topics")
-        if not isinstance(topics, list) or len(topics) < 3:
-            continue
-        if str(topics[0] or "").lower() != ERC20_TRANSFER_TOPIC0:
-            continue
-        from_addr = _normalize_topic_addr20(topics[1])
-        to_addr = _normalize_topic_addr20(topics[2])
-        if not from_addr or not to_addr:
-            continue
-        raw_data = str(log.get("data")).strip() if log.get("data") and log.get("data") != "0x" else "0x0"
-        if not re.match(r"^0x[0-9a-fA-F]+$", raw_data):
-            continue
-        value = int(raw_data, 16)
-        if value < required_amount:
-            continue
-        if to_addr != want_to:
-            continue
-        if want_from and from_addr != want_from:
-            continue
+    log_match = match_erc20_settlement_logs(
+        logs,
+        token_address_lower=expected_token,
+        token_display_address=tok_res["token"].get("checksumAddress") or expected_token,
+        token_symbol=tok_res["token"].get("symbol"),
+        token_decimals=tok_res["token"].get("decimals"),
+        want_to_lower=want_to,
+        want_from_lower=want_from,
+        required_amount=required_amount,
+        allow_routed_settlement=allow_routed_settlement,
+    )
 
+    if log_match["matched"]:
+        primary = log_match["primary"]
+        sym_lbl = f" ({tok_res['token']['symbol']})" if tok_res["token"].get("symbol") else ""
         return {
             "ok": True,
             "verified": True,
@@ -2633,13 +3179,17 @@ def verify_wallet_tx_receipt(
             "network": norm_net or str(payment.get("network")),
             "transactionHash": want_tx_hash,
             "confirmations": confirmations,
+            "settlementTopology": log_match["topology"],
             "matchedTransfer": {
                 "tokenAddress": expected_token,
-                "from": from_addr,
-                "to": to_addr,
-                "amountAtomic": str(value),
+                "tokenSymbol": tok_res["token"].get("symbol"),
+                "tokenDecimals": tok_res["token"].get("decimals"),
+                "from": primary["from"],
+                "to": primary["to"],
+                "amountAtomic": primary["amountAtomic"],
+                "topology": log_match["topology"],
             },
-            "summary": f"Transaction {want_tx_hash} on {norm_net or payment.get('network')} transferred {value} atomic units to {to_addr}.",
+            "summary": f"Transaction {want_tx_hash} on {norm_net or payment.get('network')} settled {primary['amountAtomic']} atomic units{sym_lbl} to {primary['to']} ({log_match['topology']}).",
         }
 
     return fail(

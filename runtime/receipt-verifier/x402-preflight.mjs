@@ -11,6 +11,7 @@ import https from 'node:https';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { getSupportedNetworkConfig, SUPPORTED_SETTLEMENT_CAIP2_NETWORKS, EVM_ADDRESS_RE } from './onchain-settlement.mjs';
+import { findCanonicalEvmToken } from '../../standards/receipts/v0/src/proofs.mjs';
 
 const MAX_URL_LENGTH = 2048;
 const DNS_TIMEOUT_MS = 4000;
@@ -698,39 +699,63 @@ export async function runX402Preflight(validatedTarget, {
 
   const rawAsset = String(chosen.asset || '');
   let canonicalUsdc = false;
+  let canonicalStablecoin = false;
+  let tokenMeta = null;
   if (netCfg) {
-    if (rawAsset.toLowerCase() === netCfg.usdcAddress.toLowerCase()) {
+    tokenMeta = findCanonicalEvmToken(netCfg.caip2, rawAsset);
+    if (tokenMeta && tokenMeta.symbol === 'USDC') {
       canonicalUsdc = true;
+      canonicalStablecoin = true;
       checks.canonicalUsdcAsset = 'pass';
+      checks.canonicalStablecoinAsset = 'pass';
+    } else if (tokenMeta) {
+      canonicalUsdc = false;
+      canonicalStablecoin = true;
+      checks.canonicalUsdcAsset = 'canonical_alt_stablecoin';
+      checks.canonicalStablecoinAsset = 'pass';
     } else {
       checks.canonicalUsdcAsset = 'fail';
+      checks.canonicalStablecoinAsset = 'fail';
       findings.push({
         code: 'non_canonical_usdc_asset',
         severity: 'high',
-        message: `Seller requested non-canonical token "${rawAsset}" instead of Circle USDC (${netCfg.usdcAddress}) on ${netCfg.caip2}.`
+        message: `Seller requested unrecognized ERC-20 token "${rawAsset}" not in canonical stablecoin registry on ${netCfg.caip2}.`
       });
     }
 
     const extraName = chosen.extra && typeof chosen.extra === 'object' ? chosen.extra.name : undefined;
     const extraVer = chosen.extra && typeof chosen.extra === 'object' ? chosen.extra.version : undefined;
-    if (extraName !== undefined) {
-      if (String(extraName) === netCfg.eip712Name && (extraVer === undefined || String(extraVer) === '2')) {
-        checks.eip712Domain = 'pass';
+    if (!tokenMeta || tokenMeta.eip3009) {
+      const wantName = tokenMeta && tokenMeta.eip712Name ? tokenMeta.eip712Name : netCfg.eip712Name;
+      const wantVer = tokenMeta && tokenMeta.eip712Version ? tokenMeta.eip712Version : '2';
+      if (extraName !== undefined) {
+        if (String(extraName) === wantName && (extraVer === undefined || String(extraVer) === wantVer)) {
+          checks.eip712Domain = 'pass';
+        } else {
+          checks.eip712Domain = 'fail';
+          findings.push({
+            code: 'eip712_domain_mismatch',
+            severity: 'high',
+            message: `EIP-712 extra domain (${JSON.stringify({ name: extraName, version: extraVer })}) does not match canonical ${tokenMeta ? tokenMeta.symbol : 'USDC'} (${wantName} v${wantVer}).`
+          });
+        }
       } else {
-        checks.eip712Domain = 'fail';
+        checks.eip712Domain = 'warn';
         findings.push({
-          code: 'eip712_domain_mismatch',
-          severity: 'high',
-          message: `EIP-712 extra domain (${JSON.stringify({ name: extraName, version: extraVer })}) does not match canonical USDC (${netCfg.eip712Name} v2).`
+          code: 'missing_eip712_extra',
+          severity: 'medium',
+          message: 'Quote omitted extra.name/version EIP-712 domain hints; EIP-3009 signing may fail on strict clients.'
         });
       }
-    } else {
-      checks.eip712Domain = 'warn';
+    } else if (extraName !== undefined && tokenMeta.eip712Name && String(extraName) !== tokenMeta.eip712Name) {
+      checks.eip712Domain = 'fail';
       findings.push({
-        code: 'missing_eip712_extra',
-        severity: 'medium',
-        message: 'Quote omitted extra.name/version EIP-712 domain hints; EIP-3009 signing may fail on strict clients.'
+        code: 'eip712_domain_mismatch',
+        severity: 'high',
+        message: `EIP-712 extra domain (${JSON.stringify({ name: extraName, version: extraVer })}) does not match canonical ${tokenMeta.symbol} (${tokenMeta.eip712Name}).`
       });
+    } else {
+      checks.eip712Domain = 'not_required_non_eip3009';
     }
   }
 
@@ -764,6 +789,12 @@ export async function runX402Preflight(validatedTarget, {
     checks.manifestConsistency = 'not_published';
   }
 
+  const assetDecimals = tokenMeta ? tokenMeta.decimals : 6;
+  const assetSymbol = tokenMeta ? tokenMeta.symbol : 'USDC';
+  const unitScale = 10n ** BigInt(assetDecimals);
+  const decimalBombCeiling = 1_000_000n * unitScale;
+  const highSingleCallThreshold = 100n * unitScale;
+
   const rawAmount = String(chosen.maxAmountRequired ?? chosen.amount ?? '');
   let parsedAmount = null;
   if (!DEC_UINT_RE.test(rawAmount)) {
@@ -780,17 +811,18 @@ export async function runX402Preflight(validatedTarget, {
         severity: 'medium',
         message: 'Seller returned HTTP 402 with maxAmountRequired = 0.'
       });
-    } else if (parsedAmount >= DECIMAL_BOMB_THRESHOLD_6DEC) {
+    } else if (parsedAmount >= decimalBombCeiling) {
       findings.push({
         code: 'decimal_scale_bomb',
         severity: 'high',
-        message: `Quoted price (${rawAmount} atomic) exceeds $1,000,000 on 6-decimal USDC; likely 18-decimal ERC-20 quote bomb.`
+        message: `Quoted price (${rawAmount} atomic) exceeds $1,000,000 on ${assetDecimals}-decimal ${assetSymbol}; likely decimal-mismatch quote bomb.`
       });
-    } else if (parsedAmount > HIGH_SINGLE_CALL_USDC_ATOMIC) {
+    } else if (parsedAmount > highSingleCallThreshold) {
+      const approxUnits = Number(parsedAmount) / Number(unitScale);
       findings.push({
         code: 'unusually_high_price',
         severity: 'medium',
-        message: `Quoted price (${rawAmount} atomic = $${(Number(parsedAmount) / 1e6).toFixed(2)} USDC) exceeds $100 for a single call.`
+        message: `Quoted price (${rawAmount} atomic = ${approxUnits.toFixed(2)} ${assetSymbol}) exceeds 100 ${assetSymbol} for a single call.`
       });
     }
     if (maxBudgetAtomic !== null) {
@@ -879,6 +911,9 @@ export async function runX402Preflight(validatedTarget, {
       rawNetwork,
       asset: rawAsset,
       canonicalUsdc,
+      canonicalStablecoin,
+      assetSymbol: tokenMeta ? tokenMeta.symbol : null,
+      assetDecimals: tokenMeta ? tokenMeta.decimals : 6,
       payTo: rawPayTo,
       amountAtomic: parsedAmount !== null ? parsedAmount.toString() : rawAmount,
       maxTimeoutSeconds: Number(chosen.maxTimeoutSeconds) || null

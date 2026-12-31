@@ -34,7 +34,7 @@ export const MAX_MCP_BATCH_TOOL_CALLS = 8;
 export const REMOTE_MCP_SERVER_INFO = Object.freeze({
   name: 'io.github.k-luecke/paxiom-receipts',
   title: 'Paxiom Receipts MCP',
-  version: '0.9.10'
+  version: '0.10.0'
 });
 
 const TRUST_STATE_ENUM = [
@@ -1034,6 +1034,17 @@ export function handleRemoteMcpMessage(msg, env = {}, onMcpEvent = null, runtime
         if (typeof args.expectedPayTo === 'string' && args.expectedPayTo.trim()) {
           opts.expectedPayTo = args.expectedPayTo;
         }
+        if (typeof args.expectedPayer === 'string' && args.expectedPayer.trim()) {
+          opts.expectedPayer = args.expectedPayer;
+        }
+        if (args.trustedTxReceipt !== undefined) opts.trustedTxReceipt = args.trustedTxReceipt;
+        if (args.trustedToken !== undefined) opts.trustedToken = args.trustedToken;
+        if (typeof args.trustedTokenAddress === 'string' && args.trustedTokenAddress.trim()) opts.trustedTokenAddress = args.trustedTokenAddress;
+        if (typeof args.expectedAsset === 'string' && args.expectedAsset.trim()) opts.expectedAsset = args.expectedAsset;
+        if (args.trustedTokens !== undefined) opts.trustedTokens = args.trustedTokens;
+        if (args.allowRoutedSettlement !== undefined) opts.allowRoutedSettlement = Boolean(args.allowRoutedSettlement);
+        if (args.minConfirmations !== undefined) opts.minConfirmations = args.minConfirmations;
+        if (args.latestBlockNumber !== undefined) opts.latestBlockNumber = args.latestBlockNumber;
         if (Array.isArray(args.trustedVerifierPublicKeys)) {
           opts.trustedVerifierPublicKeys = args.trustedVerifierPublicKeys;
         } else if (Array.isArray(args.trustedPaxiomPublicKeys)) {

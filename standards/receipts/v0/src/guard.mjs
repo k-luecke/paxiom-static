@@ -25,6 +25,11 @@ import {
   decodeFlexibleBase64JsonObject
 } from './bytes.mjs';
 import { normalizePayToId } from './schema.mjs';
+import {
+  findCanonicalEvmToken,
+  parseCaip19Erc20Asset,
+  resolveExpectedEvmToken
+} from './proofs.mjs';
 
 const STANDARD_RECEIPT_HEADER_NAME = 'payment-receipt';
 const RECEIPT_HEADER_NAME = 'x-paxiom-receipt';
@@ -311,7 +316,8 @@ function parseMppWwwAuthenticateChallenges(rawWwwAuth, fallbackAttestationToken 
         atomicVal = s;
       } else if (/^[0-9]+\.[0-9]+$/.test(s)) {
         const [whole, frac] = s.split('.');
-        const decimals = String(rawAsset || '').toUpperCase() === 'USD' ? 2 : 6;
+        const canonTok = netNormalized && rawAsset ? findCanonicalEvmToken(netNormalized, String(rawAsset)) : null;
+        const decimals = String(rawAsset || '').toUpperCase() === 'USD' ? 2 : (canonTok ? canonTok.decimals : 6);
         const paddedFrac = frac.slice(0, decimals).padEnd(decimals, '0');
         atomicVal = (BigInt(whole) * (10n ** BigInt(decimals)) + BigInt(paddedFrac)).toString();
       }
@@ -715,8 +721,35 @@ function evaluateCandidateAgainstPolicy(candidate, origin, policy, caps, nowSec)
   }
 
   if (Array.isArray(policy.allowedAssets) && policy.allowedAssets.length > 0) {
-    const normAssets = new Set(policy.allowedAssets.map((a) => normalizePayToId(String(a))));
-    if (!candidate.asset || !normAssets.has(normalizePayToId(candidate.asset))) {
+    const expandedAllowed = new Set();
+    for (const rawAllowed of policy.allowedAssets) {
+      const aStr = String(rawAllowed || '').trim();
+      if (!aStr) continue;
+      expandedAllowed.add(normalizePayToId(aStr));
+      expandedAllowed.add(aStr.toUpperCase());
+      const c19 = parseCaip19Erc20Asset(aStr);
+      if (c19 && (!candidate.network || c19.network === candidate.network)) {
+        expandedAllowed.add(c19.address);
+      }
+      if (candidate.network) {
+        const canon = findCanonicalEvmToken(candidate.network, aStr);
+        if (canon) {
+          expandedAllowed.add(canon.address.toLowerCase());
+          expandedAllowed.add(canon.symbol.toUpperCase());
+          for (const al of canon.aliases) expandedAllowed.add(String(al).toUpperCase());
+        }
+      }
+    }
+    const candRaw = candidate.asset ? String(candidate.asset).trim() : '';
+    const candC19 = parseCaip19Erc20Asset(candRaw);
+    const candNorm = candC19
+      ? (candidate.network && candC19.network !== candidate.network ? '__caip19_net_mismatch__' : candC19.address)
+      : normalizePayToId(candRaw);
+    const candMatched = Boolean(
+      candRaw &&
+      (expandedAllowed.has(candNorm) || (!EVM_ADDRESS_RE.test(candRaw) && !candC19 && expandedAllowed.has(candRaw.toUpperCase())))
+    );
+    if (!candMatched) {
       return {
         ok: false,
         code: 'asset_not_allowed',
@@ -758,14 +791,34 @@ function evaluateCandidateAgainstPolicy(candidate, origin, policy, caps, nowSec)
     }
   }
 
+  let tokenDecimals = 6;
+  if (typeof policy.tokenDecimals === 'number' && Number.isInteger(policy.tokenDecimals) && policy.tokenDecimals >= 0 && policy.tokenDecimals <= 36) {
+    tokenDecimals = policy.tokenDecimals;
+  } else if (candidate.asset) {
+    if (String(candidate.asset).trim().toUpperCase() === 'USD') {
+      tokenDecimals = 2;
+    } else {
+      const resolvedTok = resolveExpectedEvmToken({
+        network: candidate.network,
+        receiptAsset: candidate.asset,
+        trustedToken: policy.trustedToken,
+        trustedTokens: policy.trustedTokens
+      });
+      if (resolvedTok.ok && Number.isInteger(resolvedTok.token.decimals)) {
+        tokenDecimals = resolvedTok.token.decimals;
+      }
+    }
+  }
+  const decimalBombCeiling = 1_000_000n * (10n ** BigInt(tokenDecimals));
+
   if (
     policy.allowDecimalScaleBomb !== true &&
-    candidate.amountAtomic >= DECIMAL_BOMB_THRESHOLD_6DEC
+    candidate.amountAtomic >= decimalBombCeiling
   ) {
     return {
       ok: false,
       code: 'decimal_scale_bomb',
-      reason: `Requested amount (${candidate.amountAtomic}) meets/exceeds 6-decimal USDC safety ceiling (${DECIMAL_BOMB_THRESHOLD_6DEC}); likely 18-decimal quote bomb.`
+      reason: `Requested amount (${candidate.amountAtomic}) meets/exceeds ${tokenDecimals}-decimal token safety ceiling (${decimalBombCeiling}); likely decimal-mismatch quote bomb.`
     };
   }
 
@@ -1183,13 +1236,30 @@ function verifyPaymentBinding(receipt, expectedChallenge) {
   if (expectedChallenge.asset && pay.asset) {
     const wantAsset = String(expectedChallenge.asset).trim();
     const gotAsset = String(pay.asset).trim();
-    if (EVM_ADDRESS_RE.test(wantAsset) && EVM_ADDRESS_RE.test(gotAsset)) {
-      if (wantAsset.toLowerCase() !== gotAsset.toLowerCase()) {
+    const effNet = normalizeCaip2NetworkId(expectedChallenge.network || pay.network);
+    const wantC19 = parseCaip19Erc20Asset(wantAsset);
+    const gotC19 = parseCaip19Erc20Asset(gotAsset);
+    const wantCanon = effNet ? findCanonicalEvmToken(effNet, wantAsset) : null;
+    const gotCanon = effNet ? findCanonicalEvmToken(effNet, gotAsset) : null;
+    const wantAddr = wantC19 ? wantC19.address : (EVM_ADDRESS_RE.test(wantAsset) ? wantAsset.toLowerCase() : (wantCanon ? wantCanon.address.toLowerCase() : null));
+    const gotAddr = gotC19 ? gotC19.address : (EVM_ADDRESS_RE.test(gotAsset) ? gotAsset.toLowerCase() : (gotCanon ? gotCanon.address.toLowerCase() : null));
+    if (wantAddr && gotAddr) {
+      if (wantAddr !== gotAddr) {
         return {
           ok: false,
           reason: `Receipt payment.asset (${pay.asset}) does not match expected challenge asset (${expectedChallenge.asset}).`
         };
       }
+    } else if ((wantAddr && !gotAddr) || (!wantAddr && gotAddr)) {
+      return {
+        ok: false,
+        reason: `Receipt payment.asset (${pay.asset}) cannot be reconciled with expected challenge asset (${expectedChallenge.asset}).`
+      };
+    } else if (wantAsset.toUpperCase() !== gotAsset.toUpperCase()) {
+      return {
+        ok: false,
+        reason: `Receipt payment.asset (${pay.asset}) does not match expected challenge asset (${expectedChallenge.asset}).`
+      };
     }
   }
 

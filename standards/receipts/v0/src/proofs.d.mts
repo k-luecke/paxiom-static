@@ -13,6 +13,71 @@ export type RootFinalityTier =
 export const ALLOWED_FINALITY_TIERS: readonly RootFinalityTier[];
 export const CANONICAL_USDC_BY_NETWORK: Readonly<Record<string, string>>;
 
+export interface CanonicalStablecoinEntry {
+  readonly symbol: string;
+  readonly aliases: readonly string[];
+  readonly address: string;
+  readonly decimals: number;
+  readonly eip3009: boolean;
+  readonly eip712Name: string | null;
+  readonly eip712Version: string | null;
+}
+
+export const CANONICAL_STABLECOINS_BY_NETWORK: Readonly<Record<string, readonly CanonicalStablecoinEntry[]>>;
+
+export interface TrustedEvmTokenSpec {
+  address: string;
+  symbol?: string;
+  aliases?: readonly string[];
+  decimals?: number;
+  network?: string;
+}
+
+export type TrustedEvmTokenInput = string | TrustedEvmTokenSpec;
+export type TrustedEvmTokensRegistry =
+  | readonly TrustedEvmTokenInput[]
+  | Record<string, TrustedEvmTokenInput | readonly TrustedEvmTokenInput[] | Record<string, TrustedEvmTokenInput>>;
+
+export interface ParsedCaip19Erc20Asset {
+  network: string;
+  chainId: string;
+  address: string;
+  rawAddress: string;
+}
+
+export function parseCaip19Erc20Asset(rawAsset: string): ParsedCaip19Erc20Asset | null;
+export function findCanonicalEvmToken(network: string, assetOrAddress: string): CanonicalStablecoinEntry | null;
+
+export interface ResolvedEvmTokenResult {
+  ok: boolean;
+  code?: string;
+  trustState?: string;
+  checkSettlement?: string | null;
+  reason?: string;
+  network?: string;
+  token?: {
+    address: string;
+    checksumAddress: string;
+    symbol: string | null;
+    aliases: string[];
+    decimals: number | null;
+    eip3009?: boolean;
+    eip712Name?: string | null;
+    eip712Version?: string | null;
+    source: 'caller_pinned' | 'trusted_tokens' | 'canonical_registry' | 'unpinned_erc20';
+  };
+}
+
+export function resolveExpectedEvmToken(options: {
+  network?: string | null;
+  receiptAsset?: string | null;
+  trustedToken?: TrustedEvmTokenInput | null;
+  trustedTokenAddress?: string | null;
+  expectedAsset?: string | null;
+  trustedTokens?: TrustedEvmTokensRegistry | null;
+  allowUnpinnedErc20Asset?: boolean;
+}): ResolvedEvmTokenResult;
+
 export type RlpInput = Uint8Array | ArrayBufferView | ArrayBuffer | bigint | number | readonly RlpInput[];
 export type RlpDecoded = Uint8Array | RlpDecoded[];
 export type FlexibleBytesInput = Uint8Array | ArrayBufferView | ArrayBuffer | string;
@@ -315,13 +380,39 @@ export interface ClaimProofEnvelope {
   allowUnanchoredRoot?: boolean;
 }
 
+export type SettlementTopology = 'direct_transfer' | 'routed_settlement';
+
 export interface MatchedErc20Transfer {
   logIndex: number;
   token: string;
+  tokenAddress?: string;
+  tokenSymbol?: string | null;
+  tokenDecimals?: number | null;
   from: string;
   to: string;
   amountAtomic: string;
+  netPayerDebitedAtomic?: string;
+  topology?: SettlementTopology;
 }
+
+export function matchErc20SettlementLogs(
+  logs: readonly EvmTransactionReceiptLogLike[] | readonly DecodedEvmLog[],
+  options?: {
+    tokenAddressLower: string;
+    tokenDisplayAddress?: string;
+    tokenSymbol?: string | null;
+    tokenDecimals?: number | null;
+    wantToLower?: string | null;
+    wantFromLower?: string | null;
+    requiredAmount?: bigint;
+    allowRoutedSettlement?: boolean;
+  }
+): {
+  matched: boolean;
+  topology: SettlementTopology | null;
+  primary: MatchedErc20Transfer | null;
+  allMatches: MatchedErc20Transfer[];
+};
 
 export interface UsdcSettlementVerifyResult {
   ok: boolean;
@@ -346,11 +437,18 @@ export function verifyUsdcSettlementProofSync(options: {
   expectedPayer?: string;
   minAmountAtomic?: FlexibleUint256Input;
   expectedAsset?: string;
+  trustedToken?: TrustedEvmTokenInput | null;
+  trustedTokenAddress?: string | null;
+  trustedTokens?: TrustedEvmTokensRegistry | null;
+  allowUnpinnedErc20Asset?: boolean;
+  allowRoutedSettlement?: boolean;
   expectedTransactionHash?: string;
   trustedRoots?: TrustedRootsInput | null;
   verifiedRootAttestation?: { ok: boolean; payload: PaxiomRootAttestationPayload } | null;
   allowUnanchoredRoot?: boolean;
 }): UsdcSettlementVerifyResult;
+
+export const verifyErc20SettlementProofSync: typeof verifyUsdcSettlementProofSync;
 
 export function verifyUsdcSettlementProof(options: {
   settlementProof: EvmReceiptTrieProof;
@@ -359,6 +457,11 @@ export function verifyUsdcSettlementProof(options: {
   expectedPayer?: string;
   minAmountAtomic?: FlexibleUint256Input;
   expectedAsset?: string;
+  trustedToken?: TrustedEvmTokenInput | null;
+  trustedTokenAddress?: string | null;
+  trustedTokens?: TrustedEvmTokensRegistry | null;
+  allowUnpinnedErc20Asset?: boolean;
+  allowRoutedSettlement?: boolean;
   expectedTransactionHash?: string;
   trustedRoots?: TrustedRootsInput | null;
   rootAttestation?: PaxiomRootAttestationV0 | null;
@@ -369,6 +472,8 @@ export function verifyUsdcSettlementProof(options: {
   now?: number | Date;
   crypto?: Crypto;
 }): Promise<UsdcSettlementVerifyResult>;
+
+export const verifyErc20SettlementProof: typeof verifyUsdcSettlementProof;
 
 export function rootAttestationSigningBytes(payload: PaxiomRootAttestationPayload): Uint8Array;
 export function validateRootAttestationStructure(attestation: unknown, depth?: number): string[];
@@ -474,7 +579,11 @@ export interface EvmTransactionReceiptLike {
 export interface VerifyWalletTxReceiptOptions {
   expectedPayTo?: string;
   expectedPayer?: string;
+  trustedToken?: TrustedEvmTokenInput;
   trustedTokenAddress?: string;
+  expectedAsset?: string;
+  trustedTokens?: TrustedEvmTokensRegistry;
+  allowRoutedSettlement?: boolean;
   minConfirmations?: number | bigint | string;
   latestBlockNumber?: number | bigint | string;
 }
@@ -489,11 +598,15 @@ export interface VerifyWalletTxReceiptResult {
   network?: string;
   transactionHash?: string;
   confirmations?: number | null;
+  settlementTopology?: SettlementTopology;
   matchedTransfer: {
     tokenAddress: string;
+    tokenSymbol?: string | null;
+    tokenDecimals?: number | null;
     from: string;
     to: string;
     amountAtomic: string;
+    topology?: SettlementTopology;
   } | null;
   summary: string;
 }

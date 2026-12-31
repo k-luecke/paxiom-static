@@ -80,7 +80,7 @@ class _MockBaseToolSubclass:
 
 class TestPaxiomX402Guard(unittest.TestCase):
     def test_version_is_093(self) -> None:
-        self.assertEqual(GUARD_VERSION, "0.9.10")
+        self.assertEqual(GUARD_VERSION, "0.10.0")
 
     def test_blocks_decimal_scale_bomb_and_permit2(self) -> None:
         bomb = {

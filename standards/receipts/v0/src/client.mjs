@@ -356,6 +356,26 @@ export function verifyResponseReceipt(responseOrHeaders, options = {}) {
     if (options.expectedPayer) {
       verifyOpts.expectedPayer = options.expectedPayer;
     }
+    for (const k of [
+      'trustedTxReceipt',
+      'trustedToken',
+      'trustedTokenAddress',
+      'expectedAsset',
+      'trustedTokens',
+      'allowRoutedSettlement',
+      'minConfirmations',
+      'latestBlockNumber',
+      'settlementProof',
+      'claimProof',
+      'rootAttestation',
+      'trustedRoots',
+      'trustedRootPublicKeys',
+      'allowedFinalityTiers'
+    ]) {
+      if (Object.hasOwn(options, k) && options[k] !== undefined) {
+        verifyOpts[k] = options[k];
+      }
+    }
     const trusted = options.trustedVerifierPublicKeys || options.trustedPaxiomPublicKeys;
     verifyOpts.trustedVerifierPublicKeys = Array.isArray(trusted)
       ? trusted
@@ -515,6 +535,22 @@ export async function verifyReceiptLive(receipt, options = {}) {
   }
   if (opts.includeSettlementProof !== undefined) {
     reqBody.includeSettlementProof = Boolean(opts.includeSettlementProof);
+  }
+  if (opts.trustedToken !== undefined && opts.trustedToken !== null && opts.trustedToken !== '') {
+    reqBody.trustedToken = opts.trustedToken;
+  }
+  if (opts.trustedTokenAddress !== undefined && opts.trustedTokenAddress !== null && opts.trustedTokenAddress !== '') {
+    const tokStr = String(opts.trustedTokenAddress).trim();
+    if (!EVM_ADDRESS_RE.test(tokStr)) {
+      throw new TypeError('options.trustedTokenAddress must be a 0x-prefixed 20-byte EVM hex address');
+    }
+    reqBody.trustedTokenAddress = tokStr;
+  }
+  if (opts.expectedAsset !== undefined && opts.expectedAsset !== null && String(opts.expectedAsset).trim() !== '') {
+    reqBody.expectedAsset = String(opts.expectedAsset).trim();
+  }
+  if (opts.allowRoutedSettlement !== undefined) {
+    reqBody.allowRoutedSettlement = Boolean(opts.allowRoutedSettlement);
   }
 
   const fetchImpl = opts.fetch || opts.fetchImpl || globalThis.fetch;

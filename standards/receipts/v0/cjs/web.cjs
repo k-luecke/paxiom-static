@@ -8,7 +8,7 @@ const { canonicalize, signingInputBytes, signingInput, MAX_DEPTH } = require('./
 const { RECEIPT_VERSION, RECEIPT_SCHEMA, normalizePayToId, validateReceiptSchema } = require('./schema.cjs');
 const { isByteArray, asUint8Array, utf8ToBytes, bytesToUtf8, bytesToHex, hexToBytes, concatBytes, bytesToBase64, base64ToBytes, strictDecodeBase64Bytes, bytesToBase64Url, base64UrlToBytes, decodeFlexibleBase64JsonObject } = require('./bytes.cjs');
 const { explain } = require('./explain.cjs');
-const { ALLOWED_FINALITY_TIERS, verifyRootAttestation, evaluateReceiptOfflineProofsSync, verifyWalletTxReceiptSync } = require('./proofs.cjs');
+const { ALLOWED_FINALITY_TIERS, findCanonicalEvmToken, verifyRootAttestation, evaluateReceiptOfflineProofsSync, verifyWalletTxReceiptSync } = require('./proofs.cjs');
 const { ATTESTATION_VERSION, PAXIOM_LIVE_ATTESTER_PUBLIC_KEY, PAXIOM_ROOT_ATTESTER_PUBLIC_KEYS, MAX_ATTESTATION_HEADER_CHARS, MAX_ATTESTATION_TTL_MS, ALLOWED_ATTESTATION_TIERS, ATTESTATION_SCHEMA, normalizeAttestationOrigin, encodeAttestationHeader, decodeAttestationHeader, validateAttestationSchema, verifyTrustAttestationSync, verifyTrustAttestation } = require('./attestation.cjs');
 const { WITNESS_VERSION, MAX_WITNESS_TOKEN_CHARS, DEFAULT_MAX_WITNESS_AGE_MS, DEFAULT_MAX_WITNESS_CLOCK_SKEW_MS, ALLOWED_WITNESS_METHODS, WITNESS_SCHEMA, encodeWitnessToken, decodeWitnessToken, validateWitnessSchema, verifyDeliveryWitnessSync, verifyDeliveryWitness } = require('./witness.cjs');
 
@@ -885,11 +885,14 @@ function normalizeCaip2Network(rawNet) {
   return trimmed;
 }
 
-function formatUsdcDisplay(atomicStr) {
+function formatTokenDisplay(atomicStr, decimals = 6) {
   if (!DEC_UINT_RE.test(atomicStr)) return '0';
+  const d = Number.isInteger(decimals) && decimals >= 0 && decimals <= 36 ? decimals : 6;
   const n = BigInt(atomicStr);
-  const whole = n / 1000000n;
-  const frac = (n % 1000000n).toString().padStart(6, '0').replace(/0+$/, '');
+  if (d === 0) return n.toString();
+  const scale = 10n ** BigInt(d);
+  const whole = n / scale;
+  const frac = (n % scale).toString().padStart(d, '0').replace(/0+$/, '');
   return frac ? `${whole}.${frac}` : whole.toString();
 }
 
@@ -977,7 +980,12 @@ function parseX402Headers(arg1 = {}, responseHeaders = null) {
     scheme: typeof scheme === 'string' && scheme ? scheme : null,
     asset: typeof asset === 'string' && asset ? asset : null,
     amountAtomic,
-    amountDisplay: amountAtomic ? formatUsdcDisplay(amountAtomic) : null,
+    amountDisplay: amountAtomic
+      ? formatTokenDisplay(
+          amountAtomic,
+          (network && asset && findCanonicalEvmToken(network, asset)?.decimals) ?? 6
+        )
+      : null,
     payer: typeof payer === 'string' && payer ? payer : null,
     payTo: typeof payTo === 'string' && payTo ? payTo : null
   };
@@ -1989,6 +1997,26 @@ async function verifyResponseReceipt(responseOrHeaders, options = {}) {
     if (options.expectedPayer) {
       verifyOpts.expectedPayer = options.expectedPayer;
     }
+    for (const k of [
+      'trustedTxReceipt',
+      'trustedToken',
+      'trustedTokenAddress',
+      'expectedAsset',
+      'trustedTokens',
+      'allowRoutedSettlement',
+      'minConfirmations',
+      'latestBlockNumber',
+      'settlementProof',
+      'claimProof',
+      'rootAttestation',
+      'trustedRoots',
+      'trustedRootPublicKeys',
+      'allowedFinalityTiers'
+    ]) {
+      if (Object.hasOwn(options, k) && options[k] !== undefined) {
+        verifyOpts[k] = options[k];
+      }
+    }
     if (options.crypto) {
       verifyOpts.crypto = options.crypto;
     }
@@ -2151,6 +2179,22 @@ async function verifyReceiptLive(receipt, options = {}) {
   }
   if (opts.includeSettlementProof !== undefined) {
     reqBody.includeSettlementProof = Boolean(opts.includeSettlementProof);
+  }
+  if (opts.trustedToken !== undefined && opts.trustedToken !== null && opts.trustedToken !== '') {
+    reqBody.trustedToken = opts.trustedToken;
+  }
+  if (opts.trustedTokenAddress !== undefined && opts.trustedTokenAddress !== null && opts.trustedTokenAddress !== '') {
+    const tokStr = String(opts.trustedTokenAddress).trim();
+    if (!EVM_ADDRESS_RE.test(tokStr)) {
+      throw new TypeError('options.trustedTokenAddress must be a 0x-prefixed 20-byte EVM hex address');
+    }
+    reqBody.trustedTokenAddress = tokStr;
+  }
+  if (opts.expectedAsset !== undefined && opts.expectedAsset !== null && String(opts.expectedAsset).trim() !== '') {
+    reqBody.expectedAsset = String(opts.expectedAsset).trim();
+  }
+  if (opts.allowRoutedSettlement !== undefined) {
+    reqBody.allowRoutedSettlement = Boolean(opts.allowRoutedSettlement);
   }
 
   const fetchImpl = opts.fetch || opts.fetchImpl || globalThis.fetch;
@@ -2529,6 +2573,11 @@ Object.defineProperty(exports, 'EMPTY_CODE_HASH_HEX', { enumerable: true, get: f
 Object.defineProperty(exports, 'ERC20_TRANSFER_TOPIC0', { enumerable: true, get: function () { return _reexport_2.ERC20_TRANSFER_TOPIC0; } });
 Object.defineProperty(exports, 'ALLOWED_FINALITY_TIERS', { enumerable: true, get: function () { return _reexport_2.ALLOWED_FINALITY_TIERS; } });
 Object.defineProperty(exports, 'CANONICAL_USDC_BY_NETWORK', { enumerable: true, get: function () { return _reexport_2.CANONICAL_USDC_BY_NETWORK; } });
+Object.defineProperty(exports, 'CANONICAL_STABLECOINS_BY_NETWORK', { enumerable: true, get: function () { return _reexport_2.CANONICAL_STABLECOINS_BY_NETWORK; } });
+Object.defineProperty(exports, 'parseCaip19Erc20Asset', { enumerable: true, get: function () { return _reexport_2.parseCaip19Erc20Asset; } });
+Object.defineProperty(exports, 'findCanonicalEvmToken', { enumerable: true, get: function () { return _reexport_2.findCanonicalEvmToken; } });
+Object.defineProperty(exports, 'resolveExpectedEvmToken', { enumerable: true, get: function () { return _reexport_2.resolveExpectedEvmToken; } });
+Object.defineProperty(exports, 'matchErc20SettlementLogs', { enumerable: true, get: function () { return _reexport_2.matchErc20SettlementLogs; } });
 Object.defineProperty(exports, 'keccak256Bytes', { enumerable: true, get: function () { return _reexport_2.keccak256Bytes; } });
 Object.defineProperty(exports, 'keccak256Hex', { enumerable: true, get: function () { return _reexport_2.keccak256Hex; } });
 Object.defineProperty(exports, 'uintToMinimalBytes', { enumerable: true, get: function () { return _reexport_2.uintToMinimalBytes; } });
@@ -2554,6 +2603,8 @@ Object.defineProperty(exports, 'buildReceiptTrieProof', { enumerable: true, get:
 Object.defineProperty(exports, 'verifyEvmReceiptProof', { enumerable: true, get: function () { return _reexport_2.verifyEvmReceiptProof; } });
 Object.defineProperty(exports, 'verifyUsdcSettlementProofSync', { enumerable: true, get: function () { return _reexport_2.verifyUsdcSettlementProofSync; } });
 Object.defineProperty(exports, 'verifyUsdcSettlementProof', { enumerable: true, get: function () { return _reexport_2.verifyUsdcSettlementProof; } });
+Object.defineProperty(exports, 'verifyErc20SettlementProofSync', { enumerable: true, get: function () { return _reexport_2.verifyErc20SettlementProofSync; } });
+Object.defineProperty(exports, 'verifyErc20SettlementProof', { enumerable: true, get: function () { return _reexport_2.verifyErc20SettlementProof; } });
 Object.defineProperty(exports, 'rootAttestationSigningBytes', { enumerable: true, get: function () { return _reexport_2.rootAttestationSigningBytes; } });
 Object.defineProperty(exports, 'validateRootAttestationStructure', { enumerable: true, get: function () { return _reexport_2.validateRootAttestationStructure; } });
 Object.defineProperty(exports, 'issueRootAttestation', { enumerable: true, get: function () { return _reexport_2.issueRootAttestation; } });

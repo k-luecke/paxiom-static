@@ -246,12 +246,12 @@ test('[IP-BOUNDARY-E] verify.html preserves strict CSP connect-src \'none\' and 
   assert.equal(/\bBuffer\b/.test(inspectorSrc), false, 'verify-inspector.mjs must have zero Buffer references');
   assert.equal(/\binnerHTML\b/.test(inspectorSrc), false, 'verify-inspector.mjs must never assign innerHTML');
 
-  // Verify public OpenAPI & MCP discovery card v0.9.10 schemas
+  // Verify public OpenAPI & MCP discovery card v0.10.0 schemas
   const v0OpenApiRaw = readFileSync(path.join(STANDARDS_V0_DIR, 'openapi.json'), 'utf8');
   const rootOpenApiRaw = readFileSync(path.join(REPO_ROOT, 'openapi.json'), 'utf8');
   assert.equal(rootOpenApiRaw, v0OpenApiRaw, 'Root /openapi.json must match standards/receipts/v0/openapi.json byte-for-byte');
   const openApi = JSON.parse(v0OpenApiRaw);
-  assert.equal(openApi.info.version, '0.9.10');
+  assert.equal(openApi.info.version, '0.10.0');
   assert.ok(openApi.components.schemas.TrustAttestationV0);
   assert.ok(openApi.components.schemas.SellerReputationSummary);
   assert.ok(openApi.components.schemas.RefundVoucherV0);
@@ -272,19 +272,19 @@ test('[IP-BOUNDARY-E] verify.html preserves strict CSP connect-src \'none\' and 
   assert.ok(openApi.paths['/v1/badge.svg']?.get);
 
   const mcpCard = JSON.parse(readFileSync(path.join(REPO_ROOT, '.well-known', 'mcp.json'), 'utf8'));
-  assert.equal(mcpCard.version, '0.9.10');
+  assert.equal(mcpCard.version, '0.10.0');
   const toolNames = new Set(mcpCard.tools.map((t) => t.name));
   assert.ok(toolNames.has('verify_trust_attestation'));
   assert.ok(toolNames.has('check_seller_reputation'));
   assert.ok(toolNames.has('submit_fraud_proof'));
 
   const rootServerCard = JSON.parse(readFileSync(path.join(REPO_ROOT, 'server.json'), 'utf8'));
-  assert.equal(rootServerCard.version, '0.9.10');
-  assert.equal(rootServerCard.packages[0].version, '0.9.10');
+  assert.equal(rootServerCard.version, '0.10.0');
+  assert.equal(rootServerCard.packages[0].version, '0.10.0');
 
   const v0ServerCard = JSON.parse(readFileSync(path.join(STANDARDS_V0_DIR, 'server.json'), 'utf8'));
-  assert.equal(v0ServerCard.version, '0.9.10');
-  assert.equal(v0ServerCard.packages[0].version, '0.9.10');
+  assert.equal(v0ServerCard.version, '0.10.0');
+  assert.equal(v0ServerCard.packages[0].version, '0.10.0');
 
   // Offline browser inspector extraction & verification across all 4 carriages
   const validAtt = JSON.parse(

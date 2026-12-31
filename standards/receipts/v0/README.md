@@ -1,4 +1,4 @@
-# Paxiom Receipt v0 (`@paxiom/receipts` `v0.9.10` & `paxiom-receipts` `v0.9.10`)
+# Paxiom Receipt v0 (`@paxiom/receipts` `v0.10.0` & `paxiom-receipts` `v0.10.0`)
 
 **License:** MIT · **Status:** Open protocol specification, conformance vectors, zero-dependency Node.js (ESM + CommonJS), Cloudflare Workers / WebCrypto (`@paxiom/receipts/web`), Rolling Trust Attestation Verifier (`paxiom.attestation.v0`), Delivery Witness Verifier (`paxiom.witness.v0`), Buyer Policy Firewall & Bonded Recourse Client (`@paxiom/receipts/guard`), Offline MPT & EIP-1186 Proofs (`@paxiom/receipts/proofs`), Cloud Audit Vault Client (`@paxiom/receipts/cloud`), & Python SDKs (`x402` + `MPP`), and free public reference verifier, delivery witness relay & reputation/bond directory (`https://api.paxiom.org`).
 
@@ -8,9 +8,9 @@ A **`paxiom.receipt.v0` delivery receipt** binds **HTTP request, `x402` or Machi
 
 See [`x402-delivery-receipt-extension.md`](./x402-delivery-receipt-extension.md) for the formal **`x402` v2 `delivery-receipt` & `paxiom.attestation.v0` extension specification**.
 
-## What's New in `v0.9.10`
+## What's New in `v0.10.0`
 
-- **Unified `v0.9.10` Distribution Release & Dual-Silicon Enclave Hardening (`@paxiom/x402-guard` / `paxiom-x402-guard` / `paxiom-x402` Helm):**
+- **Unified `v0.10.0` Distribution Release & Dual-Silicon Enclave Hardening (`@paxiom/x402-guard` / `paxiom-x402-guard` / `paxiom-x402` Helm):**
   - Synchronized SDK, MCP registry, Kubernetes Helm/OCI, and reference verifier release accompanying `EC-01`–`EC-10` AMD SEV-SNP + AWS NitroTPM measured-boot hardening (canonical Base64 single-use replay burn, HTTP `400` fail-closed `--confidential` streaming lock, mandatory `PCR0`/`PCR4`/`PCR12`/allowlist pinning, `MIGRATE_MA=0` + timestamp freshness, strict CBOR parser bounds, and Python fail-closed signature verification).
 
 ## What's New in `v0.9.8`
