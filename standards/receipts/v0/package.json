@@ -192,8 +192,8 @@
     "./schema.json": "./paxiom.receipt.v0.schema.json"
   },
   "bin": {
-    "paxiom-receipt": "./bin/paxiom-receipt.mjs",
-    "paxiom-receipt-mcp": "./mcp/server.mjs"
+    "paxiom-receipt": "bin/paxiom-receipt.mjs",
+    "paxiom-receipt-mcp": "mcp/server.mjs"
   },
   "files": [
     "LICENSE",
